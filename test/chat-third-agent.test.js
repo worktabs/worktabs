@@ -75,7 +75,7 @@ test('its rows and new chats open by the helper, with the general messages', asy
     const service = createConversationOpening({
       tabs: new Map([['tab', tab]]), helpers: new Map([['tab', {}]]),
       sessions: { conversations: () => [{ id: 'row', agent: 'sample', ephemeral: true }], markSeen: () => assert.fail('Not confirmed') },
-      activeId: () => 'tab', runFor: () => 'run', openTab: () => 'tab', activateTab: () => {}, tabAgent: () => 'sample',
+      activeId: () => 'tab', runCheck: () => () => true, openTab: () => 'tab', activateTab: () => {}, tabAgent: () => 'sample',
       callHelper: async (_tab, route, body) => {
         events.push([route, body]);
         if (!succeeds) return false;
@@ -102,7 +102,7 @@ test('a new worktree\'s task goes to its helper', async () => {
   const calls = [];
   const tab = { id: 'w', folder: path.resolve('repo-fix'), server: 'running', repoLookup: Promise.resolve(null), view: { webContents: contents } };
   const panel = createChatPanel({
-    tabs: new Map([['w', tab]]), runs: () => 'run', tabIdFor: (folder) => folder, tabAgent: () => 'sample',
+    tabs: new Map([['w', tab]]), runCheck: () => () => true, tabIdFor: (folder) => folder, tabAgent: () => 'sample',
     panelWidths: { get: () => null, remember() {} }, callHelper: async (...args) => { calls.push(args); return true; },
     messageBox: () => assert.fail('No failure'), copy: () => {}, late: () => new Promise(() => {}),
   });

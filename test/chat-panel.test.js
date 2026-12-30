@@ -6,6 +6,7 @@ const { createChatPanel } = require('../src/conversations/chat-panel');
 const { BUILT_IN_CHAT, CHAT_WIDTH_SCRIPT, SECONDARY_VIEW_SCRIPT, resizeScript } = require('../src/conversations/secondary-sidebar');
 const { WEBVIEW_FRAME } = require('../src/conversations/chat-frames');
 const { VISIBLE_CHAT_FRAMES_SCRIPT } = require('../src/conversations/seen-conversations');
+const { runCheckOf } = require('./support');
 
 const repo = path.resolve('repo');
 
@@ -29,22 +30,23 @@ function tabOf(id, folder, answers = {}) {
 
 function setup(tabList, { agent = 'claude', helper = true, chatWidth = null } = {}) {
   const calls = [];
+  const tabs = new Map(tabList.map((tab) => [tab.id, tab]));
+  const runs = new Map(tabList.map((tab) => [tab.id, {}]));
   let known = chatWidth;
   const panelWidths = {
     get: () => known,
     suggest: (widths) => { known = widths.chat; calls.push(['remember', widths]); },
   };
   const panel = createChatPanel({
-    tabs: new Map(tabList.map((tab) => [tab.id, tab])),
-    runs: () => 'run',
+    tabs, runCheck: runCheckOf(tabs, runs),
     tabAgent: () => agent,
     panelWidths,
-    callHelper: async (...args) => { calls.push(['helper', ...args]); return helper; },
+    callHelper: async (...args) => { calls.push(['helper', ...args]); return typeof helper === 'function' ? helper() : helper; },
     messageBox: async (options) => { calls.push(['dialog', options.detail]); return { response: 0 }; },
     copy: (text) => calls.push(['copy', text]),
     late: () => new Promise(() => {}),
   });
-  return { panel, calls };
+  return { panel, calls, tabs, runs };
 }
 
 test('the first chat takes a third, which is remembered', async () => {
@@ -78,6 +80,56 @@ test("the task's dialog names the agent as the app does", async () => {
   const { panel, calls } = setup([tab], { helper: null });
   await panel.startFirstConversation(tab, 'Fix the bug');
   assert.match(calls.find((call) => call[0] === 'dialog')[1], /^Open a new Claude Code conversation/);
+});
+
+test('a tab that closed, reopened, restarted or stopped while its chat opened is left alone', async (t) => {
+  const changes = {
+    close: ({ tabs, runs }) => { tabs.delete('w'); runs.delete('w'); },
+    reopen: ({ tabs }) => tabs.set('w', tabOf('w', path.resolve('repo-fix'))),
+    restart: ({ runs }) => runs.set('w', {}),
+    'end its run': ({ runs }) => runs.delete('w'),
+    stop: ({ tab }) => { tab.server = 'stopped'; },
+    'destroy its view': ({ tab }) => { tab.view.webContents.isDestroyed = () => true; },
+  };
+  for (const [name, change] of Object.entries(changes)) for (const opened of [true, false]) {
+    await t.test(`${name}, ${opened ? 'opened' : 'not opened'}`, async () => {
+      let answer;
+      const tab = tabOf('w', path.resolve('repo-fix'), { width: { chat: 300, shared: 1200 } });
+      const harness = setup([tab], { helper: () => new Promise((resolve) => { answer = resolve; }) });
+      const done = harness.panel.startFirstConversation(tab, 'Fix the bug');
+      change({ tab, ...harness });
+      answer(opened);
+      assert.equal(await done, undefined);
+      assert.deepEqual(harness.calls.map((call) => call[2]), ['/new-conversation']);
+      assert.deepEqual(tab.scripts, []);
+    });
+  }
+});
+
+test('a chat that opened after its assignment was cancelled is left alone', async () => {
+  let answer;
+  let granted = true;
+  const tab = tabOf('w', path.resolve('repo-fix'), { width: { chat: 300, shared: 1200 } });
+  const { panel, calls } = setup([tab], { helper: () => new Promise((resolve) => { answer = resolve; }) });
+  const done = panel.startFirstConversation(tab, 'Fix the bug', { provider: 'claude', current: () => granted });
+  granted = false;
+  answer(true);
+  assert.equal(await done, undefined);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(tab.scripts, []);
+});
+
+test('a tab without a run is left alone once it gets one', async () => {
+  let answer;
+  const tab = tabOf('w', path.resolve('repo-fix'), { width: { chat: 300, shared: 1200 } });
+  const { panel, calls, runs } = setup([tab], { helper: () => new Promise((resolve) => { answer = resolve; }) });
+  runs.clear();
+  const done = panel.startFirstConversation(tab, 'Fix the bug');
+  runs.set('w', {});
+  answer(true);
+  await done;
+  assert.equal(calls.length, 1);
+  assert.deepEqual(tab.scripts, []);
 });
 
 test("a worktree's task waits for Codex's chat to load, then is put in it, waiting in its page", async () => {

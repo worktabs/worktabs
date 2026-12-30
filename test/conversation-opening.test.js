@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createConversationOpening } = require('../src/conversations/conversation-opening');
+const { runCheckOf } = require('./support');
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 function deferred() { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; }
@@ -24,7 +25,7 @@ function setup(overrides = {}) {
   ];
   service = createConversationOpening({
     tabs, helpers, sessions: { conversations: () => conversations, markSeen: (...args) => { seen.push(args); return true; } },
-    activeId: () => selected, runFor: (id) => runs.get(id),
+    activeId: () => selected, runCheck: runCheckOf(tabs, runs),
     openTab: (folder, options) => { calls.push(['open', folder, options]); return 'tab'; },
     tabAgent: (tab) => tab.provider || 'claude',
     activateTab: (id) => {
@@ -317,7 +318,7 @@ test('tab switching cancels pending startup clicks before helper registration', 
 });
 
 test('later clicks, tab switches, closing, and a replacement server suppress stale reveal results', async (t) => {
-  for (const kind of ['click', 'switch', 'close', 'restart']) await t.test(kind, async () => {
+  for (const kind of ['click', 'switch', 'close', 'reopen', 'restart', 'new run']) await t.test(kind, async () => {
     const answer = deferred();
     let count = 0;
     const harness = setup({
@@ -329,7 +330,9 @@ test('later clicks, tab switches, closing, and a replacement server suppress sta
     if (kind === 'click') await service.revealSession('tab', 'two');
     if (kind === 'switch') select('other');
     if (kind === 'close') { service.cancelPending(tabs.get('tab')); tabs.delete('tab'); runs.delete('tab'); }
+    if (kind === 'reopen') tabs.set('tab', { ...tabs.get('tab') });
     if (kind === 'restart') { service.cancelPending(tabs.get('tab')); runs.set('tab', {}); }
+    if (kind === 'new run') runs.set('tab', {});
     answer.resolve({ opened: true });
     await pending;
     assert.deepEqual(seen, kind === 'click' ? [['tab', 'two']] : []);

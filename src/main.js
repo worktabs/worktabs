@@ -1563,12 +1563,12 @@ function chatRequest(tab, action) {
 
 const { showAgentChat, startFirstConversation } = createChatPanel({
   chatRequest,
-  tabs, runs: (id) => lifecycle.runs.get(id), tabAgent, panelWidths, callHelper,
+  tabs, runCheck: (tab) => lifecycle.runCheck(tab), tabAgent, panelWidths, callHelper,
   messageBox, copy: (text) => clipboard.writeText(text),
 });
 const immersiveChat = createImmersiveChat({
   chatRequest, supportsChat: (tab) => !hosted.uses(tab) || hosted.enhanced(tab),
-  tabs, runs: (id) => lifecycle.runs.get(id), helpers, callHelper, tabAgent,
+  tabs, runCheck: (tab) => lifecycle.runCheck(tab), helpers, callHelper, tabAgent,
   seedWidths: panelWidths.seed, suggestWidths: panelWidths.suggest,
   layout: () => layout(), changed: pushState, messageBox,
   chosen: tabStore.view, switchWidth: windowLayout.switchWidth, inFront: (tab) => tab.id === lifecycle.activeId, inView, count: reviewCount,
@@ -1587,7 +1587,7 @@ function showView(view) {
 // Switches to the tab and brings one of its conversations to the front. The helper
 // extension in the tab's VS Code does the latter once it registers.
 const conversationOpening = createConversationOpening({
-  tabs, helpers, sessions, activeId: () => lifecycle.activeId, runFor: (id) => lifecycle.runs.get(id),
+  tabs, helpers, sessions, activeId: () => lifecycle.activeId, runCheck: (tab) => lifecycle.runCheck(tab),
   openTab, tabAgent, activateTab, callHelper, readTheme, startFirstConversation, showAgentChat,
   follow: immersiveChat.follow,
   reload: (tab, needed) => lifecycle.reload(tab, needed),
@@ -2034,8 +2034,8 @@ app.whenReady().then(async () => {
   // Waits up to 90 seconds for a tab's helper extension, while the tab keeps the same server run
   // and `current` holds. Resolves the check to repeat later, or null.
   const helperReady = async (tab, current) => {
-    const run = lifecycle.runs.get(tab.id);
-    const ready = () => current() && lifecycle.runs.get(tab.id) === run;
+    const sameRun = lifecycle.runCheck(tab);
+    const ready = () => current() && sameRun();
     for (const end = Date.now() + 90000; ready() && Date.now() < end;) {
       if (tab.server === 'running' && helpers.has(tab.id)) return ready;
       if (!['starting', 'running'].includes(tab.server)) break;

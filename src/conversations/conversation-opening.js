@@ -11,15 +11,14 @@ const LIMIT_MS = 600000;
 // history navigation's startup wait, cancellation and retry without adding a row.
 const NEW_CHAT = { id: Symbol('new chat') };
 
-function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, activateTab, openTab, tabAgent,
+function createConversationOpening({ tabs, helpers, sessions, activeId, runCheck, activateTab, openTab, tabAgent,
   callHelper, readTheme, startFirstConversation, showAgentChat, read, focused, messageBox,
   pushState, refreshSeen, reload, log = (_record) => {}, now = () => performance.now(),
   follow = (_tab, start) => start(() => {}),
   schedule = setTimeout, cancel = clearTimeout,
   pause = () => new Promise((resolve) => setTimeout(resolve, 250)) }) {
   function current(tab, request) {
-    return tabs.get(tab.id) === tab && activeId() === tab.id && tab.revealRequest === request &&
-      runFor(tab.id) === request.run;
+    return activeId() === tab.id && tab.revealRequest === request && request.sameRun();
   }
 
   function clearWait(tab) {
@@ -119,7 +118,7 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runFor, 
     const id = randomUUID();
     const trace = (event) => log({ id, event, elapsedMs: Math.round(now() - start) });
     const request = tab.revealRequest = {
-      id, trace, since: Date.now(), run: runFor(tabId), deadline: start + LIMIT_MS, stalled: false, paused: false,
+      id, trace, since: Date.now(), sameRun: runCheck(tab), deadline: start + LIMIT_MS, stalled: false, paused: false,
     };
     trace('selected');
     if (!['starting', 'running'].includes(tab.server)) {

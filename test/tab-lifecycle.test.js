@@ -1511,6 +1511,34 @@ test('a group close that fails does not bring a stopped or suspended tab of the 
   }
 });
 
+test('a run check holds until its tab closes, reopens, restarts, sleeps or loses its server', async (t) => {
+  const changes = {
+    close: ({ lifecycle, tab }) => lifecycle.close(tab.id),
+    reopen: async ({ lifecycle, tab, open }) => {
+      await lifecycle.close(tab.id);
+      const reopened = open('same');
+      assert.equal(reopened.id, tab.id);
+      await lifecycle.start(reopened);
+    },
+    restart: ({ lifecycle, tab }) => lifecycle.restart(tab),
+    suspend: ({ lifecycle, tab }) => lifecycle.suspend(tab),
+    exit: ({ lifecycle, tab }) => lifecycle.exited(tab.id, 1, lifecycle.runs.get(tab.id)),
+  };
+  for (const [name, change] of Object.entries(changes)) await t.test(name, async () => {
+    const f = setup();
+    const tab = f.open('same');
+    const sleeping = f.lifecycle.runCheck(tab);
+    assert.equal(sleeping(), true);
+    const started = f.lifecycle.start(tab);
+    const check = f.lifecycle.runCheck(tab);
+    await started;
+    f.open('other');
+    assert.deepEqual([sleeping(), check()], [false, true]);
+    await change({ ...f, tab });
+    assert.equal(check(), false);
+  });
+});
+
 test('a lost persistent SSH connection replaces the stale view and selecting the tab reconnects', async () => {
   const { lifecycle, events, manager, open, starts } = setup();
   manager.persistent = true;

@@ -47,7 +47,7 @@ function setup({ ids = ['a', 'b'], view = 'code' } = {}) {
   const count = createReviewCount({ tabs, changed: () => {}, read: async (tab) => ({ ...changes[tab.id] }),
     watching: (tab) => chat.watching(tab) });
   chat = createImmersiveChat({
-    tabs, runs: () => 'run', helpers: new Map(ids.map((id) => [id, {}])), tabAgent: () => 'claude',
+    tabs, runCheck: () => () => true, helpers: new Map(ids.map((id) => [id, {}])), tabAgent: () => 'claude',
     async callHelper(id, route, body) {
       if (route === '/review-in-view' && held) await held;
       if (route === '/review-in-view') return allDiffsInView(code[id].vscode, { open: 5, status: 5, step: 1 });
