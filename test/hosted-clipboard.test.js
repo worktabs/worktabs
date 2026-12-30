@@ -10,8 +10,8 @@ async function viewer() {
   const addEventListener = (name, handle) => { handlers[name] = handle; };
   const input = { addEventListener, focus() {} };
   const img = { decode: async () => {} };
-  const out = { hidden: true };
-  const document = { hasFocus: () => true, querySelector: name => ({ textarea: input, img, output: out })[name] };
+  const out = { hidden: true }, busy = { hidden: true };
+  const document = { hasFocus: () => true, querySelector: name => ({ textarea: input, img, output: out, '#clipboard-busy': busy })[name] };
   hostedPage({
     Uint8Array: class extends Uint8Array { toBase64() { return Buffer.from(this).toString('base64'); } },
     addEventListener, document, location: { search: '?enhanced' },
@@ -24,7 +24,7 @@ async function viewer() {
     } },
   });
   await tick();
-  return { messages, handlers, writes };
+  return { messages, handlers, writes, busy };
 }
 
 test('only a real copy shortcut writes the returned text to the local clipboard', async () => {
@@ -99,4 +99,13 @@ test('clipboard data travels separately from code and only native paste reaches 
   };
   await editor.request({ type: 'paste', text: 'payload', commands: ['Cut'] });
   assert.deepEqual(edits, [{ type: 'rawKeyDown', commands: ['Paste'] }, { type: 'keyUp' }]);
+});
+
+test('a paste before copy completes reports busy and never sends stale clipboard data', async () => {
+  const { handlers, messages, busy } = await viewer();
+  handlers.keydown({ code: 'KeyC', ctrlKey: true, isTrusted: true, preventDefault() {} });
+  handlers.paste({ preventDefault() {}, clipboardData: { files: [], getData: () => 'stale' } });
+  assert.equal(busy.hidden, false);
+  await tick();
+  assert.deepEqual(messages.map(msg => msg.type), ['frame', 'copy']);
 });
