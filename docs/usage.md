@@ -283,6 +283,7 @@ An agent started on the main worktree often makes another worktree and works the
 - The row still belongs to the main worktree's tab. A home icon marks it. Archiving it and its menu go to that tab, and that tab's counts and stop warnings include it.
 - Clicking it shows its chat beside the code of the worktree that lists it. The chat stays in the main worktree's tab, and the code is the worktree's own tab, which opens if it was not open. A click on its card in Sessions, on a notification or on a badge does the same. In **Chat**, only the chat shows, and the worktree's tab opens when you press **Review** or **Code**.
   - **Review** shows the changes of that worktree, and its number counts them. The side bar highlights the worktree's row.
+  - A worktree that you have not trusted yet opens in Restricted Mode. Choose **Manage** in its banner to trust it. VS Code shows its own question only in a tab that has the keyboard focus, which stays in the chat.
   - When the agent makes another worktree while you watch, the view stays as it is. Press **Code** or **Review** to go to the new one.
   - Click a worktree or tab row, or switch tabs with the keyboard, to see that tab whole, with its own chat.
   - Tabs over SSH always show their own code. Worktabs does not keep the arrangement across restarts.
