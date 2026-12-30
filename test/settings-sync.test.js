@@ -990,6 +990,7 @@ test('a change waits while the shared settings are broken, also after the tab st
   env.write('ta', 'settings.json', JSON.stringify({ ...env.settings('ta'), 'editor.fontSize': 11 }));
   a.stop();
   await env.sync.settled();
+  await env.start('tc');
   assert.equal(env.store('settings.json'), store.slice(0, 20));
   fs.writeFileSync(env.storeFile('settings.json'), store);
   await env.setSettings('tb', { 'editor.tabSize': 3 });
