@@ -245,11 +245,13 @@ class SettingsSync {
       dirty: false,
       changedAt: 0,
       stopped: false,
+      // Whether taking its changes failed after it stopped.
+      late: false,
       unwatch: null,
     };
     try {
-      await this.start(state, tab);
-      if (!resume) await mergeSettings(files, files.join(tab.dir, 'settings.json'), {}, managed);
+      await this.patiently(() => this.enqueue(state, () => this.round(state, tab)));
+      if (!resume) await this.patiently(() => mergeSettings(files, files.join(tab.dir, 'settings.json'), {}, managed));
       const folders = [tab.dir, ...Object.keys(SHARED_FOLDERS).map((folder) => files.join(tab.dir, folder))];
       tab.unwatch = await files.watch(folders, (folder, name) => this.changed(state, tab, folder, name));
       tab.running = true;
@@ -284,18 +286,19 @@ class SettingsSync {
     state.timer = setTimeout(() => this.runNow(state), this.delay);
   }
 
-  // Has a tab join. Its VS Code waits for it, so it does not try for long.
-  async start(state, tab) {
-    const join = () => this.enqueue(state, () => this.round(state, tab));
+  // Does a part of a tab's start, again while a file is refused. Its VS Code waits for it, so it
+  // does not try for long.
+  /** @template T @param {() => Promise<T>} job @returns {Promise<T>} */
+  async patiently(job) {
     for (const ms of this.startWaits) {
       try {
-        return await join();
+        return await job();
       } catch (error) {
         if (!HELD.has(error.code)) throw error;
       }
       await sleep(ms);
     }
-    return join();
+    return job();
   }
 
   // Resolves once the changes seen so far have gone everywhere, or were tried once more.
@@ -315,6 +318,7 @@ class SettingsSync {
         await this.take(tab, state.due);
       } catch (error) {
         tab.dirty = true;
+        tab.late = tab.stopped;
         failure ??= error;
       }
     }
@@ -433,6 +437,8 @@ class SettingsSync {
     await runAll([...names].map((rel) => async () => {
       const file = await tab.files.read(this.fileIn(tab, rel));
       if (file === (tab.texts.get(rel) ?? null)) return;
+      // Its worktree may be being removed by now, with settings.json last as it is held.
+      if (file === null && tab.late) return;
       due.files.set(rel, file);
       tab.texts.set(rel, file);
     }));
@@ -566,7 +572,11 @@ class SettingsSync {
     const file = (rel) => path.join(state.dir, ...rel.split('/'));
     const write = async (rel, text) => {
       await fs.promises.mkdir(path.dirname(file(rel)), { recursive: true });
-      await replaceFile(file(rel), text);
+      await replaceFile(file(rel), text).catch((error) => {
+        // The temporary file has another name each time, and failed() compares them.
+        error.dest ??= file(rel);
+        throw error;
+      });
     };
     if (store.settings !== null && store.settings !== saved.settings) await write('settings.json', store.settings);
     for (const [rel, text] of store.files) if (saved.files.get(rel) !== text) await write(rel, text);
