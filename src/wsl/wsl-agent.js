@@ -915,7 +915,7 @@ const OPS = {
   readerInput({ name, request }) {
     const input = instances.get(name)?.stdin;
     if (!input?.writable) throw new Error('Reader unavailable');
-    input.write(JSON.stringify(request) + '\n');
+    input.write(jsonLine(request));
     return {};
   },
   stop,

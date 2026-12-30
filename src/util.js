@@ -92,7 +92,6 @@ function keepPage(contents) {
 
 // `message` as one line of JSON for a process that reads lines. JSON leaves U+2028 and U+2029 as
 // they are, and readline would end the line at each. Escaped, they are the same JSON.
-// wsl-agent.js, ssh-terminals.js and the helper extension keep copies, as they run alone.
 /** @param {object} message */
 function jsonLine(message) {
   return `${JSON.stringify(message).replace(/[\u2028\u2029]/g, (c) => (c === '\u2028' ? '\\u2028' : '\\u2029'))}\n`;

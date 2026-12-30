@@ -36,8 +36,8 @@ function jsonScanner(onMessage, maxBytes = 4 * 1024 * 1024) {
   };
 }
 
-// Calls `onLine` with each line of the chunks, without its line end. readline would also end a line
-// at U+2028 and U+2029, which the Codex extension leaves as they are in its JSON.
+// Calls `onLine` with each line of the chunks that is not empty, without its line end. readline
+// would also end a line at U+2028 and U+2029, which JSON may hold unescaped.
 function lineReader(onLine) {
   let parts = [];
   const flush = () => {
