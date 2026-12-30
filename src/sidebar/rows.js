@@ -3,7 +3,8 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
   const { el, icon, logo, agentIcon, rowButton, activityClocks } = dom;
   const { sourceLabel, providerOf, approvedOf, approvedLines, mostUrgent, folderName, branchOf,
     badgeOf, pullOf, madeFrom, headChecks, hasBranchPage, conversationBadge, conversationName,
-    movedTo, pullChecks, checkLabel, checksLines, activityText, sinceText, elapsedText, keyOf } = select;
+    movedTo, pullChecks, checkLabel, checksLines, activityText, sinceText, elapsedText, keyOf,
+    orderedPulls, pullLabel } = select;
   const { LABELS, WAITING_SHORT, WSL_PATH, VISIBILITIES, PULL_STATES, CHECK_ICONS, AGENT_NAMES } = text;
 
   // Marks a row whose folder is in WSL, so it is not taken for one on Windows. A repository row
@@ -297,32 +298,94 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     return button;
   }
 
-  // The pull request of a worktree's branch: its number in its state's color, with what its checks
-  // came to (pullChecks). Its title names each check, and says whether it is approved and not
-  // merged (the dot of its repository's icon). It opens the pull request.
+  // An element that acts on a click of its own, not as the row or card it is on.
+  function clickable(node, act) {
+    if (node.tagName === 'BUTTON') node.type = 'button';
+    node.addEventListener('click', (event) => {
+      event.stopPropagation();
+      act();
+    });
+    return node;
+  }
+
+  // The pull request of a worktree's branch, with what its checks came to (pullChecks). Its title
+  // says whether it is approved and not merged (the dot of its repository's icon).
   function pullButton(folder, pull) {
-    const { icon: stateIcon, label } = PULL_STATES[pull.state];
-    const checks = pullChecks(pull, clock());
     const approved = pull.state === 'open' && Boolean(folder.repo) && (state.approved[keyOf(folder.repo)] || []).some((each) => each.number === pull.number);
+    return pullMark('button', pull, { checks: pullChecks(pull, clock()), approved, open: () => host.openPull(folder.path, pull.number) });
+  }
+
+  // A pull request that opens on a click: its number in its state's color, and its checks, which its
+  // title names.
+  function pullMark(tag, pull, { checks, approved = false, open }) {
+    const { icon: stateIcon, label } = PULL_STATES[pull.state];
     const result = checks && checkLabel(checks.state);
+    const name = pullLabel(pull);
     const summary = [
-      `PR #${pull.number} ${label}`,
+      `PR ${name} ${label}`,
       approved ? t('Approved') : '',
       checks ? (pull.state === 'merged' ? t('CI after the merge: {result}', { result }) : t('CI: {result}', { result })) : '',
     ]
       .filter(Boolean)
       .join(t(', '));
-    const button = el('button', `pull ${pull.state}`);
-    button.type = 'button';
-    button.title = [summary, pull.title, ...(checks ? checksLines(checks) : []), t('Click to open the PR on GitHub')].filter(Boolean).join('\n');
-    button.setAttribute('aria-label', summary);
-    button.append(icon(stateIcon), `#${pull.number}`);
-    if (checks) button.append(checksMark(checks));
-    button.addEventListener('click', (event) => {
-      event.stopPropagation();
-      host.openPull(folder.path, pull.number);
-    });
+    const mark = clickable(el(tag, `pull ${pull.state}`), open);
+    mark.title = [summary, pull.title, ...(checks ? checksLines(checks) : []), t('Click to open the PR on GitHub')].filter(Boolean).join('\n');
+    mark.setAttribute('aria-label', summary);
+    mark.append(icon(stateIcon), el('span', 'pull-name', name));
+    if (checks) mark.append(checksMark(checks));
+    return mark;
+  }
+
+  function conversationPull(tag, tab, conversation, pull) {
+    return pullMark(tag, pull, { checks: pull.checks, open: () => host.openConversationPull(tab.id, conversation.id, pull.url) });
+  }
+
+  // How far a conversation's pull requests are, then a line for each repository, those to act on
+  // first ("site: #48 Open, #47 #44 Merged").
+  function pullLines(pulls) {
+    const merged = pulls.filter((pull) => pull.state === 'merged').length;
+    const lines = new Map();
+    for (const pull of orderedPulls(pulls)) {
+      if (!lines.has(pull.repo)) lines.set(pull.repo, { name: pull.name || pull.repo.split('/').at(-1), states: new Map() });
+      const { states } = lines.get(pull.repo);
+      states.set(pull.state, [...(states.get(pull.state) || []), `#${pull.number}`]);
+    }
+    return [t('PRs: {merged} of {total} merged', { merged, total: pulls.length }),
+      ...[...lines.values()].map(({ name, states }) => `${name}: ${[...states].map(([key, numbers]) => `${numbers.join(' ')} ${PULL_STATES[key].label}`).join(t(', '))}`)];
+  }
+
+  // A conversation's pull requests on its row: the one, or how many of them are merged, which brings
+  // up their menu. `above`: the pull request of the worktree row it is under, which is not repeated.
+  function conversationPulls(tab, conversation, above) {
+    const pulls = conversation.pulls || [];
+    if (!pulls.length) return null;
+    const [first] = orderedPulls(pulls);
+    if (pulls.length === 1) return !first.name && above?.number === first.number ? null : conversationPull('button', tab, conversation, first);
+    const lines = pullLines(pulls);
+    const button = clickable(el('button', `pull ${first.state}`), () => host.showPullsMenu(tab.id, conversation.id));
+    button.title = [...lines, t('Click to list the PRs')].join('\n');
+    button.setAttribute('aria-label', lines[0]);
+    button.append(icon(PULL_STATES[first.state].icon), `${pulls.filter((pull) => pull.state === 'merged').length}/${pulls.length}`);
     return button;
+  }
+
+  // The same on a card of Sessions, which has room for a few. A card is a button, which can hold no
+  // other, so these are for the mouse. Narrow, only the first shows, with the count that then fits.
+  const CARD_PULLS = 3;
+  function cardPulls(tab, conversation) {
+    const pulls = orderedPulls(conversation.pulls);
+    if (!pulls.length) return null;
+    const box = el('span', 'session-pulls');
+    box.append(...pulls.slice(0, CARD_PULLS).map((pull) => conversationPull('span', tab, conversation, pull)));
+    const addMore = (kind, shown) => {
+      if (pulls.length <= shown) return;
+      const more = clickable(el('span', `session-pulls-more ${kind}`, t('+{count} more', { count: pulls.length - shown })), () => host.showPullsMenu(tab.id, conversation.id));
+      more.title = [...pullLines(conversation.pulls), t('Click to list the PRs')].join('\n');
+      box.append(more);
+    };
+    addMore('wide', CARD_PULLS);
+    addMore('narrow', 1);
+    return box;
   }
 
   // The checks of a worktree's HEAD, on a row without a pull request: their mark alone, as there
@@ -421,6 +484,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
       conversation.title && conversation.prompt ? t('Last prompt: {prompt}', { prompt: conversation.prompt }) : '',
       moved ? t('Working in: {folder}', { folder: conversation.cwd }) : '',
       listedUnder ? t("Opens in the main worktree's tab") : '',
+      ...(conversation.pulls?.length ? pullLines(conversation.pulls) : []),
     ].filter(Boolean).join('\n');
     const time = el('span', 'elapsed');
     // Restored conversations start idle. Their new state timestamp is the startup time,
@@ -472,6 +536,8 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     }
     if (display?.settled && display.quietChildren) row.append(quietChip(display.quietChildren));
     if (display?.background) row.append(backgroundChip(display.background));
+    const pulls = conversationPulls(tab, conversation, pullOf(tab.repo, listedUnder ? branchOf(listedUnder) : tab.branch));
+    if (pulls) row.append(pulls);
     if (listedUnder) {
       const home = el('span', 'visiting-home');
       home.setAttribute('aria-hidden', 'true');
@@ -491,7 +557,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     return row;
   }
 
-  return { renderOwner, renderGroup, renderFolder, renderConversation, updateArchive, visibilityMark, backgroundChip, quietChip };
+  return { renderOwner, renderGroup, renderFolder, renderConversation, updateArchive, visibilityMark, backgroundChip, quietChip, cardPulls, pullLines };
 }
 
 if (typeof module === 'object') module.exports = { createSidebarRows };

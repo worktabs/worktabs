@@ -82,6 +82,7 @@ function handle(store, tabId, input, procId) {
   codexActivity(session, input, now, input.started && turn !== session.turnId);
   session.requests = codexRequests(input);
   store.observeFolder(session, input.cwd);
+  if (Array.isArray(input.pulls)) store.linked(session, input.pulls);
   if (typeof input.title === 'string') {
     session.customTitle = input.title;
     if (input.verifiedTitle === true && input.cwd) session.verifiedTitle = input.title;

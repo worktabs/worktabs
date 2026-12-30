@@ -24,7 +24,8 @@ function setup({ select = {}, state = {} } = {}) {
     state: { visibility: {}, approved: {}, removing: new Set(), ...state },
     host: Object.fromEntries(['addWorktree', 'showRepoMenu', 'open', 'activate', 'close',
       'showWorktreeMenu', 'showTabMenu', 'openIssue', 'openPull', 'openChecks', 'openGithub',
-      'removeWorktree', 'reviewMessage', 'archiveSession', 'dismissQuietChildren', 'revealSession'].map((name) => [name, action(name)])),
+      'removeWorktree', 'reviewMessage', 'archiveSession', 'dismissQuietChildren', 'revealSession',
+      'openConversationPull', 'showPullsMenu'].map((name) => [name, action(name)])),
     dom: { el, icon, logo: icon, agentIcon: (agent) => icon(agent), rowButton, activityClocks },
     select: {
       keyOf: (value) => value.toLowerCase(), sourceLabel: (value) => value,
@@ -35,14 +36,16 @@ function setup({ select = {}, state = {} } = {}) {
       hasBranchPage: () => false, conversationBadge: model.conversationBadge,
       conversationName: (conversation) => model.conversationName(conversation, 'New conversation'),
       movedTo: () => null, pullChecks: (pull) => pull.checks,
-      checkLabel: (value) => value, checksLines: () => [], sinceText, elapsedText, activityText, ...select,
+      checkLabel: (value) => value, checksLines: () => [], sinceText, elapsedText, activityText,
+      orderedPulls: model.orderedPulls, pullLabel: model.pullLabel, ...select,
     },
     actions: { closeAll: action('closeAll'), toggle: action('toggle'), unfoldOpenSection: action('unfold'), endSearch: action('endSearch') },
     text: {
       LABELS: { waiting: 'Waiting for approval', done: 'Done', closed: 'Not open', idle: 'Idle' },
       WAITING_SHORT: 'Waiting', WSL_PATH: /^\\\\wsl\.localhost\\([^\\]+)/i,
       VISIBILITIES: { private: { icon: 'lock', label: 'Private' } },
-      PULL_STATES: { merged: { icon: 'pullMerged', label: 'Merged' } },
+      PULL_STATES: { merged: { icon: 'pullMerged', label: 'Merged' }, open: { icon: 'pulls', label: 'Open' },
+        unknown: { icon: 'pulls', label: 'State unknown' } },
       CHECK_ICONS: { success: 'checkPassed' }, AGENT_NAMES,
     },
     t: (text, values = {}) => text.replace(/\{(\w+)\}/g, (_match, key) => values[key]),
@@ -368,4 +371,63 @@ test('a row listed under the worktree it works in marks that it opens in the mai
   row.click();
   assert.deepEqual(calls.filter(([name]) => name === 'revealSession'), [['revealSession', 'main', 'c']]);
   assert.equal(rows.renderConversation(tab, { id: 'c', state: 'idle', agent: 'claude' }).querySelector('.visiting-home'), null);
+});
+
+const linkedPull = (number, state, name = null, checks = null) => ({ url: `https://github.com/octo/${name || 'site'}/pull/${number}`, number,
+  repo: `octo/${name || 'site'}`, name, state, title: `Change ${number}`, checks });
+const linkedTab = { id: 'tab', folder: '/site', repo: '/site', branch: 'main' };
+const linkedChat = (...pulls) => ({ id: 'chat', agent: 'claude', state: 'idle', title: 'Work', pulls });
+
+test('a conversation with one pull request shows it with its checks, and opens that address', () => {
+  const { rows, calls } = setup();
+  assert.equal(rows.renderConversation(linkedTab, linkedChat()).querySelector('.pull'), null);
+  const pull = linkedPull(12, 'open', 'tools', { state: 'success' });
+  const button = rows.renderConversation(linkedTab, linkedChat(pull)).querySelector('.pull');
+  assert.equal(button.querySelector('.pull-name').textContent, 'tools#12');
+  assert.ok(button.classList.contains('open') && button.querySelector('.checks.success'));
+  assert.equal(button.title, 'PR tools#12 Open, CI: success\nChange 12\nClick to open the PR on GitHub');
+  button.click();
+  assert.deepEqual(calls, [['openConversationPull', 'tab', 'chat', pull.url]]);
+});
+
+test('the pull request of the worktree row above is not repeated, unlike the same number of another repository', () => {
+  const pullOf = (_repo, branch) => (branch === 'fix' ? linkedPull(12, 'open') : null);
+  const { rows } = setup({ select: { pullOf } });
+  const under = (pulls, folder) => rows.renderConversation(linkedTab, linkedChat(...pulls), 0, folder).querySelector('.pull')?.textContent;
+  const fix = { path: '/site-fix', branch: 'fix' };
+  assert.equal(under([linkedPull(12, 'open')], fix), undefined);
+  assert.equal(under([linkedPull(12, 'open', 'tools')], fix), 'tools#12');
+  assert.equal(under([linkedPull(12, 'open')], null), '#12');
+  assert.equal(under([linkedPull(12, 'open'), linkedPull(11, 'merged')], fix), '1/2');
+});
+
+test('several pull requests show how many are merged, in the color of the one to act on first', () => {
+  const { rows, calls } = setup();
+  const pulls = [linkedPull(41, 'merged'), linkedPull(10, 'merged', 'tools'), linkedPull(47, 'merged'), linkedPull(48, 'open'), linkedPull(12, 'open', 'tools')];
+  const row = rows.renderConversation(linkedTab, linkedChat(...pulls));
+  const button = row.querySelector('.pull');
+  assert.equal(button.textContent, '3/5');
+  assert.ok(button.classList.contains('open'));
+  const lines = 'PRs: 3 of 5 merged\ntools: #12 Open, #10 Merged\nsite: #48 Open, #47 #41 Merged';
+  assert.equal(button.title, `${lines}\nClick to list the PRs`);
+  assert.ok(row.title.includes(lines));
+  button.click();
+  assert.deepEqual(calls, [['showPullsMenu', 'tab', 'chat']]);
+  const leading = (...states) => rows.renderConversation(linkedTab, linkedChat(...states.map((state, i) => linkedPull(i + 1, state)))).querySelector('.pull').className;
+  assert.deepEqual([leading('merged', 'unknown'), leading('merged', 'merged')], ['pull unknown', 'pull merged']);
+});
+
+test('a card names the first pull requests and counts the rest, for both widths', () => {
+  const { rows, calls } = setup();
+  assert.equal(rows.cardPulls(linkedTab, linkedChat()), null);
+  const pulls = [1, 2, 3, 4].map((number) => linkedPull(number, number === 1 ? 'open' : 'merged'));
+  const box = rows.cardPulls(linkedTab, linkedChat(...pulls));
+  assert.deepEqual([...box.children].map((node) => [node.tagName, node.className, node.textContent]), [
+    ['SPAN', 'pull open', '#1'], ['SPAN', 'pull merged', '#4'], ['SPAN', 'pull merged', '#3'],
+    ['SPAN', 'session-pulls-more wide', '+1 more'], ['SPAN', 'session-pulls-more narrow', '+3 more']]);
+  assert.equal(box.children[3].title, 'PRs: 3 of 4 merged\nsite: #1 Open, #4 #3 #2 Merged\nClick to list the PRs');
+  box.children[1].click();
+  box.children[3].click();
+  assert.deepEqual(calls, [['openConversationPull', 'tab', 'chat', pulls[3].url], ['showPullsMenu', 'tab', 'chat']]);
+  assert.equal(rows.cardPulls(linkedTab, linkedChat(pulls[0])).children.length, 1);
 });

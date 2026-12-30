@@ -126,3 +126,12 @@ test('pushes in a burst go once, with the title, and none without a window', () 
   closed.run();
   assert.deepEqual(closed.sent, []);
 });
+
+test('only a conversation with pull requests carries them, as they are known', () => {
+  const asked = [];
+  const { state, tab, sessions } = setup({ updates: { pulls: (...args) => { asked.push(args); return [{ number: 1 }]; } } });
+  sessions.displayRows = () => [{ id: 's1', agent: 'claude', pullUrls: ['https://github.com/octo/app/pull/1'] }, { id: 's2', agent: 'codex' }];
+  const [first, second] = state.viewState().tabs[0].conversations;
+  assert.deepEqual([first.pulls, first.pullUrls, 'pulls' in second], [[{ number: 1 }], undefined, false]);
+  assert.deepEqual(asked, [[tab, ['https://github.com/octo/app/pull/1']]]);
+});

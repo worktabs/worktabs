@@ -1,6 +1,6 @@
 // Sessions uses the same tab snapshots and reveal action as Projects. Its
 // filter and disclosure choices are independent of the repository tree.
-function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, logo, repoLogo, agentIcon, activityLine, updateArchive, backgroundChip, quietChip, loadStored, store, conversationName, text }) {
+function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, logo, repoLogo, agentIcon, activityLine, updateArchive, backgroundChip, quietChip, cardPulls, pullLines, loadStored, store, conversationName, text }) {
   const { LABELS, WSL_PATH, AGENT_NAMES } = text;
   const panel = document.getElementById('sessions');
   const list = document.getElementById('session-list');
@@ -84,11 +84,14 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, l
     if (host) meta.append(el('span', 'session-wsl', host.detail));
     meta.append(el('span', 'session-path', repo));
     if (branch !== repo || tab.repo) meta.append(el('span', 'session-name', branch));
+    const pulls = cardPulls(tab, conversation);
+    if (pulls) meta.append(pulls);
     const display = conversation.display || { state, since };
     const text = activityText(display, now);
     if (shortcut) button.replaceChildren(line, meta);
     else button.replaceChildren(line, meta, activityLine(display, now));
     button.title = [title, date, provider, repo, branch, host?.detail, tab.folder, text.label, sinceText(state, since, now), text.detail,
+      ...(conversation.pulls?.length ? pullLines(conversation.pulls) : []),
       ...(children.length ? [t('Subagents'), ...children] : [])].filter(Boolean).join('\n');
     button.setAttribute('aria-label', button.title);
   }

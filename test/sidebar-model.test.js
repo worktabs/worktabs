@@ -326,3 +326,13 @@ test('a Sessions card names the branch of the worktree its conversation is liste
   assert.deepEqual(cards.map((card) => [card.branch, card.search.includes(card.branch), card.tab]),
     [['one', true, main], ['main', true, main]]);
 });
+
+test('a conversation is found by its pull requests, in Projects and in Sessions', () => {
+  const pulls = [{ number: 12, name: 'tools', title: 'Needle' }, { number: 48, name: null, title: '' }];
+  for (const filter of ['tools#12', '#48', 'needle']) {
+    const { view, rows } = placing([row('a', 'idle', undefined, { title: 'Linked', pulls }), row('b', 'idle', undefined, { title: 'Hay' })], { filter });
+    assert.deepEqual(rows.main.slice(1), ['a@main'], filter);
+    const [linked, hay] = model.sessionCards(view.tabs).map((card) => card.search.some((text) => text?.toLowerCase().includes(filter)));
+    assert.deepEqual([linked, hay], [true, false]);
+  }
+});

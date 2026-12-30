@@ -2,6 +2,7 @@
 // visibility, approved pull requests, the account's repositories), and reading their answers. No
 // commands run here; the client in github-client.js runs gh with them.
 const { parseLinuxPath } = require('../wsl/wsl');
+const { parsePullUrl } = require('./pull-url');
 
 // ---- Pull requests of branches -------------------------------------------------------------
 
@@ -28,6 +29,12 @@ const COMMIT_FIELDS = [
   '... on CheckRun { name status conclusion startedAt completedAt',
   'checkSuite { branch { name prefix } workflowRun { workflow { name } } } }',
   '... on StatusContext { context state createdAt } } } } }',
+].join(' ');
+
+const PULL_FIELDS = [
+  'fragment pull on PullRequest { number title state isDraft isCrossRepository headRefOid',
+  'commits(last: 1) { nodes { commit { ...commit } } } mergeCommit { ...commit } }',
+  COMMIT_FIELDS,
 ].join(' ');
 
 // One GraphQL query for the pull requests of all `branches`: a field for each (b0, b1, ...) with
@@ -57,9 +64,8 @@ function pullsQuery(repo, branches, numbers = {}, heads = []) {
     `query($owner: String!, $name: String!, ${params.join(', ')}) {`,
     `repository(owner: $owner, name: $name) { ${fields.join(' ')} }`,
     ...numbered.map(([i]) => `p${i}: resource(url: $p${i}) { ... on PullRequest { ...pull } }`),
-    '} fragment pull on PullRequest { number title state isDraft isCrossRepository headRefOid',
-    'commits(last: 1) { nodes { commit { ...commit } } } mergeCommit { ...commit } }',
-    COMMIT_FIELDS,
+    '}',
+    PULL_FIELDS,
   ].join(' ');
   const values = [
     ...branches.map((branch, i) => [`b${i}`, branch]),
@@ -117,14 +123,28 @@ function readChecks(commit) {
   };
 }
 
-// The pull request of each branch from the answer to pullsQuery: branch -> { number, title,
-// state: 'draft' | 'open' | 'merged' | 'closed', head: its last commit (a full id) or null,
-// checks (readChecks) }.
+// A pull request as GitHub answers for PULL_FIELDS: { number, title, state: 'draft' | 'open' |
+// 'merged' | 'closed', head: its last commit (a full id) or null, checks (readChecks) }, or null
+// without one. An open one has the checks of its last commit; a merged one those of its merge
+// commit (the push to the branch it went into); a closed one none, as they no longer matter.
+function readPull(pull) {
+  if (!pull || !Number.isInteger(pull.number)) return null;
+  const open = pull.state === 'OPEN';
+  const merged = pull.state === 'MERGED';
+  const last = pull.commits && pull.commits.nodes && pull.commits.nodes[0] && pull.commits.nodes[0].commit;
+  return {
+    number: pull.number,
+    title: String(pull.title || ''),
+    state: open ? (pull.isDraft ? 'draft' : 'open') : merged ? 'merged' : 'closed',
+    head: OID.test(pull.headRefOid) ? pull.headRefOid : null,
+    checks: readChecks(open ? last : merged ? pull.mergeCommit : null),
+  };
+}
+
+// The pull request of each branch from the answer to pullsQuery: branch -> readPull.
 // Picked as `gh pr view <branch>` picks it: from the repository's own branches (a fork's branch
 // of the same name is someone else's), an open one first, else the newest. A branch in `numbers`
-// has the one it was made from, as long as the repository has it. An open one has the checks of
-// its last commit; a merged one those of its merge commit (the push to the branch it went into);
-// a closed one none, as they no longer matter.
+// has the one it was made from, as long as the repository has it.
 function readPulls(answer, branches, numbers = {}) {
   const data = (answer && answer.data) || {};
   const fields = data.repository || {};
@@ -133,20 +153,35 @@ function readPulls(answer, branches, numbers = {}) {
     const made = Number.isInteger(numbers[branch]) && data[`p${i}`];
     const named = ((fields[`b${i}`] && fields[`b${i}`].nodes) || []).filter((pull) => pull && !pull.isCrossRepository);
     const pulls = made && Number.isInteger(made.number) ? [made] : named;
-    const pull = pulls.find((p) => p.state === 'OPEN') || pulls[0];
-    if (!pull || !Number.isInteger(pull.number)) return;
-    const open = pull.state === 'OPEN';
-    const merged = pull.state === 'MERGED';
-    const last = pull.commits && pull.commits.nodes && pull.commits.nodes[0] && pull.commits.nodes[0].commit;
-    found.set(branch, {
-      number: pull.number,
-      title: String(pull.title || ''),
-      state: open ? (pull.isDraft ? 'draft' : 'open') : merged ? 'merged' : 'closed',
-      head: OID.test(pull.headRefOid) ? pull.headRefOid : null,
-      checks: readChecks(open ? last : merged ? pull.mergeCommit : null),
-    });
+    const pull = readPull(pulls.find((p) => p.state === 'OPEN') || pulls[0]);
+    if (pull) found.set(branch, pull);
   });
   return found;
+}
+
+// ---- Pull requests by address --------------------------------------------------------------
+
+// One GraphQL query for the pull requests at `urls` (parsePullUrl), all on one host and of any
+// repositories, a field for each (p0, p1, ...). By owner and name rather than by address
+// (resource), to follow a repository that was renamed or moved (see visibilityQuery). One that is
+// gone, or that the account cannot see, makes the answer have errors, and gh fail.
+function pullStatesQuery(urls) {
+  const pulls = urls.map((url) => parsePullUrl(url));
+  const params = urls.map((_, i) => `$o${i}: String!, $n${i}: String!`);
+  // The number is a checked integer, and gh passes variables given with -f as strings.
+  const fields = pulls.map(({ number }, i) => `p${i}: repository(owner: $o${i}, name: $n${i}) { pullRequest(number: ${number}) { ...pull } }`);
+  const variables = pulls.flatMap(({ repo }, i) => {
+    const [owner, name] = repo.split('/');
+    return [[`o${i}`, owner], [`n${i}`, name]];
+  });
+  return { query: `query(${params.join(', ')}) { ${fields.join(' ')} } ${PULL_FIELDS}`, variables: Object.fromEntries(variables) };
+}
+
+// The pull requests from the answer to pullStatesQuery: address -> readPull, or null for one that
+// the account cannot see.
+function readPullStates(answer, urls) {
+  const data = (answer && answer.data) || {};
+  return new Map(urls.map((url, i) => [url, readPull(data[`p${i}`]?.pullRequest)]));
 }
 
 // ---- Merged pull requests of branches ------------------------------------------------------
@@ -471,12 +506,14 @@ module.exports = {
   isApproved,
   mergedAtHead,
   mergedPullsQuery,
+  pullStatesQuery,
   pullsQuery,
   readApproved,
   readChecks,
   readHeads,
   readMergedPulls,
   readOwnedRepos,
+  readPullStates,
   readPulls,
   readPushes,
   readRework,

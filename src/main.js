@@ -71,6 +71,7 @@ const { extraExtensions } = require('./window/general-settings');
 const { registerIpc } = require('./window/ipc-routes');
 const { appIpcRoutes } = require('./window/ipc-table');
 const { localHookInput, wireHooks } = require('./conversations/hook-events');
+const { createConversationPulls } = require('./repos/conversation-pulls');
 const { createWorkPlaces } = require('./conversations/work-places');
 const { createTabStore } = require('./tabs/tab-store');
 const { createWindowLayout, overlayColors } = require('./window/window-layout');
@@ -90,6 +91,7 @@ const {
   ownedRepos,
   pageUrl,
   pullRework,
+  pullStates,
   readGithubRepo,
   readRemotes,
   repoVisibility,
@@ -672,7 +674,7 @@ const stateView = createViewState({
   repoUsed: () => tabStore.repoUsed(), repoPrompted: () => tabStore.repoPrompted(), agents: () => config.agents, accountUsage,
   harness: () => ({ open: harness.current() }),
   installFailures: () => failedInstalls(),
-  shown: (tab) => seenConversations.shownIds(tab), theme: () => theme.current(), views: () => ({ win, sidebar, harnessView }),
+  shown: (tab) => seenConversations.shownIds(tab), pulls: (tab, urls) => conversationPulls.view(tab, urls), theme: () => theme.current(), views: () => ({ win, sidebar, harnessView }),
 });
 const viewState = stateView.viewState;
 
@@ -680,6 +682,7 @@ const viewState = stateView.viewState;
 function pushState() {
   harness.sync();
   stateView.push();
+  conversationPulls.gather();
   // Tabs opened, closed or found their repository: the Security view's chips follow.
   securityFeed?.refresh();
 }
@@ -1016,6 +1019,8 @@ async function refreshGit(tabList = [...tabs.values()], repos = null) {
     }),
   );
   if (changed.some(Boolean)) pushState();
+  // Not only those of `repos`: an agent may have merged one in another repository.
+  conversationPulls.refresh(repos ? 'now' : 'stale');
   if (sidebar && !sidebar.webContents.isDestroyed()) sidebar.webContents.send('worktrees:reload', repos);
 }
 
@@ -1235,6 +1240,16 @@ const repositories = new RepositoryService({
   log: logRepos,
   changed: sendRepos,
 }, cachedRepos);
+const conversationPulls = createConversationPulls({
+  // gh runs where the folder is: a tab that is not running must not start WSL or an SSH connection.
+  linked: () => [...tabs.values()].filter((tab) => !parseLinuxPath(tab.folder) || tab.server === 'running')
+    .map((tab) => ({ folder: tab.folder, repo: tab.repo, urls: sessions.linkedPulls(tab.id) })),
+  states: pullStates, remote: (repo) => repositories.remotes.get(repo.toLowerCase()),
+  // Tabs are restored before the shell's PATH is known, and a gh not found is remembered.
+  hosts: async (folder) => { await shellEnvReady; return signedInHosts(folder); },
+  githubRemote: async (repo) => { await shellEnvReady; return githubRemote(repo); },
+  changed: pushState, log: logRepos,
+});
 const APPROVED_EVERY = 5 * 60 * 1000;
 const APPROVED_AGAIN = 60 * 1000;
 
@@ -1450,7 +1465,17 @@ async function chooseFolder() {
   return result.canceled ? null : result.filePaths[0] || null;
 }
 
-const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu } = createMenus({
+function pullsOf(tabId, sessionId) {
+  const tab = tabs.get(tabId);
+  return tab ? conversationPulls.view(tab, sessions.pullsOf(tabId, sessionId)) : [];
+}
+
+function openConversationPull(tabId, sessionId, url) {
+  if (sessions.pullsOf(tabId, sessionId).includes(url)) openLink(url);
+}
+
+const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu, showPullsMenu } = createMenus({
+  pullsOf,
   accountMenu: repo => accounts?.menu(repo) || [],
   persistent: tab => !!codeServers.forFolder(tab.folder)?.persistent,
   popup: (template) => Menu.buildFromTemplate(template).popup({ window: win }),
@@ -1784,6 +1809,7 @@ registerIpc(ipcMain, appIpcRoutes({
   reviewMessage: (tabId, sessionId) => hooks.delivery?.review(tabId, sessionId),
   viewState, activateTab, closeTab, openTab, groupName, closeTabsTogether, revealNext, revealSession, archiveSession,
   dismissQuietChildren, showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu,
+  showPullsMenu, openConversationPull,
   settingsUpdates: stateView.updates,
   canCheckApp: () => selfTarget.checkable,
   openConfigFile, openSettingsDialog, openCurrentHarness: () => harness.openCurrent(),
@@ -1844,6 +1870,7 @@ registerIpc(ipcMain, appIpcRoutes({
     repositories.invalidateRemotes();
     // ~/.ssh/config may have changed, or gh signed in to a host.
     forgetHostLookups();
+    conversationPulls.refresh('now');
     await Promise.all([refreshRepos({ again: true }), lifecycle.refreshWslRepos()]);
     return repoMessage();
   },

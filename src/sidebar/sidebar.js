@@ -36,6 +36,8 @@ const PULL_STATES = {
   open: { icon: 'pulls', label: t('Open') },
   merged: { icon: 'pullMerged', label: t('Merged') },
   closed: { icon: 'pullClosed', label: t('Closed') },
+  // Not read yet, or gh cannot see it. Only a conversation's shows so.
+  unknown: { icon: 'pulls', label: t('State unknown') },
 };
 const CHECK_ICONS = { success: 'checkPassed', failure: 'checkFailed', pending: 'checkPending' };
 // Who can see a repository on GitHub (see readVisibilities in main.js). A private one and an
@@ -657,11 +659,12 @@ function renderRefresh() {
 // let go (pressHold in press.js). The asks come in bursts, so they render once a frame.
 const renders = pressHold(renderNow);
 // Row actions stay in the page; renderers do not start reads or own interaction timers.
-const { renderOwner, renderGroup, renderFolder, renderConversation, updateArchive, visibilityMark, backgroundChip, quietChip } = createSidebarRows({
+const { renderOwner, renderGroup, renderFolder, renderConversation, updateArchive, visibilityMark, backgroundChip, quietChip, cardPulls, pullLines } = createSidebarRows({
   state, host: window.host, dom: { el, icon, logo, agentIcon, rowButton, activityClocks },
   select: { sourceLabel, providerOf, approvedOf, approvedLines, mostUrgent, folderName, branchOf,
     badgeOf, pullOf, madeFrom, headChecks, hasBranchPage, conversationBadge, conversationName,
-    movedTo, pullChecks, checkLabel, checksLines, activityText, sinceText, elapsedText, keyOf },
+    movedTo, pullChecks, checkLabel, checksLines, activityText, sinceText, elapsedText, keyOf,
+    orderedPulls: sidebarModel.orderedPulls, pullLabel: sidebarModel.pullLabel },
   actions: { closeAll, toggle, unfoldOpenSection, endSearch },
   text: { LABELS, WAITING_SHORT, WSL_PATH, VISIBILITIES, PULL_STATES, CHECK_ICONS, AGENT_NAMES }, t,
 });
@@ -679,7 +682,7 @@ window.addEventListener('beforeunload', () => data.dispose());
 // A tree read can request another frame while this one is rendering.
 let pending = new Set();
 const sidebarSessions = createSidebarSessions({
-  state, filterEl, githubBar, render, el, icon, logo, agentIcon, activityLine, updateArchive, backgroundChip, quietChip, loadStored, store, conversationName,
+  state, filterEl, githubBar, render, el, icon, logo, agentIcon, activityLine, updateArchive, backgroundChip, quietChip, cardPulls, pullLines, loadStored, store, conversationName,
   repoLogo: (key) => providerOf({ key, git: true })?.logo,
   text: { LABELS, WSL_PATH, AGENT_NAMES },
 });

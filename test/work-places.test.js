@@ -10,8 +10,8 @@ const { git, makeRepo, tempDir } = require('./support');
 
 const main = path.resolve('test-repos', 'repo');
 
-function fixture({ cacheSize, repo = main } = {}) {
-  const store = new ConversationStore();
+function fixture({ cacheSize, repo = main, now } = {}) {
+  const store = new ConversationStore(now && { now });
   const prompt = (tabId) => store.handle(tabId, { hook_event_name: 'UserPromptSubmit', session_id: 'chat', cwd: main, prompt: 'go' });
   prompt('tab');
   const asked = [];
@@ -62,6 +62,23 @@ test('a root is asked for once, and a folder without one is asked again', async 
     await miss;
   }
   assert.deepEqual(asked, ['/a', '/not-yet', '/not-yet']);
+});
+
+test('a worktree made at a folder already worked in is found once the root is half a minute old', async () => {
+  let time = 1000;
+  const { answer, worked, asked, shown } = fixture({ now: () => time });
+  const step = async (root) => {
+    const done = worked('/repo/next');
+    if (root) await answer('/repo/next', root);
+    await done;
+  };
+  await step('/repo');
+  time += 29999;
+  await step(null);
+  assert.deepEqual([asked.length, shown()], [1, ['/repo']]);
+  time += 1;
+  await step('/repo/next');
+  assert.deepEqual([asked.length, shown()], [2, ['/repo/next', '/repo']]);
 });
 
 test('the oldest root gives way when the cache is full', async () => {

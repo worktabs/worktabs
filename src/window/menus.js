@@ -4,6 +4,7 @@
 const path = require('path');
 const { t } = require('../i18n');
 const { openAmong } = require('../tabs/tab-close');
+const { orderedPulls } = require('../sidebar/model');
 const { parseLinuxPath } = require('../wsl/wsl');
 
 // The name of a row of the side bar that tabs show under: a repository's (`repo`), or the one of
@@ -28,7 +29,7 @@ function createMenus({ popup, platform = process.platform, tabs, order, remotes,
   chooseFolder, addRepository, openTab, accountMenu = (_repo) => [],
   persistent = (_tab) => false, restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy, openExternal,
-  openGithub, branchPage, ownedRepo, isCloning, clonePlaces, startClone, hideOwner, cloneByUrl = () => {} }) {
+  openGithub, branchPage, ownedRepo, isCloning, clonePlaces, startClone, hideOwner, cloneByUrl = () => {}, pullsOf = (_tabId, _sessionId) => [] }) {
   // The "+" at the top of the side bar: only ways to add something to it. "Clone repository…"
   // clones any repository by its URL.
   function showAddMenu() {
@@ -183,7 +184,25 @@ function createMenus({ popup, platform = process.platform, tabs, order, remotes,
     ]);
   }
 
-  return { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu };
+  // A conversation's pull requests, by repository.
+  function showPullsMenu(tabId, sessionId) {
+    const byRepo = new Map();
+    for (const pull of orderedPulls(pullsOf(tabId, sessionId))) byRepo.set(pull.repo, [...(byRepo.get(pull.repo) || []), pull]);
+    if (!byRepo.size) return;
+    const states = { draft: t('Draft'), open: t('Open'), merged: t('Merged'), closed: t('Closed'), unknown: t('State unknown') };
+    const label = ({ number, title, state }) => {
+      const name = title.length > 60 ? `${title.slice(0, 59)}…` : title;
+      // & marks the letter that picks the item.
+      return [`#${number}`, name.replace(/&/g, '&&'), `(${states[state]})`].filter(Boolean).join(' ');
+    };
+    popup([...byRepo].flatMap(([repo, pulls], i) => [
+      ...(i ? [{ type: 'separator' }] : []),
+      { label: repo, enabled: false },
+      ...pulls.map((pull) => ({ label: label(pull), click: () => openExternal(pull.url) })),
+    ]));
+  }
+
+  return { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu, showPullsMenu };
 }
 
 module.exports = { createMenus, groupName };

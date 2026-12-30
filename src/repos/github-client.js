@@ -5,7 +5,7 @@ const { parseLinuxPath } = require('../wsl/wsl');
 const { hostnameIn, jsonHosts, parseRemote, providerOf, remoteKey, remoteOf, remoteParts, statusHosts } = require('./github-remote');
 const {
   APPROVED_QUERY, OID, OWNED_JQ, OWNED_PATH, activityArgs, answerOf, checksUrl, isApproved, mergedAtHead, mergedPullsQuery,
-  pullsQuery, readApproved, readChecks, readHeads, readMergedPulls, readOwnedRepos, readPulls, readPushes, readRework,
+  pullStatesQuery, pullsQuery, readApproved, readChecks, readHeads, readMergedPulls, readOwnedRepos, readPullStates, readPulls, readPushes, readRework,
   readVisibility, reworkQuery, startsChecks, visibilityGroups, visibilityQuery,
 } = require('./github-queries');
 
@@ -170,6 +170,14 @@ function createGithubClient({ currentBranch, defaultBranch, mainRemote, runAt, r
     return { pulls: readPulls(answer, branches, numbers), heads: readHeads(answer, heads) };
   }
 
+  // The pull requests at `urls`, all on one host (readPullStates), with one call to gh where
+  // `folder` is. As repoVisibility, the answer of a gh that failed for some of them still has the
+  // others. Rejects as branchPulls does.
+  async function pullStates(urls, { folder = null, timeout = 30000 } = {}) {
+    const { query, variables } = pullStatesQuery(urls);
+    return readPullStates(await graphql(new URL(urls[0]).host, query, variables, { folder, timeout, partial: true }), urls);
+  }
+
   // Branches asked about in one call to mergedPulls: the query names each.
   const MERGED_BATCH = 100;
 
@@ -327,6 +335,7 @@ function createGithubClient({ currentBranch, defaultBranch, mainRemote, runAt, r
     mergedPulls,
     ownedRepos,
     pullRework,
+    pullStates,
     pageUrl,
     parseRemote,
     providerOf,
