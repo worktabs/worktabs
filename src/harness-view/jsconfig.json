@@ -18,6 +18,7 @@
     "../sidebar/icons.js",
     "../sidebar/time.js",
     "../sidebar/session-dates.js",
+    "../local-date.js",
     "model.js",
     "timeline.js",
     "overview.js",

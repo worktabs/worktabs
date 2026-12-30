@@ -13,7 +13,7 @@ const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 function setup() {
   const document = new Document();
   const context = vm.createContext({ document, Intl, t: (/** @type {string} */ text) => `«${text}»`, module: undefined });
-  for (const file of ['usage-model.js', 'security-model.js', 'security-charts.js']) {
+  for (const file of ['../local-date.js', 'usage-model.js', 'security-model.js', 'security-charts.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/harness-view', file), 'utf8'), context, { filename: file });
   }
   const el = (/** @type {string} */ tag, /** @type {string | null} */ className, /** @type {unknown} */ text) => {
