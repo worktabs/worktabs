@@ -37,7 +37,7 @@ function readSavedSync(file, refusedBefore = false) {
  * @param {() => Promise<T>} read
  * @param {T} missing what a file or folder that does not exist reads as
  * @returns {Promise<T>}
- * @throws the refusal, when no try succeeded
+ * @throws the refusal, when a try was refused and none succeeded
  */
 async function readSaved(read, missing) {
   let refusal;
@@ -46,8 +46,9 @@ async function readSaved(read, missing) {
     try {
       return await read();
     } catch (error) {
-      if (error.code === 'ENOENT') return missing;
-      refusal = error;
+      // After a refusal, it may be missing only because it is being replaced.
+      if (error.code === 'ENOENT' && !refusal) return missing;
+      refusal ??= error;
     }
   }
   throw refusal;

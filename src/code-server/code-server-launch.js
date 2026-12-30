@@ -339,7 +339,8 @@ async function refreshExtensionScan(files, userDataDir, fingerprint) {
   if (await files.read(stamp).catch(() => null) === fingerprint) return;
   const dir = files.join(userDataDir, 'CachedProfilesData', '__default__profile__');
   const names = await files.list(dir).catch(() => null);
-  if (!names) return; // Without a stamp, the next start tries again.
+  // This start keeps the old scan. Its stamp stays old too, so the next one tries again.
+  if (!names) return;
   for (const name of names) {
     if (/^extensions\.user(?:\.[a-z0-9_-]+)?\.cache$/i.test(name)) await files.remove(files.join(dir, name));
   }

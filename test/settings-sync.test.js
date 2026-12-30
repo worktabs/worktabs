@@ -1007,3 +1007,16 @@ test('tabs that start together wait for a refused shared folder at the same time
   await Promise.all(['tb', 'tc', 'td'].map((id) => env.start(id)));
   assert.ok(Date.now() - from < 2400);
 });
+
+test('a tab whose joining could not be saved at first is kept in step after it joined', async (t) => {
+  const env = setup(t, { startWaits: [300] });
+  const held = holder(t);
+  await env.start('ta');
+  held.set(env.storeFile('repo.json'), 'write');
+  setTimeout(() => held.clear(), 200);
+  await env.start('tb');
+  await env.setSettings('ta', { 'editor.fontSize': 11 });
+  assert.equal(env.settings('tb')['editor.fontSize'], 11);
+  await env.setSettings('tb', { 'editor.fontSize': 12 });
+  assert.equal(env.settings('ta')['editor.fontSize'], 12);
+});

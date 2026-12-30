@@ -20,7 +20,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { readSaved } = require('../read-saved');
-const { replaceFile } = require('../replace-file');
+const { HELD, replaceFile } = require('../replace-file');
 const { editJsonc, parseJsonc } = require('./jsonc');
 const { sleep } = require('../util');
 const { normalizeFolder } = require('../wsl/wsl');
@@ -111,16 +111,13 @@ function applyChanges(settings, changes) {
 const isEmpty = (object) => !Object.keys(object).length;
 const isBlank = (/** @type {string | null} */ text) => !text?.trim();
 
-// Runs every job in turn, then throws the first error: one refused file does not keep back the others.
+// Runs every job in turn, then throws the first error: one refused file does not keep back the rest.
 /** @param {Array<() => Promise<void>>} jobs */
 async function runAll(jobs) {
   const errors = [];
   for (const job of jobs) await job().catch((error) => errors.push(error));
   if (errors.length) throw errors[0];
 }
-
-// How Windows refuses a file that another program holds.
-const HELD = ['EBUSY', 'EPERM', 'EACCES'];
 
 // Fills `defaults` into a VS Code settings file and sets `managed` (undefined removes the key).
 // The rest of the file, comments included, stays. A file that does not hold an object is left
@@ -148,11 +145,19 @@ function mergedText(sources, ignore) {
   return newest ? editJsonc(newest.text, changedSettings(newest.settings, merged)) : null;
 }
 
+/**
+ * What tabs changed and the repository's folder does not have yet, the last change of each key and
+ * file: undefined and null stand for removed ones.
+ * @typedef {{ settings: Record<string, any>, files: Map<string, string | null> }} Due
+ */
+/** @returns {Due} */
+const nothingDue = () => ({ settings: {}, files: new Map() });
+
 class SettingsSync {
   // dir: where the repositories' shared settings go; defaults: the settings every VS Code starts
   // with, where the repository's leave them out; delay: how long a change settles (ms) before
   // it goes to the other tabs; retry: when a round that failed is tried again (ms); startWaits:
-  // how long a tab's start waits before each further try while the shared folder is refused;
+  // how long a tab's start waits before each further try while a file it needs is refused;
   // log(line): what went wrong.
   /** @param {{ dir: string, defaults?: object, delay?: number, retry?: number, startWaits?: number[], log?: (line: string) => void }} options */
   constructor({ dir, defaults = {}, delay = 300, retry = 10_000, startWaits = [500, 1000, 1500], log = () => {} }) {
@@ -162,7 +167,7 @@ class SettingsSync {
     this.retry = retry;
     this.startWaits = startWaits;
     this.log = log;
-    // id -> { repo, dir, tabs: Map(tabId -> tab), queue, timer, failure: the last one logged }
+    // id -> { repo, dir, tabs: Map(tabId -> tab), due, queue, timer, failure: what the last one was about }
     this.repos = new Map();
     this.seq = 0;
   }
@@ -170,7 +175,7 @@ class SettingsSync {
   repoState(repo, accountKey) {
     const id = repoIdFor(repo) + (accountKey ? '-' + accountKey : '');
     if (!this.repos.has(id)) {
-      this.repos.set(id, { repo, dir: path.join(this.dir, id), tabs: new Map(), queue: Promise.resolve(), timer: null, failure: '' });
+      this.repos.set(id, { repo, dir: path.join(this.dir, id), tabs: new Map(), due: nothingDue(), queue: Promise.resolve(), timer: null, failure: '' });
     }
     return this.repos.get(id);
   }
@@ -187,17 +192,17 @@ class SettingsSync {
     this.enqueue(state, () => this.round(state)).catch((error) => this.failed(state, error));
   }
 
-  // A round failed, or a part of it: it is tried again, and goes to the log unless the last try
-  // failed the same way.
+  // A round failed, or a part of it. It is tried again, and logged unless the last one failed over
+  // the same file. The message of a refused replacement differs each time.
   failed(state, error) {
-    state.timer ??= setTimeout(() => this.run(state), this.retry);
-    if (error.message === state.failure) return;
-    state.failure = error.message;
+    state.timer ??= setTimeout(() => this.runNow(state), this.retry);
+    const about = error.dest ?? error.path ?? error.message;
+    if (about === state.failure) return;
+    state.failure = about;
     this.log(`${state.repo}: ${error.message}`);
   }
 
-  // Runs the round that waits on the timer.
-  run(state) {
+  runNow(state) {
     clearTimeout(state.timer);
     state.timer = null;
     this.background(state);
@@ -245,7 +250,7 @@ class SettingsSync {
       unwatch: null,
     };
     try {
-      await this.enqueue(state, () => this.start(state, tab));
+      await this.start(state, tab);
       if (!resume) await mergeSettings(files, files.join(tab.dir, 'settings.json'), {}, managed);
       const folders = [tab.dir, ...Object.keys(SHARED_FOLDERS).map((folder) => files.join(tab.dir, folder))];
       tab.unwatch = await files.watch(folders, (folder, name) => this.changed(state, tab, folder, name));
@@ -278,59 +283,64 @@ class SettingsSync {
     tab.dirty = true;
     tab.changedAt = ++this.seq;
     clearTimeout(state.timer);
-    state.timer = setTimeout(() => this.run(state), this.delay);
+    state.timer = setTimeout(() => this.runNow(state), this.delay);
   }
 
-  // The round in which a tab joins. Its VS Code waits for it, so not for long.
+  // Has a tab join. Its VS Code waits for it, so it does not try for long.
   async start(state, tab) {
+    const join = () => this.enqueue(state, () => this.round(state, tab));
     for (const ms of this.startWaits) {
       try {
-        return await this.round(state, tab);
+        return await join();
       } catch (error) {
-        if (!HELD.includes(error.code)) throw error;
+        if (!HELD.has(error.code)) throw error;
       }
       await sleep(ms);
     }
-    return this.round(state, tab);
+    return join();
   }
 
   // Resolves once the changes seen so far have gone everywhere, or were tried once more.
   async settled() {
-    for (const state of this.repos.values()) if (state.timer) this.run(state);
+    for (const state of this.repos.values()) if (state.timer) this.runNow(state);
     await Promise.all([...this.repos.values()].map((state) => state.queue));
   }
 
   // One step of keeping the repository's tabs in step: what the tabs changed goes to the
   // repository's folder (the tab that changed last winning), then what they lack goes to each.
-  // `joining`: a tab that starts, and joins in between.
+  // `joining`: a tab that starts, and joins in between. Until the folder has a change, it is due,
+  // so a failed round cannot have a later one set it back (#774).
   async round(state, joining = null) {
-    // The tabs are in step only once the folder has what they changed. If that fails, they are
-    // as before, so a later round takes the changes again rather than setting them back (#774).
-    const before = [...state.tabs.values()].map((tab) => ({ tab, dirty: tab.dirty, settings: tab.settings, texts: new Map(tab.texts) }));
     let failure = null;
-    let store;
-    try {
-      store = await this.load(state);
-      const saved = { settings: store.settings, files: new Map(store.files), meta: JSON.stringify(store.meta) };
-      if (store.meta && isBlank(store.settings)) store.settings = await this.recover(state, store, joining);
-      for (const { tab } of before.filter((b) => b.dirty).sort((a, b) => a.tab.changedAt - b.tab.changedAt)) {
-        try {
-          await this.take(tab, store);
-        } catch (error) {
-          tab.dirty = true;
-          failure ??= error;
-        }
+    for (const tab of [...state.tabs.values()].filter((t) => t.dirty).sort((a, b) => a.changedAt - b.changedAt)) {
+      try {
+        await this.take(tab, state.due);
+      } catch (error) {
+        tab.dirty = true;
+        failure ??= error;
       }
-      if (joining) {
-        // A change from its last run could not be taken above. Joining would drop it.
-        if (failure && state.tabs.get(joining.tabId)?.dirty) throw failure;
-        await this.join(state, store, joining);
+    }
+    // Joining would drop a change from the tab's last run that could not be taken.
+    if (failure && state.tabs.get(joining?.tabId)?.dirty) throw failure;
+    const store = await this.load(state);
+    const saved = { settings: store.settings, files: new Map(store.files), meta: JSON.stringify(store.meta) };
+    if (store.meta && isBlank(store.settings)) store.settings = await this.recover(state, store, joining);
+    const broken = !settingsObject(store.settings);
+    if (!broken && !isEmpty(state.due.settings)) store.settings = editJsonc(store.settings, state.due.settings);
+    for (const [rel, text] of state.due.files) {
+      if (text === null) store.files.delete(rel);
+      else store.files.set(rel, text);
+    }
+    if (joining) await this.join(state, store, joining);
+    await this.save(state, store, saved);
+    state.due = { settings: broken ? state.due.settings : {}, files: new Map() };
+    if (joining) {
+      const previous = state.tabs.get(joining.tabId);
+      if (previous) {
+        previous.stopped = true;
+        previous.unwatch?.();
       }
-      await this.save(state, store, saved);
-    } catch (error) {
-      state.tabs = new Map(before.map(({ tab }) => [tab.tabId, tab]));
-      for (const { tab, dirty, settings, texts } of before) Object.assign(tab, { dirty: tab.dirty || dirty, settings, texts });
-      throw error;
+      state.tabs.set(joining.tabId, joining);
     }
     for (const tab of state.tabs.values()) {
       if (tab.stopped && !tab.dirty) state.tabs.delete(tab.tabId);
@@ -357,12 +367,6 @@ class SettingsSync {
     const snapshot = await this.snapshot(tab.files, tab.dir);
     tab.settings = snapshot.settings;
     tab.texts = new Map([...snapshot.files].map(([rel, file]) => [rel, file.text]));
-    const previous = state.tabs.get(tab.tabId);
-    if (previous) {
-      previous.stopped = true;
-      previous.unwatch?.();
-    }
-    state.tabs.set(tab.tabId, tab);
   }
 
   // The repository's settings the first time: those of its worktrees' tabs (made before tabs
@@ -384,17 +388,17 @@ class SettingsSync {
     store.meta = { repo: state.repo, tabs: ids };
   }
 
-  // The text of a shared settings.json that has been lost, from the tabs that were in step with
-  // it: those that run, or else those of the worktrees.
+  // The text of a shared settings.json that has been lost, from the tabs kept in step with it, or
+  // else from those of the worktrees.
   async recover(state, store, joining) {
-    const running = [...state.tabs.values()];
+    const tabs = [...state.tabs.values()];
     const sources = [];
-    for (const tab of running) sources.push(await this.snapshot(tab.files, tab.dir, { times: true }));
-    if (!running.length && joining) {
+    for (const tab of tabs) sources.push(await this.snapshot(tab.files, tab.dir, { times: true }));
+    if (!tabs.length && joining) {
       const ids = [...new Set([...await joining.worktreeTabs(), joining.tabId])].filter((id) => store.meta.tabs.includes(id));
       for (const id of ids) sources.push(await this.snapshot(joining.files, joining.userDir(id), { times: true }));
     }
-    return mergedText(sources, (joining ?? running[0])?.ignore ?? new Set());
+    return mergedText(sources, (joining ?? tabs[0])?.ignore ?? new Set());
   }
 
   // A tab new to the repository's settings (a folder inside a worktree, say) adds the settings
@@ -412,8 +416,9 @@ class SettingsSync {
     for (const [rel, file] of snapshot.files) if (file.text !== null && !store.files.has(rel)) store.files.set(rel, file.text);
   }
 
-  // What changed in the tab since it was last in step goes to the repository's settings.
-  async take(tab, store) {
+  // What changed in the tab since it was last in step becomes due.
+  /** @param {any} tab @param {Due} due */
+  async take(tab, due) {
     tab.dirty = false;
     const text = await tab.files.read(tab.files.join(tab.dir, 'settings.json'));
     // A folder without settings.json is being removed with its worktree: its files are not
@@ -421,20 +426,16 @@ class SettingsSync {
     // removed.
     if (text === null) return;
     const current = text.trim() ? settingsObject(text) : undefined;
-    const shared = settingsObject(store.settings);
-    if (current && shared) {
-      // Settings that could not be read before: those it has that differ go, and none is removed.
-      const from = tab.settings ?? Object.fromEntries(Object.keys(current).map((key) => [key, valueOf(shared, key)]));
-      const changes = changedSettings(from, current, ignored(tab, current));
-      if (!isEmpty(changes)) store.settings = editJsonc(store.settings, changes);
+    if (current) {
+      // Settings that could not be read before: all it has go, and none is removed.
+      Object.assign(due.settings, changedSettings(tab.settings ?? {}, current, ignored(tab, current)));
       tab.settings = current;
     }
     const names = new Set([...(await this.sharedNames(tab.files, tab.dir)), ...tab.texts.keys()]);
     await runAll([...names].map((rel) => async () => {
       const file = await tab.files.read(this.fileIn(tab, rel));
       if (file === (tab.texts.get(rel) ?? null)) return;
-      if (file === null) store.files.delete(rel);
-      else store.files.set(rel, file);
+      due.files.set(rel, file);
       tab.texts.set(rel, file);
     }));
   }
@@ -445,8 +446,7 @@ class SettingsSync {
   async give(tab, store) {
     // A stopped tab gets them when it starts again (its folder may be going with its worktree).
     if (tab.stopped) return;
-    // A blank file has lost its settings. It does not say that they were removed.
-    const shared = isBlank(store.settings) ? undefined : settingsObject(store.settings);
+    const shared = settingsObject(store.settings);
     const previous = tab.sharedSnapshot;
     if (tab.resume && !previous) {
       tab.sharedSnapshot = { settings: shared, files: new Map(store.files) };
@@ -556,7 +556,7 @@ class SettingsSync {
     try {
       meta = JSON.parse(made);
     } catch {
-      // Not made yet.
+      // Damaged. It counts as not made yet, so the tabs' settings make it again.
     }
     if (!meta || !Array.isArray(meta.tabs)) meta = null;
     return { settings: await read('settings.json'), files, meta };
