@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { tempDir } = require('./support');
+const { inZone, tempDir } = require('./support');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const { WINDOW_MS } = require('../src/conversations/activity-history');
 const { ActivityLog, FILE, PROMPT_CAP, RECENT_ROWS, RECENT_SPANS, MAX_SAMPLES, MAX_ENTRIES, SAVE_DELAY, dayOf } = require('../src/conversations/activity-log');
@@ -155,6 +155,34 @@ test('the first of the month twelve months back is the oldest day kept', (t) => 
   assert.deepEqual(kept(['2025-11-30', '2025-12-01'], new Date(2026, 11, 31, 23, 59)), ['2025-12-01']);
   assert.deepEqual(kept(['2025-12-31', '2026-01-01'], new Date(2027, 0, 1)), ['2026-01-01']);
 });
+
+for (const [zone, midnight, clock] of [
+  ['Asia/Tokyo', '2026-12-31T15:00:00Z', 'Jan 01 2027 00:00:00 GMT+0900'],
+  ['America/New_York', '2027-01-01T05:00:00Z', 'Jan 01 2027 00:00:00 GMT-0500'],
+]) {
+  test(`a new day starts, and the oldest month goes, at midnight in ${zone}`, (t) => {
+    inZone(t, zone);
+    const time = Date.parse(midnight);
+    assert.ok(new Date(time).toString().includes(clock));
+    const { dir, log, file } = fixture(t);
+    log.sync([{ id: 'a', folder, state: 'waiting' }], time - 20 * minute);
+    log.sync([{ id: 'a', folder, state: 'working' }], time - 10 * minute);
+    log.sync([{ id: 'a', folder, state: 'waiting' }], time + 5 * minute);
+    log.sync([{ id: 'a', folder, state: 'working' }], time + 7 * minute);
+    const days = Object.entries(log.state.days).map(([day, entries]) => [day, ...Object.values(entries).map((entry) => [entry.work, entry.approval, entry.approvals])]);
+    assert.deepEqual(days, [['2026-12-31', [10 * minute, 10 * minute, 1]], ['2027-01-01', [5 * minute, 2 * minute, 1]]]);
+
+    const entry = { folder, work: 1, approval: 0, prompt: 0, approvals: 0, prompts: 0, approvalTimes: [], promptTimes: [] };
+    const kept = (/** @type {number} */ now) => {
+      const saved = Object.fromEntries(['2025-11-30', '2025-12-01', '2025-12-31', '2026-01-01'].map((day) => [day, { x: entry }]));
+      fs.writeFileSync(file, JSON.stringify({ version: 1, savedAt: 0, days: saved, recent: {} }));
+      new ActivityLog({ dataDir: dir, now: () => now, schedule: () => null }).stop();
+      return Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).days);
+    };
+    assert.deepEqual(kept(time - 1), ['2025-12-01', '2025-12-31', '2026-01-01']);
+    assert.deepEqual(kept(time), ['2026-01-01']);
+  });
+}
 
 test('a corrupt or foreign file starts empty, and a bad entry is dropped alone', (t) => {
   const { dir, file } = fixture(t);

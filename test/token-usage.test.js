@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { tempDir } = require('./support');
+const { inZone, tempDir } = require('./support');
 const { claudeCalls } = require('../src/agents/claude/logs');
 const { codexCalls } = require('../src/agents/codex/logs');
 const { TokenUsage, dayOf, FILE, MARGIN, VERSION } = require('../src/usage/token-usage');
@@ -283,6 +283,30 @@ test('calls and saved days before the first of the month twelve months back are 
   usage.save();
   assert.deepEqual(new TokenUsage(options).state.days, {});
 });
+
+for (const [zone, now, clock, today, first, before] of [
+  ['Asia/Tokyo', '2026-12-31T15:30:00Z', 'Jan 01 2027 00:30:00 GMT+0900', '2027-01-01', '2026-01-01', '2025-12-31'],
+  ['America/New_York', '2027-01-01T04:30:00Z', 'Dec 31 2026 23:30:00 GMT-0500', '2026-12-31', '2025-12-01', '2025-11-30'],
+]) {
+  test(`calls and fix rounds are saved under ${today}, the local date in ${zone}, and days before ${first} are dropped`, async (t) => {
+    inZone(t, zone);
+    const time = Date.parse(now);
+    assert.ok(new Date(time).toString().includes(clock));
+    const dir = tempDir(t);
+    const logs = path.join(dir, 'logs');
+    fs.mkdirSync(logs);
+    fs.writeFileSync(path.join(logs, 'a.jsonl'), lines(said(time - 3, 'u1', human), stopped(time - 2, 'msg_1', 'end_turn'), said(time - 1, 'u2', human)));
+    const options = { dataDir: dir, sources: () => [folderSource(logs)], now: () => time, pause: async () => {} };
+    const usage = new TokenUsage(options);
+    await usage.scan();
+    assert.deepEqual([Object.keys(usage.days()), Object.keys(usage.rounds())], [[today], [today]]);
+    for (const day of [before, first]) usage.state.days[day] = usage.state.days[today];
+    // Old days are dropped when the file is written.
+    usage.dirty = true;
+    usage.save();
+    assert.deepEqual(Object.keys(new TokenUsage(options).state.days).sort(), [first, today]);
+  });
+}
 
 test('a file in a format no release wrote is read again from the start', async (t) => {
   const dir = tempDir(t);

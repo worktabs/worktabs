@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { git, makeRepo, tempDir } = require('./support');
+const { git, inZone, makeRepo, tempDir } = require('./support');
 const { runGit } = require('../src/commands');
 const { placeFolders, gitPlace, guessRepo, usageRows, timeRows, usageData, within, keyOf, repoName } = require('../src/usage/usage-view');
 const { TokenUsage, dayOf } = require('../src/usage/token-usage');
@@ -146,6 +146,26 @@ test('the page shows days from the first of the month eleven months back', () =>
   assert.deepEqual(shown(new Date(2026, 11, 31, 23, 59)), ['2026-01-01', '2026-01-31', '2026-02-01']);
   assert.deepEqual(shown(new Date(2027, 0, 1)), ['2026-02-01']);
 });
+
+// At each of these times the UTC date is in another month and year. The dates are written out so
+// that a date mistake in the code cannot also be in the expectation.
+for (const [zone, now, clock, today, first, before] of [
+  ['Asia/Tokyo', '2026-12-31T15:30:00Z', 'Jan 01 2027 00:30:00 GMT+0900', '2027-01-01', '2026-02-01', '2026-01-31'],
+  ['America/New_York', '2027-01-01T04:30:00Z', 'Dec 31 2026 23:30:00 GMT-0500', '2026-12-31', '2026-01-01', '2025-12-31'],
+]) {
+  test(`the page shows the days from ${first} to ${today}, the local date in ${zone}`, async (t) => {
+    inZone(t, zone);
+    const time = Date.parse(now);
+    assert.ok(new Date(time).toString().includes(clock));
+    const usage = new TokenUsage({ dataDir: tempDir(t), sources: () => [], now: () => time });
+    for (const day of [before, first, today]) usage.state.days[day] = { [repo]: { '': { claude: { m: [1, 1, 1, 1, 1] } } } };
+    const data = await usageData(usage, { known: [{ folder: repo, repo }], active: null });
+    assert.equal(data.today, today);
+    assert.deepEqual(data.rows.map((row) => row[0]), [first, today]);
+    // Without the logs, the Time view still needs the date.
+    assert.equal((await usageData(undefined, { known: [], active: null, now: time })).today, today);
+  });
+}
 
 test('usageData places the recorded folders and keeps what it found', async (t) => {
   const dir = tempDir(t);
