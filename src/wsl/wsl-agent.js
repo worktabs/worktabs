@@ -50,9 +50,14 @@ const MCP_TIMEOUT = 6 * 60 * 1000;
 const DROP_ENV = new Set(['PASSWORD', 'HASHED_PASSWORD']);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// As jsonLine in util.js: readline would end a line at a raw U+2028 or U+2029.
+function jsonLine(message) {
+  return `${JSON.stringify(message).replace(/[\u2028\u2029]/g, (c) => (c === '\u2028' ? '\\u2028' : '\\u2029'))}\n`;
+}
+
 // Deliver asynchronous answers only to the bridge that made the request.
 function send(message, stream = supervisor ? attachment : process.stdout) {
-  stream?.write(`${JSON.stringify(message)}\n`);
+  stream?.write(jsonLine(message));
 }
 
 // ---- Processes ------------------------------------------------------------------------------
@@ -910,7 +915,7 @@ const OPS = {
   readerInput({ name, request }) {
     const input = instances.get(name)?.stdin;
     if (!input?.writable) throw new Error('Reader unavailable');
-    input.write(JSON.stringify(request) + '\n');
+    input.write(jsonLine(request));
     return {};
   },
   stop,
