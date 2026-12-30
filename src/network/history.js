@@ -263,7 +263,7 @@ function createHistory({ dir, analyze, limit = LIMIT, rotateAt = ROTATE, maxAge 
       failed(error);
       // The file may still take an append, as a held one can on Windows. On a full disk, each try
       // would add another part of the records.
-      if (!['ENOSPC', 'EDQUOT'].includes(error.code)) append();
+      if (error.code !== 'ENOSPC') append();
       retry();
     }
   }
