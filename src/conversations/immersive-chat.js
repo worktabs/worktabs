@@ -108,12 +108,12 @@ function blockedScript(limit) {
 })`;
 }
 
-// `runs`: the tab's current server start (TabLifecycle.runs). `helpers`: the tabs whose helper
-// extension has registered. `layout` lays the views out from `tab.immersive`; `changed` publishes.
+// `runCheck`: TabLifecycle.runCheck. `helpers`: the tabs whose helper extension has registered.
+// `layout` lays the views out from `tab.immersive`; `changed` publishes.
 // `seedWidths(tab)` and `suggestWidths(widths)`: fill in the shared panel widths while not known (panel-widths.js).
 // `chosen()` reads the choice (views.js) and `keep(view)` saves it; `inFront(tab)`: whether
 // it is the active tab, `inView(tab)`: whether no page of the app covers it either. `count`: createReviewCount().
-function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWidths, suggestWidths, layout, changed, messageBox,
+function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, seedWidths, suggestWidths, layout, changed, messageBox,
   chosen, keep, chatRequest = (_tab, _action) => null, supportsChat = (_tab) => true,
   switchWidth = (_view) => () => {}, inFront, inView, count, coverLimit = COVER_LIMIT_MS }) {
   const review = createReviewView({ callHelper, tabAgent, messageBox, inFront, inView, count });
@@ -158,9 +158,9 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
       superseded = new Promise((resolve) => { state.supersede = () => resolve(undefined); });
     }
     const number = state.request;
-    const run = runs(tab.id);
-    const current = () => states.get(tab) === state && (!supersede || state.request === number) && tabs.get(tab.id) === tab
-      && runs(tab.id) === run && !tab.view.webContents.isDestroyed();
+    const sameRun = runCheck(tab);
+    const current = () => states.get(tab) === state && (!supersede || state.request === number)
+      && sameRun() && !tab.view.webContents.isDestroyed();
     const done = state.queue.then(() => (current() ? step(tab, state, current, superseded) : undefined));
     state.queue = done.catch(() => {});
     return done;
@@ -277,7 +277,7 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
   // when something shows the editor, for one.
   async function watch(tab, state, seen) {
     const started = Date.now();
-    const run = runs(tab.id);
+    const sameRun = runCheck(tab);
     const immersive = tab.immersive;
     const current = () => tab.immersive === immersive && states.get(tab) === state;
     while (current()) {
@@ -310,7 +310,7 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
         // The restore does nothing more to the workbench, but the helper must stop keeping it.
         await leaveStep(tab, state);
         if (await linked && active === activation && inFront(tab) && chosen() === 'chat' && states.get(tab) === state
-          && requested === state.request && tabs.get(tab.id) === tab && runs(tab.id) === run && !tab.view.webContents.isDestroyed()) {
+          && requested === state.request && sameRun() && !tab.view.webContents.isDestroyed()) {
           await choose('code').catch(() => {});
         }
         return;

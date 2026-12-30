@@ -16,8 +16,8 @@ const {
 } = require('./secondary-sidebar');
 const { AGENTS } = require('../agents/agents');
 
-// `panelWidths`: createPanelWidths(). `runs`: the tab's current server start (TabLifecycle.runs).
-function createChatPanel({ tabs, runs, tabAgent, panelWidths, callHelper,
+// `panelWidths`: createPanelWidths(). `runCheck`: TabLifecycle.runCheck.
+function createChatPanel({ tabs, runCheck, tabAgent, panelWidths, callHelper,
   messageBox, copy, chatRequest = (_tab, _action) => null, pause = (tab) => frameLoaded(tab.view.webContents, 1000),
   late = (ms = 1000) => new Promise((resolve) => setTimeout(resolve, ms, null)) }) {
   // Puts the agent chat in the tab's secondary side bar when VS Code shows its own chat there, as
@@ -46,8 +46,8 @@ function createChatPanel({ tabs, runs, tabAgent, panelWidths, callHelper,
   async function startFirstConversation(tab, prompt, assignment = null, sized = () => {}) {
     const agent = assignment?.provider || tabAgent(tab);
     const { chat } = providerOf(agent);
-    const run = runs(tab.id);
-    const current = () => (!assignment || assignment.current()) && tabs.get(tab.id) === tab && runs(tab.id) === run && tab.server === 'running' && !tab.view.webContents.isDestroyed();
+    const sameRun = runCheck(tab);
+    const current = () => (!assignment || assignment.current()) && sameRun() && tab.server === 'running' && !tab.view.webContents.isDestroyed();
     let fitted = false;
     const fit = async () => {
       await fitChat(tab);

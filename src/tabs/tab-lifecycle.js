@@ -38,6 +38,14 @@ class TabLifecycle {
     return this.current(tab) && this.runs.get(tab.id) === run;
   }
 
+  // For work that waits: remembers the run `tab` has now. Call the result after each wait to see
+  // whether sameRun still holds.
+  /** @param {any} tab @returns {() => boolean} */
+  runCheck(tab) {
+    const run = this.runs.get(tab.id);
+    return () => this.sameRun(tab, run);
+  }
+
   // A persistent stop also takes a run that ended: its start can fail first, or its exit can arrive
   // before the stop is acknowledged.
   sameOrEndedRun(tab, run) {

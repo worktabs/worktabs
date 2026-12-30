@@ -6,6 +6,7 @@ const { createChatPanel } = require('../src/conversations/chat-panel');
 const { BUILT_IN_CHAT, CHAT_WIDTH_SCRIPT, SECONDARY_VIEW_SCRIPT, resizeScript } = require('../src/conversations/secondary-sidebar');
 const { WEBVIEW_FRAME } = require('../src/conversations/chat-frames');
 const { VISIBLE_CHAT_FRAMES_SCRIPT } = require('../src/conversations/seen-conversations');
+const { runCheckOf } = require('./support');
 
 const repo = path.resolve('repo');
 
@@ -37,7 +38,7 @@ function setup(tabList, { agent = 'claude', helper = true, chatWidth = null } = 
     suggest: (widths) => { known = widths.chat; calls.push(['remember', widths]); },
   };
   const panel = createChatPanel({
-    tabs, runs: (id) => runs.get(id),
+    tabs, runCheck: runCheckOf(tabs, runs),
     tabAgent: () => agent,
     panelWidths,
     callHelper: async (...args) => { calls.push(['helper', ...args]); return typeof helper === 'function' ? helper() : helper; },

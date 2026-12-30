@@ -23,7 +23,7 @@ function opening(agent, { answers = {}, row = {} } = {}) {
   const service = createConversationOpening({
     tabs: new Map([['tab', tab]]), helpers: new Map([['tab', {}]]),
     sessions: { conversations: () => [conversation], markSeen: () => { events.push(['mark seen']); return true; } },
-    activeId: () => 'tab', runFor: () => 'run', openTab: () => 'tab', activateTab: () => {}, tabAgent: () => agent,
+    activeId: () => 'tab', runCheck: () => () => true, openTab: () => 'tab', activateTab: () => {}, tabAgent: () => agent,
     callHelper: async (_tab, route, body, options) => { events.push([route, body, options]); return answers[route]; },
     read: async (_tab, threadId) => { events.push(['read', threadId]); return [threadId]; },
     focused: () => true, messageBox: async (options) => { events.push(['message', options]); },
@@ -118,7 +118,7 @@ async function firstTask(agent, { answer, prompt = 'Task', filled = { filled: tr
   });
   const tab = { id: 'w', folder: path.resolve('repo-fix'), server: 'running', repoLookup: Promise.resolve(null), view: { webContents: contents } };
   const panel = createChatPanel({
-    tabs: new Map([['w', tab]]), runs: () => 'run', tabAgent: () => agent,
+    tabs: new Map([['w', tab]]), runCheck: () => () => true, tabAgent: () => agent,
     panelWidths: { get: () => null, remember() {} },
     callHelper: async (_tab, route, body, options) => { events.push([route, body, options]); return route === '/new-conversation' ? answer : true; },
     messageBox: async (options) => { events.push(['message', options]); return { response: 1 }; },

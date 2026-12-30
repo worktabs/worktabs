@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createConversationOpening } = require('../src/conversations/conversation-opening');
+const { runCheckOf } = require('./support');
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 function deferred() { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; }
@@ -24,7 +25,7 @@ function setup(overrides = {}) {
   ];
   service = createConversationOpening({
     tabs, helpers, sessions: { conversations: () => conversations, markSeen: (...args) => { seen.push(args); return true; } },
-    activeId: () => selected, runFor: (id) => runs.get(id),
+    activeId: () => selected, runCheck: runCheckOf(tabs, runs),
     openTab: (folder, options) => { calls.push(['open', folder, options]); return 'tab'; },
     tabAgent: (tab) => tab.provider || 'claude',
     activateTab: (id) => {
