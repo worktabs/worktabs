@@ -704,3 +704,25 @@ test('Chat and Code keep working across local and hosted tab switches', async ()
   assert.equal(actions.filter(action => action === 'uncover').length, 3);
   assert.equal(names(calls).filter(name => name === 'restore').length, 6);
 });
+
+test('hosted Chat follows a stretched viewer even when the Linux viewport stays capped', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const bar = { checkVisibility: () => true, getBoundingClientRect: () => ({ left: 52, top: 35, right: 2556, bottom: 1568 }) };
+  const state = vm.runInNewContext(PAGE_STATE_SCRIPT, {
+    document: { querySelector: selector => selector.endsWith('.auxiliarybar') ? bar : null },
+    innerWidth: 2560, innerHeight: 1600, devicePixelRatio: 1,
+  });
+  const { chat, tab } = setup({
+    zoom: 1.5,
+    chatRequest: async (_, action) => ({ view: CODEX, widths: {}, state, cover: true })[action],
+  });
+  let bounds = { width: 2560, height: 2000 };
+  tab.view.getBounds = () => bounds;
+  await chat.enter();
+  assert.deepEqual(tab.immersive.insets, { left: 52, top: 44, right: 4, bottom: 40 });
+  bounds = { width: 3840, height: 1600 };
+  t.mock.timers.tick(500);
+  await settle();
+  assert.deepEqual(tab.immersive.insets, { left: 78, top: 35, right: 6, bottom: 32 });
+  await chat.leave();
+});
