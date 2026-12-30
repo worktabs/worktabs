@@ -5,6 +5,7 @@ const { AGENT_ID, nameText, metaPath, toolNames, nameRecord, endStatus, trimReco
 const { STALL_MS, claudeActivity, quietChildren } = require('../../conversations/live-activity');
 const { WINDOW_MS } = require('../../conversations/activity-history');
 const { isSavedId } = require('../../conversations/conversation-values');
+const { pullLinks, earlierPullLinks } = require('./pull-links');
 const { workFolders } = require('./work-folders');
 
 function isConversation(input) {
@@ -144,6 +145,9 @@ const transcript = {
       else if (record.type === 'last-prompt' && record.lastPrompt) session.lastPrompt = record.lastPrompt;
     }
   },
+
+  pulls: pullLinks,
+  earlierPulls: earlierPullLinks,
 
   // The transcript reports background tasks that ended, with the status each ended in. A mid-turn
   // notification sends no hook, so this is the only end signal for it. A background subagent's

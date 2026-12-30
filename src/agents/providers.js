@@ -19,6 +19,8 @@
  *     release: (store: ConversationStore, session: any) => void,
  *     update: (session: any, records: any[]) => void,
  *     endTasks: (store: ConversationStore, session: any, ends: { id: string, status: string }[]) => void,
+ *     pulls: (records: any[]) => string[],
+ *     earlierPulls: (range: (file: string, start: number, end: number) => Promise<Buffer>, file: string, end: number, wanted: () => boolean) => Promise<string[]>,
  *   },
  *   subagents?: {
  *     name: (session: any, id: string, names: any) => boolean,

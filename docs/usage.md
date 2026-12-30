@@ -282,9 +282,23 @@ An agent started on the main worktree often makes another worktree and works the
 - The row still belongs to the main worktree's tab. A home icon marks it. Clicking it, archiving it and its menu go to that tab, and that tab's counts and stop warnings include it.
 - The worktree that lists it shows its state. The main worktree does not.
 
+#### The PRs of a conversation
+
+A conversation shows the PRs that its agent has linked to it, in any repository. One agent often opens and merges several, and some of them in other repositories.
+
+- In Projects, one PR shows as its number and opens on a click. Several show as a count: `5/8` means that 5 of 8 are merged. Click it for a menu of all of them.
+- In Sessions, a card shows up to three PRs and how many more there are. A narrow sidebar shows one.
+- PRs that are open come first, then drafts, those whose state is unknown, merged ones and closed ones. The first one gives the count its color. Hover to see the PRs of each repository with their states.
+- A PR of another repository has that repository's name, such as `tools#12`. When two repositories have the same name, the owner shows too.
+- The row leaves out a single PR that the worktree row above it already shows.
+- Colors and check marks are those of the [worktree rows](#prs-and-ci), without the CI of merged PRs. A gray PR has no known state. `gh` may be missing or not signed in to that host, or the account may not have access to the repository. The PR still opens. The PRs of a tab in WSL or over SSH stay gray after a restart until the tab runs.
+- Worktabs reads the states when a PR is linked, when an agent finishes its work, after Claude runs a command such as `gh pr merge`, and when the window comes to the front if 15 seconds have passed. It reads them every minute while CI runs, and never reads a merged PR again. **Refresh the repository list** also reads them.
+- For Claude Code, the links come from the session's transcript. Claude Code links the PRs that it creates, and others it works on, such as those it comments on. For Codex, they are the PRs that `gh pr create` makes while the conversation runs in Worktabs. A PR made another way does not show.
+- The newest 100 links of each conversation survive a restart.
+
 ### Filter
 
-Type in the field at the top to filter by owner name, repository name, worktree name, branch name, issue number (`#20`) and title, and conversation title. Esc clears it.
+Type in the field at the top to filter by owner name, repository name, worktree name, branch name, issue number (`#20`) and title, conversation title, and the number (`#20`, `tools#12`) and title of a conversation's PRs. Esc clears it.
 
 - Clicking a row that goes to a tab also clears it: a closed worktree (opens its tab), an open tab, or a conversation. The repository then shows in "Open repositories", expanded, with its other worktrees: the section, the owner, and the repository unfold if they were collapsed. Expanding or collapsing a row, and the buttons on a row, keep the filter.
 

@@ -141,8 +141,9 @@ class ClaudeObserver {
   readTranscript(session, options = {}) {
     if (!(options.transcript || session.transcript) || !followsTranscript(session)) return Promise.resolve(false);
     let read = this.reads.get(session);
-    if (!read) { read = { offset: null, pending: null, queue: Promise.resolve(false) }; this.reads.set(session, read); }
+    if (!read) { read = { offset: null, pending: null, earlierEnd: 0, queue: Promise.resolve(false) }; this.reads.set(session, read); }
     read.queue = read.queue.then(() => this.readMore(session, read, options), () => false);
+    read.queue.then(() => this.readEarlierPulls(session, read));
     return read.queue;
   }
 
@@ -157,6 +158,7 @@ class ClaudeObserver {
       read.offset = null;
       read.pending = null;
       read.skip = false;
+      read.earlierEnd = 0;
     }
     if (read.offset === null && size === 0) read.offset = 0;
     const first = read.offset === null;
@@ -188,6 +190,7 @@ class ClaudeObserver {
       // The tail starts inside a line. An attachment that lists the instruction files holds their
       // contents, so it can be longer than the tail: the cut line is read whole, once.
       const cut = chunk.indexOf(0x0a);
+      read.earlierEnd = start + cut + 1;
       text = text.slice(text.indexOf('\n') + 1);
       if (cut >= 0) {
         const line = await this.wholeLine(transcript, start, start + cut);
@@ -210,7 +213,7 @@ class ClaudeObserver {
       }
       // The instruction files loaded and the hooks run go to the harness record (harness-record.js).
       const attachment = ATTACHMENT.test(line);
-      if (!attachment && !/"type":"(ai-title|custom-title|last-prompt)"/.test(line)) continue;
+      if (!attachment && !/"type":"(ai-title|custom-title|last-prompt|pr-link)"/.test(line)) continue;
       try { (attachment ? attachments : records).push(JSON.parse(line)); } catch { /* A partial or malformed record is ignored. */ }
     }
     this.store.updateTranscript(session, records);
@@ -238,6 +241,26 @@ class ClaudeObserver {
       } catch { /* Ignore incomplete and unknown records. */ }
     }
     return false;
+  }
+
+  // The pull requests linked before the first tail, read once and beside the queue: a transcript can
+  // be over 100 MB, and the reads that follow a turn must not wait for it. One that failed, or that
+  // the end of the session cut short, starts over with a later read of the transcript.
+  async readEarlierPulls(session, read) {
+    const { file, earlierEnd } = read;
+    const wanted = () => session.transcript === file && read.file === file && read.earlierEnd === earlierEnd;
+    if (!earlierEnd || read.searching || !wanted()) return;
+    read.searching = true;
+    try {
+      const found = await providerOf(session.provider).conversations.transcript.earlierPulls(this.range, file, earlierEnd, wanted);
+      if (!wanted()) return;
+      read.earlierEnd = 0;
+      this.store.linked(session, found, { earlier: true });
+    } catch {
+      // Not readable now.
+    } finally {
+      read.searching = false;
+    }
   }
 
   // The line of the transcript that ends at `end` and has `inside` in it, found by reading back

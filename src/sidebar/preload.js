@@ -49,6 +49,10 @@ contextBridge.exposeInMainWorld('host', {
   // commits.
   pullRequests: (repo, branches, numbers = [], heads = []) => ipcRenderer.invoke('github:pulls', repo, branches, numbers, heads),
   openPull: (folder, number) => ipcRenderer.invoke('github:pull', folder, number),
+  // A conversation's pull requests may be in any repository. The main process opens only an address
+  // that is among them.
+  openConversationPull: (id, sessionId, url) => ipcRenderer.invoke('sessions:open-pull', id, sessionId, url),
+  showPullsMenu: (id, sessionId) => ipcRenderer.invoke('sessions:pulls-menu', id, sessionId),
   openChecks: (folder, oid) => ipcRenderer.invoke('github:checks', folder, oid),
   startUpdate: () => ipcRenderer.invoke('update:start'),
   cancelUpdate: () => ipcRenderer.invoke('update:cancel'),

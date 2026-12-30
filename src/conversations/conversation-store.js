@@ -8,6 +8,7 @@ const { AGENTS } = require('../agents/agents');
 const { providerOf } = require('../agents/providers');
 const { ActivityHistory } = require('./activity-history');
 const { PRIORITY, sameFolder } = require('./conversation-values');
+const { parsePullUrl, pullKey } = require('../repos/pull-url');
 
 const WORKTREES_KEPT = 20;
 // Agents go back and forth, so work this recent still counts as working there.
@@ -25,6 +26,18 @@ function savedWorktrees(saved, now) {
     list.set(pathKey(folder), { folder, first: Math.min(first, now), last: Math.min(last, now) });
   }
   return newestFirst([...list.values()]);
+}
+
+const PULLS_KEPT = 100;
+
+// In the order they were linked, each once. The oldest go past PULLS_KEPT.
+function joinPullLists(...lists) {
+  const pulls = new Map();
+  for (const address of lists.flat()) {
+    const url = parsePullUrl(address)?.url;
+    if (url && !pulls.has(pullKey(url))) pulls.set(pullKey(url), url);
+  }
+  return [...pulls.values()].slice(-PULLS_KEPT);
 }
 
 // The rules of the agent whose conversation `session` is (agents/providers.js).
@@ -153,6 +166,29 @@ class ConversationStore extends EventEmitter {
     const latest = Math.max(...worktrees.map((entry) => entry.last));
     return worktrees.some((entry) => isInside(entry.folder, folder)
       && (entry.last === latest || entry.last >= this.now() - RECENT_WORK_MS));
+  }
+
+  // The agent recorded these pull requests (addresses) as the conversation's (#739). `earlier`: they
+  // were linked before those already known.
+  linked(session, urls, { earlier = false } = {}) {
+    const known = session.pulls || [];
+    const pulls = earlier ? joinPullLists(urls, known) : joinPullLists(known, urls);
+    if (pulls.length === known.length && pulls.every((url, i) => url === known[i])) return;
+    session.pulls = pulls;
+    this.emit('change', session.tabId);
+  }
+
+  // The pull requests of the tab's listed conversations.
+  linkedPulls(tabId) {
+    return [...this.sessions.values()].filter((session) => session.tabId === tabId && session.conversation && !session.archived)
+      .flatMap((session) => session.pulls || []);
+  }
+
+  // Those that a conversation's row shows, with its subagents'.
+  pullsOf(tabId, id) {
+    /** @type {any[]} */
+    const rows = this.displayRows(tabId);
+    return rows.find((row) => row.id === id)?.pullUrls || [];
   }
 
   // Only the local MCP listener needs these texts. They live at most as long as the session.
@@ -379,8 +415,11 @@ class ConversationStore extends EventEmitter {
 
   // The observer supplies the records; the agent knows which of them name the conversation.
   updateTranscript(session, records) {
-    rulesOf(session).transcript?.update(session, records);
+    const rules = rulesOf(session).transcript;
+    rules?.update(session, records);
     if (session.startedHere) session.verifiedTitle = titleOf(session);
+    const pulls = rules?.pulls(records);
+    if (pulls?.length) this.linked(session, pulls);
   }
 
   // The tab's processes are gone. `keepRows`: the tab stays open (suspended, stopped for an
@@ -460,11 +499,15 @@ class ConversationStore extends EventEmitter {
     });
     let parent;
     let root;
-    // A Codex subagent has a session of its own; its worktrees count for its family's top row.
+    // A Codex subagent has a session of its own; its worktrees and pull requests count for its
+    // family's top row.
     const families = new Map();
+    const linked = new Map();
     for (const { conversation, depth } of nestConversations(rows)) {
       if (!depth) root = conversation;
-      for (const { folder, first } of this.sessions.get(conversation.id).worktrees || []) {
+      const session = this.sessions.get(conversation.id);
+      if (session.pulls) linked.set(root, linked.has(root) ? joinPullLists(linked.get(root), session.pulls) : session.pulls);
+      for (const { folder, first } of session.worktrees || []) {
         const worktrees = families.get(root) || new Map();
         const key = pathKey(folder);
         worktrees.set(key, { folder, first: Math.min(first, worktrees.get(key)?.first ?? first) });
@@ -502,6 +545,7 @@ class ConversationStore extends EventEmitter {
     for (const [row, worktrees] of families) {
       row.workFolders = [...worktrees.values()].sort((a, b) => b.first - a.first).map((entry) => entry.folder);
     }
+    for (const [row, pulls] of linked) row.pullUrls = pulls;
     return rows;
   }
 
@@ -552,7 +596,8 @@ class ConversationStore extends EventEmitter {
       .flatMap(([id, s]) => {
         const row = rulesOf(s).save?.(id, s);
         if (!row) return [];
-        const saved = s.worktrees?.length ? { ...row, worktrees: s.worktrees.map((entry) => ({ ...entry })) } : row;
+        const saved = { ...row, ...(s.worktrees?.length && { worktrees: s.worktrees.map((entry) => ({ ...entry })) }),
+          ...(s.pulls?.length && { pulls: [...s.pulls] }) };
         if (!s.cwd || s.mixedFolders) return saved;
         return { ...saved, singleFolder: true, ...(hasVerifiedTitle(s) && { verifiedTitle: true }) };
       });
@@ -582,6 +627,8 @@ class ConversationStore extends EventEmitter {
       const session = this.add(saved.id, { ...row, provider: agent, ...saved.fields });
       const worktrees = savedWorktrees(item.worktrees, this.now());
       if (worktrees.length) session.worktrees = worktrees;
+      const pulls = Array.isArray(item.pulls) ? joinPullLists(item.pulls) : [];
+      if (pulls.length) session.pulls = pulls;
       if (!mixedFolders && item.verifiedTitle === true) session.verifiedTitle = titleOf(session);
     }
     this.emit('change', tabId);

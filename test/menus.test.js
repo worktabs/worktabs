@@ -160,3 +160,15 @@ test('a disconnected persistent SSH tab offers reconnect and explicit stop witho
   close.click();
   assert.deepEqual(calls, [['restart', tab], ['close', tab.id]]);
 });
+
+test("the menu of a conversation's pull requests lists them by repository and opens the one picked", () => {
+  const pull = (number, state, repo, title = '') => ({ number, state, repo, title, url: `https://github.com/${repo}/pull/${number}` });
+  const list = [pull(41, 'merged', 'octo/site', 'Bread & butter'), pull(48, 'open', 'octo/site', 'x'.repeat(80)), pull(48, 'unknown', 'octo/tools')];
+  const { menus, shown, calls } = setup({ pullsOf: (tab, chat) => (tab === 't1' && chat === 'chat' ? list : []) });
+  menus.showPullsMenu('t1', 'gone');
+  assert.equal(shown.length, 0);
+  menus.showPullsMenu('t1', 'chat');
+  assert.deepEqual(labels(shown[0]), ['octo/site', `#48 ${'x'.repeat(59)}… (Open)`, '#41 Bread && butter (Merged)', 'separator', 'octo/tools', '#48 (State unknown)']);
+  shown[0][5].click();
+  assert.deepEqual(calls, [['external', 'https://github.com/octo/tools/pull/48']]);
+});

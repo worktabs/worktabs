@@ -109,3 +109,21 @@ test('the client\'s API includes the remote and query readers, which need no com
   assert.equal(remote.providerOf('https://gitlab.example/group/sub/project.git'), 'gitlab');
   assert.equal(queries.checksUrl({ url: 'https://github.com/o/r' }, 'a'.repeat(40)), `https://github.com/o/r/commit/${'a'.repeat(40)}/checks`);
 });
+
+test('pull requests of several repositories are read in one call, also when gh fails for some', async () => {
+  const calls = [];
+  const answer = { data: { p0: { pullRequest: { number: 1, title: 'One', state: 'OPEN', isDraft: true } }, p1: { pullRequest: null }, p2: null },
+    errors: [{ message: 'Could not resolve to a Repository' }] };
+  const github = client(async (folder, command, args) => {
+    calls.push([folder, command, args]);
+    throw Object.assign(new Error('GraphQL failed'), { stdout: JSON.stringify(answer) });
+  });
+  const urls = Array.from({ length: 50 }, (_, i) => `https://github.corp/octo/repo-${i}/pull/${i + 1}`);
+  const found = await github.pullStates(urls, { folder: 'C:\\repo' });
+  assert.equal(calls.length, 1);
+  const [folder, command, args] = calls[0];
+  assert.deepEqual([folder, command, args.slice(0, 4)], ['C:\\repo', 'gh', ['api', 'graphql', '--hostname', 'github.corp']]);
+  assert.ok(args.includes('n49=repo-49'));
+  assert.deepEqual(found.get(urls[0]), { number: 1, title: 'One', state: 'draft', head: null, checks: null });
+  assert.deepEqual([found.get(urls[1]), found.get(urls[2]), found.size], [null, null, 50]);
+});

@@ -25,6 +25,14 @@ function activityEvent(thread, method, item) {
   return { activityEvent: { phase: start ? 'start' : 'finish', id: item.id, kind } };
 }
 
+// The pull requests a finished command made: gh prints the address of each on a line of its own.
+// Loose, as this file is copied out without pull-url.js: the store checks each address.
+function createdPulls(item) {
+  if (item?.type !== 'commandExecution' || item.status !== 'completed' || item.exitCode !== 0
+    || !/\bgh(?:\.exe)?["']?\s+pr\s+create\b/.test(item.command) || typeof item.aggregatedOutput !== 'string') return [];
+  return item.aggregatedOutput.match(/^https:\/\/\S{1,280}\/pull\/\d+(?=\s*$)/gm)?.slice(0, 20) || [];
+}
+
 // A command's combined output cannot prove which part of a pipeline ran.
 // Keep only the file identified by a single successful, non-empty read.
 function skillRead(item) {
@@ -372,7 +380,9 @@ class CodexObserver {
       }
       if (!thread.terminal && thread.state !== 'idle') {
         thread.state = this.waiting(thread) ? 'waiting' : 'working';
-        return this.emit(thread, submitted ? { submitted } : activityEvent(thread, method, p.item));
+        const pulls = method === 'item/completed' ? createdPulls(p.item) : [];
+        return this.emit(thread, submitted ? { submitted }
+          : { ...activityEvent(thread, method, p.item), ...(pulls.length ? { pulls } : {}) });
       }
       if (submitted) return this.emit(thread, { submitted });
     }

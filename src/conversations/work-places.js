@@ -3,6 +3,9 @@
 const { pathKey } = require('../sidebar/model');
 
 const CACHE_SIZE = 500;
+// A worktree made later at a folder already worked in, or one removed, gives the folder another root
+// (#743). Tool calls come seconds apart, so git still runs for few of them.
+const ROOT_MS = 30 * 1000;
 
 /**
  * @param {{ repoRoot: (folder: string) => Promise<string | null>,
@@ -11,7 +14,7 @@ const CACHE_SIZE = 500;
  *   `added(tab)`: a conversation of the tab has worked in a worktree new to it, not the tab's own.
  */
 function createWorkPlaces({ repoRoot, store, added, cacheSize = CACHE_SIZE }) {
-  /** @type {Map<string, string>} folder -> worktree root */
+  /** @type {Map<string, { root: string, at: number }>} folder -> its worktree's root, and when git said so */
   const roots = new Map();
   /** @type {Map<string, Promise<string | null>>} */
   const looking = new Map();
@@ -21,14 +24,15 @@ function createWorkPlaces({ repoRoot, store, added, cacheSize = CACHE_SIZE }) {
   // Only found roots are kept: a folder without one may be a repository by the next call.
   function rootOf(folder) {
     const known = roots.get(folder);
-    if (known) return Promise.resolve(known);
+    if (known && store.now() - known.at < ROOT_MS) return Promise.resolve(known.root);
     let lookup = looking.get(folder);
     if (!lookup) {
       lookup = Promise.resolve().then(() => repoRoot(folder)).catch(() => null).then((root) => {
         looking.delete(folder);
+        roots.delete(folder);
         if (!root) return null;
         if (roots.size >= cacheSize) roots.delete(roots.keys().next().value);
-        roots.set(folder, root);
+        roots.set(folder, { root, at: store.now() });
         return root;
       });
       looking.set(folder, lookup);

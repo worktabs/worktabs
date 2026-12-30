@@ -131,6 +131,8 @@ function appIpcRoutes(app) {
       'sessions:respond': (id, action) => app.respondToReveal(id, action),
       'sessions:review-message': (tabId, sessionId) => app.reviewMessage(tabId, sessionId),
       'sessions:archive': (tabId, sessionId) => app.archiveSession(tabId, sessionId),
+      'sessions:open-pull': (tabId, sessionId, url) => app.openConversationPull(tabId, sessionId, url),
+      'sessions:pulls-menu': (tabId, sessionId) => app.showPullsMenu(tabId, sessionId),
       'sessions:dismiss-children': (tabId, sessionId) => app.dismissQuietChildren(tabId, sessionId),
 
       // ---- Repositories and worktrees

@@ -237,7 +237,7 @@ const sidebarModel = (() => {
   function shownFolder(state, folder, groupMatches, newName = 'New conversation', conversations = explorerConversations(folder.tab)) {
     const numbered = [folder.issue, folder.pull].filter(Boolean).flatMap(({ number, title }) => [`#${number}`, title]);
     if (groupMatches || matches(state, folderName(folder), basename(folder.path), branchOf(folder), ...numbered)) return { folder, conversations };
-    const hits = conversations.filter(({ conversation }) => matches(state, conversationName(conversation, newName), conversation.prompt || ''));
+    const hits = conversations.filter(({ conversation }) => matches(state, conversationName(conversation, newName), conversation.prompt || '', ...pullSearch(conversation)));
     return hits.length ? { folder, conversations: hits } : null;
   }
 
@@ -286,6 +286,16 @@ const sidebarModel = (() => {
     if (conversation.state === 'done') return conversation.unread ? 'done' : 'idle';
     return conversation.state;
   }
+
+  // A conversation's pull requests (conversation-pulls.js), those to act on first. Within a state,
+  // the one linked last comes first.
+  const PULL_ORDER = ['open', 'draft', 'unknown', 'merged', 'closed'];
+  function orderedPulls(pulls = []) {
+    return [...pulls].reverse().sort((a, b) => PULL_ORDER.indexOf(a.state) - PULL_ORDER.indexOf(b.state));
+  }
+  // The repository is named when it is not the conversation's own.
+  const pullLabel = (pull) => `${pull.name || ''}#${pull.number}`;
+  const pullSearch = (conversation) => (conversation.pulls || []).flatMap((pull) => [pullLabel(pull), pull.title]);
 
   function conversationName(conversation, newName = 'New conversation') {
     if (conversation.subagent) {
@@ -360,7 +370,7 @@ const sidebarModel = (() => {
             search: [path, tab.folder, branch] };
           cards.push(card);
         } else card.children.push(nameOf(conversation));
-        card.search.push(nameOf(conversation), conversation.prompt, conversation.agent);
+        card.search.push(nameOf(conversation), conversation.prompt, conversation.agent, ...pullSearch(conversation));
         if (depth && card.conversation.display) continue;
         const state = conversationBadge(conversation) || 'idle';
         const rank = sessionStates.indexOf(state);
@@ -412,6 +422,6 @@ const sidebarModel = (() => {
     return choices;
   }
 
-  return { placement, projectChoices, sessionCards, sessionStates, tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
+  return { placement, orderedPulls, pullLabel, projectChoices, sessionCards, sessionStates, tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
 })();
 if (typeof module === 'object') module.exports = sidebarModel;

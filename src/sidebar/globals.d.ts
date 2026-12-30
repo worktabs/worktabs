@@ -82,6 +82,8 @@ interface SidebarHost {
   openIssue(folder: string, number: number): Promise<any>;
   pullRequests(repo: string, branches: string[], numbers?: Array<[string, number]>, heads?: string[]): Promise<any>;
   openPull(folder: string, number: number): Promise<any>;
+  openConversationPull(id: string, sessionId: string, url: string): Promise<any>;
+  showPullsMenu(id: string, sessionId: string): Promise<any>;
   openChecks(folder: string, oid: string): Promise<any>;
   startUpdate(): Promise<any>;
   cancelUpdate(): Promise<any>;
