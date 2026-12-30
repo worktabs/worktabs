@@ -59,6 +59,14 @@ function statusFiles(out) {
  * no remote or git could not read the count.
  */
 
+// Read in the background: with its optional lock on the index, git add or git commit of the user or
+// an agent would fail at that moment. Each untracked file is listed on its own, as a new folder's
+// time does not move when a file in it is edited.
+/** @param {string} folder @param {(folder: string, args: string[]) => Promise<string>} git */
+async function readStatus(folder, git) {
+  return statusFiles(await git(folder, ['--no-optional-locks', 'status', '--porcelain=v2', '-z', '--untracked-files=all']));
+}
+
 /**
  * The changed files of a worktree: how many, the newest time among the first `limit` (ms, 0 without
  * any), which files are changed and which deleted, and what is staged apart (statusFiles).
@@ -66,8 +74,7 @@ function statusFiles(out) {
  * @param {{ git: (folder: string, args: string[]) => Promise<string>, stat: (file: string) => Promise<{ mtimeMs: number }>, limit?: number }} deps
  */
 async function readChanges(folder, { git, stat, limit = STAT_LIMIT }) {
-  // Each untracked file on its own: a new folder's time does not move when a file in it is edited.
-  const { count, files, deleted, staged } = statusFiles(await git(folder, ['status', '--porcelain=v2', '-z', '--untracked-files=all']));
+  const { count, files, deleted, staged } = await readStatus(folder, git);
   const base = folder.replace(/[\\/]+$/, '');
   const pathOf = parseSshPath(folder) ? (file) => `${base}/${file}`
     : parseWslPath(folder) ? (file) => `${base}\\${file.replace(/\//g, '\\')}` : (file) => path.join(folder, file);
@@ -83,14 +90,11 @@ async function unpushedCommits(folder, git) {
   return count === null ? null : Number(count.trim());
 }
 
-// Projects needs no file times. Avoid locking the index while reading in the background.
+// Projects needs no file times.
 /** @param {string} folder @param {(folder: string, args: string[]) => Promise<string>} git */
 async function readWorktreeCounts(folder, git) {
-  const [status, unpushed] = await Promise.all([
-    git(folder, ['--no-optional-locks', 'status', '--porcelain=v2', '-z', '--untracked-files=all']),
-    unpushedCommits(folder, git),
-  ]);
-  return { uncommitted: statusFiles(status).count, unpushed };
+  const [{ count }, unpushed] = await Promise.all([readStatus(folder, git), unpushedCommits(folder, git)]);
+  return { uncommitted: count, unpushed };
 }
 
 /**
