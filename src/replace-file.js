@@ -119,4 +119,4 @@ async function replaceFile(file, text) {
   }
 }
 
-module.exports = { replaceFile, replaceFileSync };
+module.exports = { HELD, replaceFile, replaceFileSync };

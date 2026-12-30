@@ -12,6 +12,7 @@ const { APPEARANCE_DEFAULTS } = require('./editor-defaults');
 const { prepareCodex } = require('../codex/codex-launch');
 const { AGENTS } = require('../agents/agents');
 const { vsixIdentity, readExtensionIndex } = require('./extension-index');
+const { readSaved } = require('../read-saved');
 const { sleep } = require('../util');
 
 // Variables that a VS Code terminal or a Claude session leaks into child processes. Passed on,
@@ -206,13 +207,9 @@ const DEFAULT_SETTINGS = {
 // in the distribution, read and written through its agent (code-server-wsl.js).
 const localFiles = {
   join: path.join,
-  async read(file) {
-    try {
-      return await fs.promises.readFile(file, 'utf8');
-    } catch {
-      return null;
-    }
-  },
+  // null when it does not exist. A file that cannot be read rejects: taken for a missing one, it
+  // would be replaced, or removed from other tabs (#774).
+  read: (file) => readSaved(() => fs.promises.readFile(file, 'utf8'), null),
   async write(file, text) {
     await fs.promises.mkdir(path.dirname(file), { recursive: true });
     await fs.promises.writeFile(file, text);
@@ -225,11 +222,7 @@ const localFiles = {
   },
   // The files (not folders) in a folder; none when it does not exist.
   async list(dir) {
-    try {
-      return (await fs.promises.readdir(dir, { withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name);
-    } catch {
-      return [];
-    }
+    return (await readSaved(() => fs.promises.readdir(dir, { withFileTypes: true }), [])).filter((e) => e.isFile()).map((e) => e.name);
   },
   async mtime(file) {
     try {
@@ -309,7 +302,8 @@ async function writeLanguagePacks(files, userDataDir, extensionsDir) {
   for (const extension of installed.entries) {
     if (!extension.id || !extension.validLocation) continue;
     const location = files.join(extensionsDir, extension.relativeLocation);
-    const text = await files.read(files.join(location, 'package.json'));
+    // One extension that cannot be read must not keep the tab from starting.
+    const text = await files.read(files.join(location, 'package.json')).catch(() => null);
     // A repair can restore a missing manifest without changing extensions.json at all.
     scan.update(JSON.stringify([extension.id, extension.version, extension.relativeLocation, text]));
     const manifest = parseJson(text);
@@ -342,9 +336,12 @@ async function writeLanguagePacks(files, userDataDir, extensionsDir) {
 async function refreshExtensionScan(files, userDataDir, fingerprint) {
   if (!fingerprint) return;
   const stamp = files.join(userDataDir, 'worktabs-extension-scan');
-  if (await files.read(stamp) === fingerprint) return;
+  if (await files.read(stamp).catch(() => null) === fingerprint) return;
   const dir = files.join(userDataDir, 'CachedProfilesData', '__default__profile__');
-  for (const name of await files.list(dir)) {
+  const names = await files.list(dir).catch(() => null);
+  // This start keeps the old scan. Its stamp stays old too, so the next one tries again.
+  if (!names) return;
+  for (const name of names) {
     if (/^extensions\.user(?:\.[a-z0-9_-]+)?\.cache$/i.test(name)) await files.remove(files.join(dir, name));
   }
   await files.write(stamp, fingerprint);

@@ -313,6 +313,51 @@ test('a tab drops stale user scans on first launch and when a listed extension d
   assert.deepEqual(await list(), others);
 });
 
+test('a start goes on without a refused extension manifest or user scan, but not without the extension list', async (t) => {
+  const root = tempDir(t);
+  const extensionsDir = path.join(root, 'extensions');
+  const userDataDir = path.join(root, 'tab');
+  const cache = path.join(userDataDir, 'CachedProfilesData', '__default__profile__');
+  const scan = path.join(cache, 'extensions.user.cache');
+  const refused = new Set();
+  const refuse = (method) => async (file) => {
+    if (refused.has(file)) throw Object.assign(new Error('EBUSY: held'), { code: 'EBUSY' });
+    return localFiles[method](file);
+  };
+  const start = () => prepareLaunch({ files: { ...localFiles, read: refuse('read'), list: refuse('list') }, extensionsDir, userDataDir,
+    prepare: async () => null, gallerySpecs: () => ['acme.tool'], shareSettings: async ({ managed }) => managed['extensions.allowed']['acme.tool'] });
+  const packs = async () => JSON.parse(/** @type {string} */ (await localFiles.read(path.join(userDataDir, 'languagepacks.json'))));
+  await localFiles.write(path.join(extensionsDir, 'extensions.json'), JSON.stringify(['tool', 'ja'].map((name) => (
+    { identifier: { id: `acme.${name}` }, relativeLocation: name, version: '1.0.0' }))));
+  await localFiles.write(path.join(extensionsDir, 'tool', 'package.json'), '{}');
+  await localFiles.write(path.join(extensionsDir, 'ja', 'package.json'), JSON.stringify({ version: '1.0.0',
+    contributes: { localizations: [{ languageId: 'ja', languageName: 'Japanese' }] } }));
+
+  refused.add(path.join(extensionsDir, 'tool', 'package.json'));
+  assert.deepEqual(await start(), ['1.0.0']);
+  assert.deepEqual(Object.keys(await packs()), ['ja']);
+
+  // A scan that could not be dropped goes at the next start.
+  refused.clear();
+  await localFiles.write(scan, 'old');
+  refused.add(cache);
+  assert.deepEqual(await start(), ['1.0.0']);
+  assert.equal(await localFiles.read(scan), 'old');
+  refused.clear();
+  await start();
+  assert.equal(await localFiles.read(scan), null);
+
+  await localFiles.write(scan, 'old');
+  refused.add(path.join(userDataDir, 'worktabs-extension-scan'));
+  assert.deepEqual(await start(), ['1.0.0']);
+  assert.equal(await localFiles.read(scan), null);
+
+  // Taken for an empty list, it would turn every extension of the app off in the tab.
+  refused.clear();
+  refused.add(path.join(extensionsDir, 'extensions.json'));
+  await assert.rejects(start(), /EBUSY/);
+});
+
 test('the Codex proxy goes in wherever its extension is installed, and only an enabled Codex fails the start without it', async (t) => {
   const root = tempDir(t);
   const launch = (managed, prepare) => prepareLaunch({ files: localFiles, extensionsDir: path.join(root, 'extensions'),
