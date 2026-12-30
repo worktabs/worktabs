@@ -7,6 +7,7 @@ const test = require('node:test');
 const { repoIdFor } = require('../src/code-server/settings-sync');
 const { ActivityLog, FILE: ACTIVITY, MAX_ENTRIES, MAX_SAMPLES, dayOf } = require('../src/conversations/activity-log');
 const { HarnessRecord } = require('../src/harness/harness-record');
+const { readSavedSync } = require('../src/read-saved');
 const { PullUsage, FILE: PULLS } = require('../src/usage/pull-usage');
 const { TokenUsage, FILE: TOKENS } = require('../src/usage/token-usage');
 const { usageData } = require('../src/usage/usage-view');
@@ -164,12 +165,18 @@ test('activity: a file that is gone or damaged once it can be read starts with w
   }
 });
 
+test('a file that is gone right after a refused read is not a missing one yet', (t) => {
+  const file = path.join(tempDir(t), 'saved.json');
+  reads(t, file, ['EBUSY', 'ENOENT']);
+  assert.throws(() => readSavedSync(file), /EBUSY/);
+});
+
 function harness(dir, { now = NOW } = {}) {
   const timer = timers();
   const record = new HarnessRecord({ dataDir: dir, home: path.resolve('/home/me'), now: () => now, schedule: timer.schedule, cancel: timer.cancel });
   const tab = { repo: FOLDER, folder: FOLDER };
   const turn = () => record.takeHook(tab, { hook_event_name: 'Stop', session_id: 's' });
-  const load = (reason) => record.takeHook(tab, { hook_event_name: 'InstructionsLoaded', session_id: 's', memory_type: 'Project',
+  const load = (reason, type = 'Project') => record.takeHook(tab, { hook_event_name: 'InstructionsLoaded', session_id: 's', memory_type: type,
     file_path: path.join(FOLDER, 'CLAUDE.md'), load_reason: reason });
   return { record, timer, turn, load, codex: () => record.takeCodex(tab, { kind: 'turns', name: '', value: 1 }), file: path.join(dir, 'repos', repoIdFor(FOLDER), 'harness.json') };
 }
@@ -205,15 +212,16 @@ test('harness: while the file stays refused nothing is written, and what was cou
   // Nothing counted yet, and still it goes on trying.
   assert.equal(timer.size, 1);
   turn();
-  load('session_start');
-  load('compact');
+  load('session_start', '');
+  load('compact', '');
   codex();
   timer.run();
   record.flush();
   assert.equal(text(), old);
   assert.equal(timer.size, 1);
   assert.equal(record.recordOf(FOLDER).days[TODAY].turns, 1, 'the view has what was counted');
-  plan.outcomes = ['ok'];
+  // Missing for a moment, as while it is being replaced.
+  plan.outcomes = ['ENOENT', 'ok'];
   timer.run();
   for (const saved of [disk(), record.recordOf(FOLDER)]) {
     assert.equal(saved.version, 1);
@@ -304,7 +312,7 @@ test('tokens: while the file stays refused no log is read, and later the count g
   usage.save();
   assert.equal(text(), old);
   assert.equal(listed(), before);
-  plan.outcomes = ['ok'];
+  plan.outcomes = ['ENOENT', 'ok'];
   // The page asks again soon, not only when the last read is a minute old.
   assert.equal(await usage.refresh(), true);
   assert.equal(count(usage.days()), 3);
