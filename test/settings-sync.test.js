@@ -643,7 +643,8 @@ test('a refused sync is tried again without another change, and its refusal is l
   await env.sync.settled();
   assert.equal(refusals(), 1);
   held.clear();
-  await until(() => env.settings('tb')['editor.fontSize'] === 11);
+  // Its settings.json can be empty for a moment while it is written.
+  await until(() => env.settings('tb')?.['editor.fontSize'] === 11);
   held.set(env.storeFile('settings.json'), 'write');
   await env.setSettings('ta', { 'editor.fontSize': 12 });
   await until(() => refusals() === 2);
@@ -1134,6 +1135,17 @@ test('a tab whose joining could not be saved at first is kept in step after it j
   assert.equal(env.settings('tb')['editor.fontSize'], 11);
   await env.setSettings('tb', { 'editor.fontSize': 12 });
   assert.equal(env.settings('ta')['editor.fontSize'], 12);
+});
+
+test('a setting removed earlier is not removed again when a new tab brings it back', async (t) => {
+  const env = setup(t);
+  await env.start('ta');
+  await env.setSettings('ta', { 'editor.fontSize': 11 });
+  await env.setSettings('ta', { 'editor.fontSize': undefined });
+  oldTab(env, 'tb', 1000, { 'editor.fontSize': 9 });
+  await env.start('tb');
+  await env.setSettings('ta', { 'editor.tabSize': 3 });
+  for (const id of ['ta', 'tb']) assert.equal(env.settings(id)['editor.fontSize'], 9);
 });
 
 test('a tab whose settings were broken when it started passes them on once they are whole', async (t) => {
