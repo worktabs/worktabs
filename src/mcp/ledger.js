@@ -49,6 +49,7 @@ class Ledger {
     this.entries = new Map();
     /** @type {'unread' | 'ready' | 'damaged'} */
     this.state = 'unread';
+    this.seen = false;
     // The last write was refused, so the file may be behind `entries`.
     this.unsaved = false;
     /** @type {NodeJS.Timeout | null} */
@@ -64,6 +65,9 @@ class Ledger {
     let entries = null;
     try {
       const stat = fs.lstatSync(this.file, { throwIfNoEntry: false });
+      // A file that was there and could not be read may be missing because it is being replaced.
+      if (!stat && this.seen) throw new Error('missing');
+      this.seen = Boolean(stat);
       if (!stat) entries = this.entries;
       else if (stat.isFile() && stat.size <= 16 * 1024 * 1024) entries = parse(fs.readFileSync(this.file, 'utf8'));
     } catch {

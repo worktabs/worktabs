@@ -95,6 +95,16 @@ test('a ledger that was not read, or is damaged, takes no reservation', (t) => {
   assert.equal(fs.readFileSync(file, 'utf8'), '{');
 });
 
+test('a check that fails before there is a file does not keep a new ledger off', (t) => {
+  const { file } = setup(t);
+  const check = t.mock.method(fs, 'lstatSync', () => { throw Object.assign(new Error('held'), { code: 'EBUSY' }); });
+  const ledger = new Ledger(file);
+  assert.equal(ledger.load(), false);
+  check.mock.restore();
+  assert.equal(ledger.load(), true);
+  assert.equal(ledger.reserve(entry('a'), { status: 'opening' }), true);
+});
+
 test('a full ledger takes changes but no new entry', (t) => {
   const { file } = setup(t);
   const entries = Array.from({ length: 4096 }, (_, i) => ({ ...entry(String(i)), status: 'started' }));
