@@ -5,6 +5,7 @@
 // once for each version of its extension, with the previous version to go back to when there is
 // one. Electron's frames and the dialog are injected, so fakes test it.
 const { t } = require('../i18n');
+const { within } = require('../util');
 const { AGENTS } = require('../agents/agents');
 const { providerOf } = require('../agents/providers');
 const { waitInPage } = require('./page-wait');
@@ -20,14 +21,6 @@ function chatStartedScript(wait, started = reactChatStarted) {
 }
 
 const STUCK = Symbol('stuck');
-
-// What `promise` resolves, or `fallback` once `ms` have passed: a page whose main thread is stuck
-// never answers.
-function within(promise, ms, fallback) {
-  let timer;
-  return Promise.race([promise, new Promise((resolve) => { timer = setTimeout(resolve, ms, fallback); })])
-    .finally(() => clearTimeout(timer));
-}
 
 // Whether one of `frames` does not answer a script that returns at once within `answerTimeout`. A
 // frame that has gone answers, as far as this goes.

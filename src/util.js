@@ -90,6 +90,15 @@ function keepPage(contents) {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
 
+// What `promise` resolves, or `fallback` once `ms` have passed: a page whose main thread is stuck,
+// for one, never answers.
+/** @template T @param {Promise<T>} promise @param {number} ms @param {T} [fallback] @returns {Promise<T | undefined>} */
+function within(promise, ms, fallback) {
+  let timer;
+  return Promise.race([promise, new Promise((resolve) => { timer = setTimeout(resolve, ms, fallback); })])
+    .finally(() => clearTimeout(timer));
+}
+
 // Objects keyed by names from outside, such as branches and models: a name can also be one that
 // every object inherits (constructor), or whose plain assignment sets the prototype (__proto__).
 /** @template T @param {Record<string, T> | null | undefined} object @param {string} key @returns {T | undefined} */
@@ -101,4 +110,4 @@ function setOwn(object, key, value) {
   return value;
 }
 
-module.exports = { coalesce, countingStream, keepPage, mapLimit, oneLine, own, progressReporter, samePath, setOwn, sleep };
+module.exports = { coalesce, countingStream, keepPage, mapLimit, oneLine, own, progressReporter, samePath, setOwn, sleep, within };

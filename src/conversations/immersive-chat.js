@@ -6,6 +6,7 @@
 // header and the side bar or outside the window. The choice, the tabs, their pages and the helper
 // extension are injected.
 const { t } = require('../i18n');
+const { within } = require('../util');
 const { openedChatFile } = require('./chat-file-links');
 const { PANEL_WIDTHS_SCRIPT } = require('./panel-widths');
 const { createReviewView } = require('./review-view');
@@ -93,6 +94,12 @@ const hostedChatScripts = {
 // (a helper that never comes, or a dialog VS Code holds it up with). A dialog by itself does not
 // end the wait: an extension's own can show while the tab still enters Chat, and lies over it then.
 const COVER_LIMIT_MS = 15000;
+
+// How long the window waits for the tabs to enter Chat before it takes Chat's width: for the tab in
+// front, and then for the hidden ones. A page that is loading, or an SSH host that has gone, may
+// not answer for minutes.
+const FRONT_LIMIT_MS = 3000;
+const HIDDEN_LIMIT_MS = 500;
 
 // Run in a tab's page while it is covered: resolves true once VS Code shows the Restricted Mode
 // banner, where the helper never registers and the person has to see how to trust the folder.
@@ -382,18 +389,25 @@ function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, se
     const resize = switchWidth(view);
     keep(view);
     if (view !== 'chat') resize();
+    let front;
     const done = [...tabs.values()].map((tab) => {
       const state = stateOf(tab);
       state.aside = false;
-      if (view === 'chat') return enter(tab);
-      uncoverStart(state);
-      return view === 'review' && inFront(tab) ? enterReview(tab) : leave(tab, view);
+      if (view !== 'chat') {
+        uncoverStart(state);
+        return view === 'review' && inFront(tab) ? enterReview(tab) : leave(tab, view);
+      }
+      const entered = enter(tab);
+      if (inFront(tab)) front = entered;
+      return entered;
     });
     changed();
-    const settled = Promise.all(done).then(() => {
-      // VS Code saves panel sizes when it maximizes chat. Narrowing earlier can shrink them.
-      if (view === 'chat' && press === choice) resize();
-    });
+    if (view !== 'chat') return Promise.race([Promise.all(done).then(() => {}), replaced]);
+    // VS Code saves panel sizes when it maximizes chat, and narrowing earlier can shrink them. So
+    // the tabs that answer in time go first. The others still follow, later.
+    const settled = within(Promise.allSettled([front]), FRONT_LIMIT_MS)
+      .then(() => within(Promise.allSettled(done), HIDDEN_LIMIT_MS))
+      .then(() => { if (press === choice) resize(); });
     return Promise.race([settled, replaced]);
   }
 

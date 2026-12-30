@@ -42,13 +42,13 @@ function setup({ chatRequest, supportsChat, active = undefined, customEditor = (
   const helpers = new Map([...tabs.keys()].map((id) => [id, {}]));
   const chat = createImmersiveChat({
     tabs, runCheck: runCheckOf(tabs, runs), helpers, chatRequest, supportsChat, switchWidth, tabAgent: () => 'codex',
-    async callHelper(_id, route, body, options) {
+    async callHelper(id, route, body, options) {
       if (route === '/active-custom-editor' && options?.result) return customEditor();
       // Review's side of these presses is in review.test.js.
       if (route === '/review-layout') return true;
       const what = route === '/chat-layout' ? (body.maximized ? 'maximize' : body.leftover ? 'leftover' : 'restore') : `show ${body.agent}`;
       calls.push(what === 'maximize' ? [what, body.sidebar] : [what]);
-      if (gate && what === 'maximize') await gate;
+      if (gate && what === 'maximize') await (typeof gate === 'function' ? gate(id) : gate);
       return what === 'leftover' ? { sidebar: leftover } : !failing.includes(what);
     },
     seedWidths: async () => calls.push(['seed']), suggestWidths: (widths) => calls.push(['suggest', widths]),
@@ -71,6 +71,8 @@ function setup({ chatRequest, supportsChat, active = undefined, customEditor = (
 }
 
 const names = (calls) => calls.map(([name]) => name);
+// Fires the short delays between reads at once. Longer timers are time limits and must not fire.
+const skipPolling = (t) => t.mock.method(globalThis, 'setTimeout', (done, ms) => { if (ms <= 100) queueMicrotask(done); });
 
 test('entering keeps the chat shown, maximizes it and covers the rest; leaving restores', async () => {
   const { chat, tab, calls, watches } = setup({ view: CODEX });
@@ -286,6 +288,48 @@ test('Code supersedes an unfinished Chat press without a late width change', asy
   assert.deepEqual(sizes, ['code']);
 });
 
+test('a tab that does not answer holds the Chat width only for a moment, and still follows once it answers (#755)', async (t) => {
+  for (const stuck of ['hidden', 't1']) await t.test(stuck === 't1' ? 'the tab in front' : 'a hidden tab', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let answer;
+    const sizes = [];
+    const { chat, tabs } = setup({ others: ['hidden'], switchWidth: (next) => () => sizes.push(next),
+      gate: (id) => id === stuck && new Promise((resolve) => { answer = resolve; }) });
+    let pressed = false;
+    const entering = chat.choose('chat').then(() => { pressed = true; });
+    await settle();
+    assert.deepEqual([sizes, pressed], [[], false], 'a tab that answers soon is waited for');
+    // Longer in front, where the person sees the workbench until the chat covers it.
+    const wait = stuck === 't1' ? 3000 : 500;
+    t.mock.timers.tick(wait - 1);
+    await settle();
+    assert.deepEqual(sizes, []);
+    t.mock.timers.tick(1);
+    await settle();
+    if (stuck === 't1') t.mock.timers.tick(500);
+    await entering;
+    assert.deepEqual(sizes, ['chat']);
+    assert.equal(tabs.get(stuck).immersive, undefined);
+    answer();
+    await settle();
+    assert.ok(tabs.get(stuck).immersive);
+    assert.deepEqual(sizes, ['chat']);
+  });
+});
+
+test('Code pressed while Chat waits for another tab keeps its width', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const sizes = [];
+  const { chat } = setup({ others: ['hidden'], switchWidth: (next) => () => sizes.push(next),
+    gate: (id) => id === 'hidden' && new Promise(() => {}) });
+  void chat.choose('chat');
+  await settle();
+  void chat.choose('code');
+  t.mock.timers.tick(10000);
+  await settle();
+  assert.deepEqual(sizes, ['code']);
+});
+
 test('one press applies to every running tab, and only the tab in front says that it failed', async () => {
   const { chat, tab, tabs, choice } = setup({ others: ['t2', 't3'] });
   await chat.choose('chat');
@@ -389,7 +433,7 @@ test('a file named in a Claude Code tool row restores Code width, as text and as
 });
 
 test('a Claude Code action link or another file leaves the choice alone', async (t) => {
-  t.mock.method(globalThis, 'setTimeout', (done) => queueMicrotask(done));
+  skipPolling(t);
   for (const text of ['Retry', 'x.js', 'lib/index.js', '']) {
     const { chat, tab, choice, watches } = setup();
     await chat.choose('chat');
@@ -401,7 +445,7 @@ test('a Claude Code action link or another file leaves the choice alone', async 
 });
 
 test('an image preview without a Monaco editor restores Code width once the linked file opens', async (t) => {
-  t.mock.method(globalThis, 'setTimeout', (done) => queueMicrotask(done));
+  skipPolling(t);
   const widths = [];
   const previews = [null, 'file:///c%3A/temp/idle.png'];
   const { chat, tab, watches } = setup({ customEditor: () => previews.shift(), switchWidth: (next) => () => widths.push(next) });
@@ -415,7 +459,7 @@ test('an image preview without a Monaco editor restores Code width once the link
 test('an unrelated, unavailable or late preview cannot switch the window to Code', async (t) => {
   let now = 10000;
   t.mock.method(Date, 'now', () => now);
-  t.mock.method(globalThis, 'setTimeout', (done) => queueMicrotask(done));
+  skipPolling(t);
   for (const preview of ['file:///other/idle.png', false, 'file:///repo/idle.png']) {
     const customEditor = t.mock.fn(() => {
       if (preview === 'file:///repo/idle.png') now += 5000;
@@ -434,7 +478,7 @@ test('an unrelated, unavailable or late preview cannot switch the window to Code
 test('a text editor appearing after a preview lookup times out cannot confirm a stale click', async (t) => {
   let now = 10000;
   t.mock.method(Date, 'now', () => now);
-  t.mock.method(globalThis, 'setTimeout', (done) => queueMicrotask(done));
+  skipPolling(t);
   const { chat, tab, watches, choice } = setup({ customEditor: () => { now += 5000; return false; } });
   await chat.choose('chat');
   frameLink(tab, { initial: null });
@@ -473,7 +517,7 @@ test('wait for the linked model if the editor first shows its previous file', as
 });
 
 test('a reveal without a successful user file link only changes that tab', async (t) => {
-  t.mock.method(globalThis, 'setTimeout', (done) => queueMicrotask(done));
+  skipPolling(t);
   for (const options of [
     { target: 'https://example.org/repo/src/index.js' }, { trusted: false }, { focused: false },
     { agent: 'other.extension' }, { target: '/other/src/index.js' }, { activated: Date.now() - 30000 },
