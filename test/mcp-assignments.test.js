@@ -184,12 +184,11 @@ test('timeout and restart cannot create a second conversation or attach an old r
   assert.equal(count, 1);
 });
 
-// While refused, nothing can be saved. ENOSPC, as a held file is tried again for a while on Windows.
+// ENOSPC, because replaceFileSync waits and tries again after EPERM, EACCES or EBUSY on Windows.
 function refuseSaves(t) {
   return t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); });
 }
 
-// While refused, the ledger file cannot be read, though it is there.
 function refuseReads(t, file, name) {
   const real = fs[name];
   return t.mock.method(fs, name, (...args) => {
@@ -229,6 +228,18 @@ test('what changed while nothing could be saved is in the file after the next sa
   assert.equal((await send.run(args('app'))).status, 'review_required');
   assert.equal((await start().tools(client)[1].run(call)).status, 'started');
   assert.equal((await send.run(call)).status, 'started');
+});
+
+test('repeating a request writes what could not be saved before it answers', async t => {
+  const { send, args, start, client, router } = setup(t);
+  const call = args('api');
+  const { tab } = (await send.run(call), [...router.pending.values()][0]);
+  const refused = refuseSaves(t);
+  router.clear(tab.id);
+  assert.equal((await send.run(call)).status, 'storage_error');
+  refused.mock.restore();
+  assert.equal((await send.run(call)).status, 'interrupted');
+  assert.equal((await start().tools(client)[1].run(call)).status, 'interrupted');
 });
 
 test('a ledger that cannot be read for a moment is not taken for a new or a damaged one', async t => {
@@ -858,7 +869,7 @@ test('a report waits while its delivery cannot be recorded, and is sent once aft
   await flush();
   assert.equal(sent.length, 0);
   refused.mock.restore();
-  // Nothing else happens in the app: the ledger finds out by itself.
+  // Not flush(), which schedules: the ledger's own retry must send the report.
   t.mock.timers.tick(60_000);
   for (let i = 0; i < 3; i++) await new Promise(resolve => setImmediate(resolve));
   assert.equal(sent.length, 1);
@@ -867,6 +878,44 @@ test('a report waits while its delivery cannot be recorded, and is sent once aft
   t.mock.timers.tick(60_000);
   for (let i = 0; i < 3; i++) await flush();
   assert.equal(sent.length, 1);
+});
+
+test('a report is not sent when the disk refuses just before it would be', async t => {
+  const { delegate, parent, sent, flush, delivery, frame, file } = returns(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await delegate('api').then(task => { parent(); task.finish('result: done'); });
+  let refused;
+  delivery.inspect = async () => {
+    refused ||= refuseSaves(t);
+    return frame;
+  };
+  for (let i = 0; i < 3; i++) await flush();
+  assert.equal(sent.length, 0);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).entries[0].reply.state, 'queued');
+  refused.mock.restore();
+  t.mock.timers.tick(60_000);
+  for (let i = 0; i < 3; i++) await flush();
+  assert.equal(sent.length, 1);
+});
+
+test('a report or a cancellation finds its assignment in a ledger that could not be read at first', async t => {
+  for (const action of ['report', 'cancel']) {
+    const { delegate, parent, sent, flush, start, client, file, sessions, router } = returns(t);
+    const task = await delegate('api');
+    router.replies.closed = true;
+    sessions.removeAllListeners('assignment-end');
+    const refused = refuseReads(t, file, 'readFileSync');
+    const restarted = start();
+    const cancel = restarted.tools(client).find(tool => tool.name === 'cancel_assignment');
+    assert.equal(cancel.run({ requestId: 'api' }).status, 'storage_error');
+    sessions.on('assignment-end', (...end) => restarted.replies.capture(...end));
+    refused.mock.restore();
+    parent();
+    if (action === 'cancel') assert.equal(cancel.run({ requestId: 'api' }).status, 'cancelled');
+    task.finish('result: done');
+    for (let i = 0; i < 3; i++) await flush(restarted);
+    assert.equal(sent.length, action === 'report' ? 1 : 0);
+  }
 });
 
 test('a sent report whose receipt could not be recorded is not sent again after a restart', async t => {

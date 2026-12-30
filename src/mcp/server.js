@@ -180,6 +180,7 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null, tokens
       sessions.off('transcript-peer', observePeer);
       for (const [event, remember] of remembers) runtime.hooks.off?.(event, remember);
       for (const tabId of tabs.keys()) { delivery.clear(tabId); assignments.clear(tabId); }
+      assignments.ledger.close();
     });
   }
   const status = { port, state: /** @type {'starting' | 'listening' | 'failed'} */ ('starting'), code: /** @type {string | null} */ (null) };

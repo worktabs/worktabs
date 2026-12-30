@@ -119,6 +119,25 @@ test('each kind of grant lists exactly its tools, as written', async t => {
   }
 });
 
+test('closing the listener writes assignments that could not be saved', async t => {
+  const port = await freePort();
+  const file = path.join(tempDir(t), 'local-mcp.json');
+  fs.writeFileSync(file, JSON.stringify({ port, clients: [{ id: 'starter', tokenHash: sha(hex), ...CLIENTS.starter[0] }] }));
+  const runtime = appRuntime();
+  const server = startLocalMcp(file, null, openTabs(), new ConversationStore(), runtime);
+  await once(server, 'listening');
+  const { ledger } = /** @type {any} */ (runtime.hooks).assignments;
+  const entry = { key: hex, id: 'one' };
+  ledger.reserve(entry, { status: 'opening' });
+  const refused = t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); });
+  ledger.save(entry, { status: 'started' });
+  refused.mock.restore();
+  server.close();
+  await once(server, 'close');
+  const saved = JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'mcp-assignments.json'), 'utf8'));
+  assert.equal(saved.entries[0].status, 'started');
+});
+
 test('each agent with each access lists exactly its tools', async t => {
   const presets = {
     view: ['list_workspaces', 'list_conversations', 'list_new_destinations'],
