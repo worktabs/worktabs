@@ -364,6 +364,19 @@ test('a subagent stays while one of its own is on show', () => {
   assert.deepEqual(names(), ['parent of shown', 'middle', 'shown']);
 });
 
+test('a folded nested subagent opens under its own parent, and a whole folded branch below the count', () => {
+  const { list, ended, names, update, fold } = foldFixture();
+  update([
+    ended('A', 20, 10), ended('old of A', 64, 58, { depth: 2 }),
+    ended('old', 64, 58), ended('old of old', 64, 58, { depth: 2 }), ended('B', 20, 10),
+  ]);
+  assert.deepEqual(names(), ['A', 'B']);
+  fold().click();
+  assert.deepEqual(names(), ['A', 'old of A', 'B', 'old', 'old of old']);
+  const family = list.querySelector('.family');
+  assert.equal(family.children.indexOf(fold()), 4);
+});
+
 test('a subagent folds as it leaves the period, but not under the pointer', () => {
   const { list, clock, time, ended, names, update, fold } = foldFixture();
   update([ended('first', 25, 20), ended('second', 25, 15)]);

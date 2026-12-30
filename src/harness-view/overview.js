@@ -386,13 +386,16 @@ function createSessionList(reveal, dismiss) {
       }
       for (const child of shown) updateLine(family, row, child);
       if (hold) continue;
-      const nodeOf = ({ key }) => family.lines.get(key).node;
-      arrange(family.node, [
-        nodeOf(row),
-        ...shown.filter((child) => !folded.has(child)).map(nodeOf),
-        ...(folded.size ? [foldButton(family, row, folded.size)] : []),
-        ...shown.filter((child) => folded.has(child)).map(nodeOf),
-      ]);
+      // Only the indentation says whose subagent a nested one is, so it opens under its own
+      // parent. The branches folded as a whole open below the count.
+      const above = [family.lines.get(row.key).node];
+      const below = folded.size ? [foldButton(family, row, folded.size)] : [];
+      let part = above;
+      for (const child of shown) {
+        if (child.depth === 1) part = folded.has(child) ? below : above;
+        part.push(family.lines.get(child.key).node);
+      }
+      arrange(family.node, [...above, ...below]);
     }
     // Avoid moving a different open action under the pointer during a live update.
     const next = [];
