@@ -636,6 +636,7 @@ let harnessView;
 // The colors of the VS Code theme in the tab in front, which the side bar and the placeholder
 // pages take (see theme.js).
 const theme = createThemeState({
+  remoteTheme: (tab) => hosted.enhanced(tab) ? codeServers.forFolder(tab.folder).hostedRequest(tab.id, { type: 'theme' }) : null,
   file: path.join(dataDir, 'theme.json'), views: () => ({ win, dialogView: appDialogs.view(), harnessView, githubView: github.view() }), tabs,
   systemDark: () => nativeTheme.shouldUseDarkColors,
   activeId: () => lifecycle.activeId, changed: () => pushState(),
@@ -760,6 +761,7 @@ function messageBox(options) {
 // ---- Tabs ----------------------------------------------------------------------------------
 
 const hosted = hostedViews({
+  systemDark: () => nativeTheme.shouldUseDarkColors,
   tabFor: (id) => pageTabs.get(id),
   current: (tab) => lifecycle.current(tab),
   managerFor: (tab) => codeServers.forFolder(tab.folder),

@@ -138,6 +138,11 @@ class HostedEditor {
 
   async request(message) {
     if (this.stopped || !this.sessionId) throw new Error('Restart the SSH editor to reopen its browser');
+    if (message.type === 'theme') {
+      const { THEME_SCRIPT } = require(path.join(__dirname, 'theme.js'));
+      const { result } = await this.call('Runtime.evaluate', { expression: THEME_SCRIPT, returnByValue: true });
+      return result?.value;
+    }
     if (message.type !== 'frame') {
       const { method, params } = inputCommand(message);
       await this.call(method, params);
@@ -151,6 +156,13 @@ class HostedEditor {
     const height = number(message.height, 1600, 200);
     this.capturing = true;
     try {
+      // Headless Linux defaults to light. Leave explicit editor themes alone.
+      if (typeof message.dark === 'boolean' && this.dark !== message.dark) {
+        await this.call('Emulation.setEmulatedMedia', {
+          features: [{ name: 'prefers-color-scheme', value: message.dark ? 'dark' : 'light' }],
+        });
+        this.dark = message.dark;
+      }
       if (width !== this.width || height !== this.height) {
         await this.call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
         this.width = width;
