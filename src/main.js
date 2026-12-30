@@ -136,6 +136,7 @@ const { createSessionNotices } = require('./conversations/session-notices');
 const { createTabRisks } = require('./tabs/tab-risks');
 const { SettingsSync } = require('./code-server/settings-sync');
 const { applyShellEnv, readShellEnv } = require('./shell-env');
+const { groupStopMessage } = require('./tabs/tab-close');
 const { TabLifecycle } = require('./tabs/tab-lifecycle');
 const { hostedViews } = require('./tabs/hosted-views');
 const { applyLaunchButtons } = require('./tabs/agent-launch-buttons');
@@ -852,6 +853,7 @@ function tabDependencies() {
     }),
     managerFor: (tab) => codeServers.forFolder(tab.folder),
     stopFailed: (error) => messageBox({ type: 'error', message: t('Could not stop the SSH editor. Reconnect before closing this tab.'), detail: error.message }),
+    groupStopFailed: (report) => messageBox({ type: 'error', ...groupStopMessage(report) }),
     canStart: (tab) => updateCoordinator.canStart(tab),
     accountOptions: tab => accounts?.tabOptions(tab),
     startOptions: (tab) => ({ shareSettings: sharedTabSettings(tab) }),

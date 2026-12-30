@@ -19,7 +19,9 @@ class TabLifecycle {
     this.starts = new Map();
     this.restoreIncomplete = false;
     this.quitting = false;
-    this.closingTogether = false;
+    // The group close in progress: its tabs, and every tab started since it began.
+    /** @type {{ tabs: any[], started: Set<any> } | null} */
+    this.closingTogether = null;
   }
 
   current(tab) {
@@ -146,6 +148,7 @@ class TabLifecycle {
     const run = { tab, launched: false };
     run.cancelled = new Promise((resolve) => { run.cancel = resolve; });
     this.runs.set(tab.id, run);
+    this.closingTogether?.started.add(tab);
     tab.server = 'starting';
     tab.error = null;
     tab.codexObserved = false;
@@ -355,31 +358,34 @@ class TabLifecycle {
     const tab = this.tabs.get(id);
     // Worktree removal has already authorized a forced close, even if that tab restarted.
     if (!await this.approved(tab, 'close', force)) return;
-    if (this.deps.managerFor(tab)?.persistent && !await this.stopPersistent(tab, force)) return;
+    try {
+      if (this.deps.managerFor(tab)?.persistent && !await this.stopPersistent(tab)) return;
+    } catch (error) {
+      if (force) throw error;
+      this.deps.stopFailed(error);
+      return;
+    }
     this.closeNow([tab]);
   }
 
   // A disconnected tab can still own a live editor. Wait for any launch to
   // finish and require an acknowledgement before discarding its local state.
-  async stopPersistent(tab, force) {
+  async stopPersistent(tab) {
     const run = this.runs.get(tab.id);
-    try {
-      await this.starts.get(tab.id);
-      if (!this.sameOrEndedRun(tab, run)) return false;
-      await this.deps.managerFor(tab).stopPersistentTab(tab.id, tab.folder);
-      return this.sameOrEndedRun(tab, run);
-    } catch (error) {
-      if (force) throw error;
-      this.deps.stopFailed(error);
-      return false;
-    }
+    await this.starts.get(tab.id);
+    if (!this.sameOrEndedRun(tab, run)) return false;
+    await this.deps.managerFor(tab).stopPersistentTab(tab.id, tab.folder);
+    return this.sameOrEndedRun(tab, run);
   }
 
   closeNow(tabList) {
     const closing = tabList.filter((tab) => this.current(tab));
     if (!closing.length) return;
     const ids = closing.map((tab) => tab.id);
-    const next = nextActive(this.order, this.activeId, ids);
+    // Coming to the front would start an editor that a group close has stopped or is about to stop.
+    const asleep = (this.closingTogether?.tabs || []).filter((tab) => tab.server === 'sleeping' || tab.server === 'stopped');
+    const next = !ids.includes(this.activeId) ? this.activeId
+      : nextActive(this.order, this.activeId, [...ids, ...asleep.map((tab) => tab.id)]);
     this.order = this.order.filter((id) => !ids.includes(id));
     for (const tab of closing) {
       this.tabs.delete(tab.id);
@@ -395,24 +401,49 @@ class TabLifecycle {
     this.notify(true);
   }
 
+  // A stop that fails or cannot be confirmed ends the group close. Then only the tabs whose editor
+  // stopped close: a tab whose editor may still run must not be forgotten, and the others wait for a retry.
   async closeTogether(ids, name) {
     if (this.closingTogether) return false;
-    this.closingTogether = true;
-    const selected = openAmong(this.order, ids).map((id) => ({ tab: this.tabs.get(id), run: this.runs.get(id) }));
+    const selected = openAmong(this.order, ids).map((id) => ({ tab: this.tabs.get(id), run: this.runs.get(id), stopped: false }));
+    const tabs = selected.map(({ tab }) => tab);
+    this.closingTogether = { tabs, started: new Set() };
     try {
-      if (!(await this.deps.confirmTogether(selected.map(({ tab }) => tab), name))) return false;
+      if (!(await this.deps.confirmTogether(tabs, name))) return false;
       if (!this.deps.canClose()) return false;
-      for (const item of selected) {
-        if (!this.sameRun(item.tab, item.run) || !this.deps.managerFor(item.tab)?.persistent) continue;
-        if (!await this.stopPersistent(item.tab, false)) return false;
-        // The confirmed exit may have removed its run.
-        item.run = this.runs.get(item.tab.id);
-      }
-      this.closeNow(selected.filter(({ tab, run }) => this.sameRun(tab, run)).map(({ tab }) => tab));
-      return true;
+      const failure = await this.stopSelected(selected);
+      const tabsOf = (which) => selected.filter(which).map(({ tab }) => tab);
+      const closed = tabsOf(({ tab, run, stopped }) => this.notRestarted(tab) && (stopped || (!failure && this.sameRun(tab, run))));
+      this.closeNow(closed);
+      if (!failure) return true;
+      const open = ({ tab }) => tab !== failure.failed && this.tabs.has(tab.id);
+      this.deps.groupStopFailed({ ...failure, closed,
+        restarted: tabsOf((item) => item.stopped && open(item)), untouched: tabsOf((item) => !item.stopped && open(item)) });
+      return false;
     } finally {
-      this.closingTogether = false;
+      this.closingTogether = null;
     }
+  }
+
+  // Whether the tab is still the one selected for the group close. Its exit, which can arrive at any
+  // time around the stop, does not matter, but a new start does.
+  notRestarted(tab) {
+    return this.current(tab) && !this.closingTogether.started.has(tab);
+  }
+
+  async stopSelected(selected) {
+    for (const item of selected) {
+      const { tab } = item;
+      if (!this.notRestarted(tab) || !this.deps.managerFor(tab)?.persistent) continue;
+      try {
+        item.stopped = await this.stopPersistent(tab) && this.notRestarted(tab);
+      } catch (error) {
+        return { failed: tab, error };
+      }
+      // A tab closed on its own during its stop needs nothing more.
+      if (!item.stopped && this.tabs.has(tab.id)) return { failed: tab, error: null };
+    }
+    return null;
   }
 
   async suspend(tab, { force = false } = {}) {
