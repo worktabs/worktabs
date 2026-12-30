@@ -1020,3 +1020,28 @@ test('a tab whose joining could not be saved at first is kept in step after it j
   await env.setSettings('tb', { 'editor.fontSize': 12 });
   assert.equal(env.settings('ta')['editor.fontSize'], 12);
 });
+
+test('a tab whose settings were broken when it started passes them on once they are whole', async (t) => {
+  const env = setup(t);
+  await env.start('ta');
+  await env.setSettings('ta', { 'editor.fontSize': 10, 'editor.wordWrap': 'on' });
+  env.write('tb', 'settings.json', '{ "editor.fontSize": ');
+  await env.start('tb');
+  assert.equal(env.file('tb'), '{ "editor.fontSize": ');
+  await env.change('tb', 'settings.json', '{ "editor.fontSize": 12 }');
+  for (const id of ['ta', 'tb']) {
+    assert.equal(env.settings(id)['editor.fontSize'], 12);
+    assert.equal(env.settings(id)['editor.wordWrap'], 'on');
+  }
+});
+
+test('a tab that starts again without a stop takes the place of its last run', async (t) => {
+  const env = setup(t);
+  const first = await env.start('ta');
+  await env.start('ta');
+  assert.equal(env.watchers.size, 1);
+  first.stop();
+  await env.start('tb');
+  await env.setSettings('tb', { 'editor.fontSize': 11 });
+  assert.equal(env.settings('ta')['editor.fontSize'], 11);
+});
