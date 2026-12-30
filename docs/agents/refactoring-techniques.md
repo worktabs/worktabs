@@ -14,7 +14,7 @@ Most of these come from code that was added feature by feature without finding w
 | The same default or fallback filled in by several readers | Move Function, Introduce Special Case | Missing, unknown and explicitly empty values have different meanings | [#586](https://github.com/worktabs/worktabs/pull/586) |
 | A new kind that needs one more branch in several places | Move Function into the existing registry, a lookup table, Replace Conditional with Polymorphism | The branches test the same value to answer different questions | [#587](https://github.com/worktabs/worktabs/pull/587) |
 | State updates and cleanup spread over success, failure, cancel and retry | Extract Function, Encapsulate Variable | The paths differ on purpose, for example for late events | [#618](https://github.com/worktabs/worktabs/issues/618), [#716](https://github.com/worktabs/worktabs/issues/716) |
-| Checks after an `await` that differ from place to place | Extract Function, Decompose Conditional | The checks ask different questions | [#717](https://github.com/worktabs/worktabs/issues/717) |
+| Checks after an `await` that differ from place to place | Extract Function, Decompose Conditional | The checks ask different questions | [#717](https://github.com/worktabs/worktabs/issues/717), [#732](https://github.com/worktabs/worktabs/issues/732) |
 | A getter, search or test that also changes state | Separate Query from Modifier | Never for the read itself. Keep the time of the update for the callers | [#697](https://github.com/worktabs/worktabs/issues/697) |
 | A factory or controller with several responsibilities | Extract Class, Move Function, Split Phase | The split only adds argument passing | [#619](https://github.com/worktabs/worktabs/issues/619), [#639](https://github.com/worktabs/worktabs/issues/639) |
 | One loop that matches, totals and prepares the next request | Split Phase, Decompose Conditional | Splitting needs large intermediate data or another scan | [#698](https://github.com/worktabs/worktabs/issues/698) |
@@ -47,5 +47,5 @@ Earlier rounds kept these on purpose. Do not unify them without a new reason.
 - **Empty chart axis.** Usage returns `[0]` and Security returns `[0, 1]` ([#640](https://github.com/worktabs/worktabs/issues/640)).
 - **Totals of a merged PR.** They include work from before the period. Totals of the period do not ([#636](https://github.com/worktabs/worktabs/issues/636)).
 - **Months.** The app stores 13 months and shows 12 ([#719](https://github.com/worktabs/worktabs/issues/719)).
-- **Tab and run checks.** `sameRun` needs the same run. `sameOrEndedRun` also accepts a run that has ended ([#717](https://github.com/worktabs/worktabs/issues/717)).
+- **Tab and run checks.** `sameRun` needs the same run. `sameOrEndedRun` also accepts a run that has ended ([#717](https://github.com/worktabs/worktabs/issues/717)). To check after an `await`, take `runCheck(tab)` before it, which remembers the run ([#732](https://github.com/worktabs/worktabs/issues/732)).
 - **Helpers in `wsl-agent.js`.** The agent runs by itself inside WSL and keeps its own copies ([layout](layout.md)).

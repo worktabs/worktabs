@@ -136,6 +136,22 @@ npm run smoke                           # -- --offline leaves out the clone; -- 
 - Behind a proxy, Electron's download needs `ELECTRON_GET_USE_PROXY=1` and `GLOBAL_AGENT_HTTPS_PROXY` (set it to the proxy's address); curl takes `HTTPS_PROXY`.
 - Under Xvfb, a drag of the side bar's edge with the mouse ends at once (Chromium sends a move without the button as the view grows), so the check presses the edge with the mouse and drags it through IPC.
 
+## Disposable copy of the app
+
+`scripts/app-copy.js` runs a copy of a worktree's app in the real Electron, with its own home, data folder, settings, git configuration and sample repository. The worktree is only read, and the folder is removed at the end. Use it to try a change, a stand-in or a planted mistake where the pages and `main.js` run together, without a build, code-server or a sign-in.
+
+```sh
+node scripts/app-copy.js                                  # start a copy of this worktree, open a tab, check it, stop
+node scripts/app-copy.js <worktree> --shot <file>.png     # copy another worktree, and save a picture of the tab
+```
+
+- For your own check, call `startCopy({ root, patches })` from a script. It gives `call` (the development control port), `evaluate` (runs JavaScript in a page), `until`, `shot` and `stop`. Always call `stop` in a `finally`.
+- A patch is `[file, from, to]` and must fit exactly one place. `STAND_IN_EDITOR` holds the patches that replace code-server with a small local page. They skip the waits for the downloads (`startup-gate.js`) and for the agent's extension (`agentReady`), so they cannot check a change to either.
+- One process runs one copy, and a second start fails. To compare two versions, run the script once for each worktree.
+- The worktree needs its `node_modules`. The first run downloads Electron's binary into it if it is missing. The window shows while it runs, because a hidden page is not drawn.
+- What the system keeps outside the home stays in reach, such as a token that `gh` put in the keyring. Do not let a copy change anything on GitHub.
+- It has been run on Windows only. It does not check code-server or the agent extensions.
+
 ## Verify Codex conversation state
 
 Record the OS, extension versions, agent choices and results in the issue or PR. Distinguish offline tests from checks with a signed-in official extension.

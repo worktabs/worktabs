@@ -18,7 +18,7 @@ This playbook grants no permission. Write down which of these the request allows
 | Merge | Explicit words. They count as permission for the PR of each issue that the request lists, that is a sub-issue of the parent it names, or that its full cycle creates. They cover no other PR |
 | Close an issue without a PR, or close the parent | Explicit words. Permission to merge is not enough. A resolved issue is one with the [outcome](#outcomes) Done, No change needed or Already solved |
 
-A merged PR closes its own issue through `Closes #<issue>`. Without permission to merge, stop at each readiness report. Issues found during the round are not part of it.
+A merged PR closes its own issue through `Closes #<issue>`. Without permission to merge, stop at each readiness report. Issues found during the round are not part of it. An [urgent fix](#urgent-fixes) needs its own permission.
 
 ## Types of work
 
@@ -44,18 +44,18 @@ A refactoring keeps existing bugs and reports them. A `test` issue that turns ou
 
 1. Confirm that the previous PR is merged. Its worktree must be gone, or you must have reported why the safeguards kept it. Only then create a worktree from the latest `origin/main`.
 2. Check that the issue still holds on that commit. Read the code beyond the files it names, as in the [discovery steps](refactoring-discovery.md#search). Look for the same smell in other features too, and record anything outside the issue's goal as a candidate. Settle the type of work. If the check ends in an [outcome without a change](#outcomes), record it and take the next issue.
-3. Copy the steps of the playbooks that apply into the checklist before editing. Log a skipped step and its reason when you skip it. Tick a step only after a log row points to its evidence. Run `deslop`, `no-comments` and `blast-radius` before opening the PR and give each its own row.
+3. Copy the steps of the playbooks that apply into the checklist before editing. Log a skipped step and its reason when you skip it. Tick a step only after a log row points to its evidence. Run `deslop`, `no-comments` and `blast-radius` before asking for the independent verdict, because they can still change the patch. Give each its own row.
 4. Choose the [verification methods](../../docs/agents/refactoring-verification.md) before editing. Log the choice, the reason and what stays unchecked.
 5. Settle the design with **architect** where the bundled playbook calls for it. Use the [techniques](../../docs/agents/refactoring-techniques.md) as vocabulary and choose from the code. Keep the change within the issue's goal.
 6. Make the change and run the chosen checks. If the evidence turns against the change, drop it and record the outcome.
-7. Get the independent verdict that Shipping requires before opening the PR, so that a gap it finds does not cost a review round. Give the verifier the issue and the two commits, but not your results. The verifier returns the verdict to you because no PR exists yet. Add it to the PR after opening, with the revisions that Shipping step 1 records. After any later push, check whether the verdict still covers the patch.
-8. Open the PR with `Closes #<issue>` for its own issue, never the parent. Run the review loop.
+7. Get the independent verdict that Shipping requires before opening the PR, so that a gap it finds does not cost a review round. Commit first. Log the base, the head and the output of `git diff <base> <head> | git patch-id --stable`. Give the verifier the issue and the two commits, but not your results. The verifier returns the verdict to you because no PR exists yet. Add it to the PR after opening, with the revisions that Shipping step 1 records. After any later push, compare the patch ID. A different one needs a new verdict for the change. An equal one ignores whitespace, so look at the diff as well.
+8. Open the PR with `Closes #<issue>` for its own issue, never the parent. Run the review loop. While it runs, you may read the code of the next issue and draft its tests and comparison outside the repository. Do not create its worktree or settle its design. Check the draft again on the main that has this merge.
 9. When CI, both Codex reviews and the independent verdict cover this head with no unaddressed findings, post the [readiness report](#readiness-report). Recheck the head SHA, then merge if authorized. Otherwise stop and wait.
 10. Confirm that the merge commit is on main and the issue is closed. If main's CI fails, stop and deal with that first. Follow the [worktree safeguards](../../docs/agents/worktrees.md) before starting the next issue. Before you continue, do what **show-me-your-work** requires at each landing.
 
 ## Outcomes
 
-Leaving the code alone is a valid result. Do not open a PR to have something to show. Each issue ends in one of these. Post the evidence and the reason as a comment on the issue for every outcome except the first. Every comment in a round leaves out what a [readiness report](#readiness-report) leaves out.
+Leaving the code alone is a valid result. Do not open a PR to have something to show. Each issue ends in one of these. Post the evidence and the reason as a comment on the issue for every outcome except the first. Before you close an issue without a PR, check the log and the comment as **show-me-your-work** requires at a landing. No CI or review will catch a missing comparison there. Every comment in a round leaves out what a [readiness report](#readiness-report) leaves out.
 
 | Outcome | When | The issue |
 | --- | --- | --- |
@@ -69,6 +69,15 @@ Leaving the code alone is a valid result. Do not open a PR to have something to 
 A worktree without a PR needs cleanup too. If it has no commits of its own, follow steps 2 to 5 of the [task worktree cleanup](../../docs/agents/worktrees.md#clean-up-the-task-worktree). Otherwise keep it, do not reuse it, and report its path.
 
 If nothing from the issue is on an unmerged PR, take the next issue that does not depend on it. An unmerged PR stops the round. Report open outcomes again at the end.
+
+## Urgent fixes
+
+If the user asks for an urgent fix during the round, treat it as work of its own:
+
+1. Finish the merge in progress, or leave the current issue as it is in its worktree and log where it stopped.
+2. Give the fix its own worktree from the latest `origin/main`, its own PR and its own log rows. This is the one exception to finishing the previous PR first. File an issue only if the user agreed to one, and leave out `Closes` otherwise. The other steps for each issue apply, including the independent verdict. Merge it only if the user's words cover this fix.
+3. Before you continue the round, bring the paused issue up to date with main and repeat the checks whose code the fix touched.
+4. List the fix in the final report as outside the round.
 
 ## Decisions
 
