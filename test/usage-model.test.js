@@ -406,6 +406,17 @@ test('the Usage column draws tiles, a chart with keyboard access and lists, and 
   view.watch(false);
 });
 
+test('each view says that its saved record could not be read, and Time keeps what was observed', () => {
+  const { view, $, views } = panel();
+  const pulls = { repos: [], rows: [] };
+  view.update({ ...data, rows: [], pulls, usageError: 'EBUSY', time: { repos: [], rows: [] }, timeError: 'EACCES' });
+  const shown = ['usage', 'time', 'pull'].map((name, i) => {
+    views.children[i].click();
+    return [$('usage-status').textContent, $(`${name}-body`).hidden];
+  });
+  assert.deepEqual(shown, [['Could not read token usage. EBUSY', true], ['Could not read the saved times. EACCES', false], ['Could not read token usage. EBUSY', true]]);
+});
+
 test('another agent the data names has its share under its own name, apart from Claude Code\'s and Codex\'s', () => {
   const { view, $ } = panel({ names: { sample: { label: 'Sample Agent' } } });
   view.watch(true);

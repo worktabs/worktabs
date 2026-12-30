@@ -218,8 +218,10 @@ class PullUsage {
 
   /** @param {boolean} force */
   async ask(force) {
-    if (this.unreadable) this.load();
-    let changed = false;
+    // Saved answers read only now are new to the page.
+    let changed = this.unreadable;
+    if (changed) this.load();
+    changed &&= !this.unreadable;
     for (const [key, wanted] of this.wanted) {
       if (this.stopped) return false;
       try {
