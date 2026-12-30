@@ -13,6 +13,10 @@
 //   a copy of older calls. After a source's first read, a call older than that read (less a
 //   margin for calls still being written then) can only be such a copy.
 // - The last line of a log still being written is read when it is complete.
+// - While a log or a folder of logs cannot be read, the others are counted, and the time of the
+//   source's last read stays (`incomplete`), so that the older calls there are not taken for copies
+//   later. Since that time no longer tells all copies, the hashes of the calls counted since are kept
+//   (#775).
 //
 // A call goes to the worktree its conversation works in: the last known worktree a tool call
 // pointed into, in that log file (worktree-paths.js), with the branch that worktree had when it
@@ -80,8 +84,10 @@ const KEEP_MONTHS = 13;
  * Where logs are read: this machine, or a connected WSL distribution (usage-sources.js).
  * `folder` turns a call's working folder, or a path in a tool call, into the folder the app uses
  * (a WSL path as \\wsl.localhost\...), '' when it cannot. `list` rejects when the logs cannot be
- * listed.
- * @typedef {{ id: string, label: string, list: (signal?: AbortSignal) => Promise<LogFile[]>,
+ * listed, and calls `failed` for each folder or file it had to leave out. `read` rejects with a
+ * `code` when it is about that file, and without one when the source has gone away.
+ * @typedef {{ id: string, label: string,
+ *   list: (signal?: AbortSignal, failed?: (file: string, error: Error) => void) => Promise<LogFile[]>,
  *   read: (file: string, start: number, end: number, signal?: AbortSignal) => Promise<Buffer>, folder: (cwd: string) => string }} UsageSource
  */
 /**
@@ -109,7 +115,7 @@ const KEEP_MONTHS = 13;
  * and file) and the counts of the calls since (`fresh`).
  * @typedef {{ sources: string[], readAt: Record<string, number>, offsets: Record<string, Record<string, number>>,
  *   days: Days, fresh: Days }} Legacy
- * @typedef {{ version: number, sources: Record<string, { readAt?: number, files: Record<string, FileState> }>,
+ * @typedef {{ version: number, sources: Record<string, { readAt?: number, incomplete?: boolean, files: Record<string, FileState> }>,
  *   seen: Record<string, number>, folders: Record<string, { repo: string, worktree: string }>,
  *   worktrees: Record<string, Worktree>, days: Days, rounds: Rounds, roundsSince: number, legacy?: Legacy }} UsageState
  */
@@ -193,16 +199,22 @@ function addLegacy(days, legacy, fresh = {}) {
   return days;
 }
 
+// The time from which a source's calls are new, given its last whole read. After the first one, an
+// older call in new lines is a copy (see the top of this file).
+/** @param {number | undefined} readAt */
+const newSince = (readAt) => (Number.isFinite(readAt) ? Number(readAt) - MARGIN : -Infinity);
+
 class TokenUsage {
   /**
    * @param {{ dataDir: string, sources: () => UsageSource[], now?: () => number,
    *   analyze?: import('../analysis-service').Analyze, isAnalysisRunning?: () => boolean,
-   *   pause?: () => Promise<void>, worktrees?: (used: Set<string>) => Promise<Worktree[]> }} options
+   *   pause?: () => Promise<void>, worktrees?: (used: Set<string>) => Promise<Worktree[]>,
+   *   log?: (line: string) => void }} options
    * `pause` lets the main process handle other work between chunks of a long first read.
    * `worktrees`: the known repositories' worktrees with their branches now (worktreeLister in
    * worktree-paths.js), given the keys of the repositories with usage.
    */
-  constructor({ dataDir, sources, analyze, isAnalysisRunning, now = Date.now, pause = () => new Promise((resolve) => setImmediate(resolve)), worktrees }) {
+  constructor({ dataDir, sources, analyze, isAnalysisRunning, now = Date.now, pause = () => new Promise((resolve) => setImmediate(resolve)), worktrees, log = () => {} }) {
     this.file = path.join(dataDir, FILE);
     this.sources = sources;
     this.analyze = analyze;
@@ -212,6 +224,7 @@ class TokenUsage {
     this.findWorktree = () => null;
     this.now = now;
     this.pause = pause;
+    this.log = log;
     /** @type {UsageState | null} */
     this.loaded = null;
     // Until the file can be read, nothing is saved (#772). No log is read either, because the counts
@@ -228,6 +241,9 @@ class TokenUsage {
     this.scanning = null;
     this.scannedAt = 0;
     this.controller = new AbortController();
+    // The logs and folders the last read of each source failed on, by source.
+    /** @type {Map<string, Set<string>>} */
+    this.failed = new Map();
     this.unsaved = 0;
     this.dirty = false;
     // The folders git could not place in this run (usage-view.js).
@@ -338,7 +354,10 @@ class TokenUsage {
       for (const days of [state.legacy.days, state.legacy.fresh]) for (const day of Object.keys(days)) if (day < first) delete days[day];
       if (!Object.keys(state.legacy.days).length) delete state.legacy;
     }
-    const since = this.now() - SEEN_FOR;
+    let since = this.now() - SEEN_FOR;
+    for (const { incomplete, readAt } of Object.values(state.sources)) {
+      if (incomplete) since = Math.min(since, Math.max(this.keepFrom(), newSince(readAt)));
+    }
     state.seen = Object.fromEntries([...this.seen].filter(([, time]) => time >= since));
     if (!this.scanning) for (const [key, time] of this.seen) if (time < since) this.seen.delete(key);
   }
@@ -480,11 +499,18 @@ class TokenUsage {
   /** @param {UsageSource} source */
   async readSource(source) {
     const started = this.now();
-    const files = await source.list(this.controller.signal);
+    /** @type {Set<string>} */
+    const failed = new Set();
+    /** @param {string} file @param {Error} error */
+    const fail = (file, error) => {
+      failed.add(file);
+      if (!this.failed.get(source.id)?.has(file)) this.log(`${source.label}: ${file}: ${error.message}`);
+    };
+    const files = await source.list(this.controller.signal, fail);
     if (this.stopped) return false;
     const state = (this.state.sources[source.id] ||= { files: {} });
-    // After the first read, an older call in new lines is a copy (see the top of this file).
-    const after = Number.isFinite(state.readAt) ? state.readAt - MARGIN : -Infinity;
+    state.incomplete = true;
+    const after = newSince(state.readAt);
     const keepFrom = this.keepFrom();
     const useWorker = this.shouldAnalyze(source, files, keepFrom);
     const listed = new Set();
@@ -495,15 +521,26 @@ class TokenUsage {
       if (entry.mtimeMs < keepFrom) continue;
       const known = state.files[entry.file];
       if (known && known.offset === entry.size) continue;
-      counted = (await this.readFile(source, entry, (state.files[entry.file] ||= { offset: 0 }), after, keepFrom, useWorker)) || counted;
+      const file = (state.files[entry.file] ||= { offset: 0 });
+      const { offset } = file;
+      try {
+        counted = (await this.readFile(source, entry, file, after, keepFrom, useWorker)) || counted;
+      } catch (error) {
+        if (typeof error.code !== 'string') throw error;
+        if (!this.stopped) fail(entry.file, error);
+        counted ||= file.offset !== offset;
+      }
       // Advancing readAt after an interrupted last file would skip its remaining older calls.
       if (this.stopped) return counted;
       this.dirty = true;
     }
+    this.failed.set(source.id, failed);
+    if (failed.size) return counted;
     // Forget files the agents deleted. A file moved elsewhere is new there, and its calls are
     // older than this read.
     for (const file of Object.keys(state.files)) if (!listed.has(file)) delete state.files[file];
     state.readAt = started;
+    delete state.incomplete;
     this.dirty = true;
     return counted;
   }
