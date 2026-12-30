@@ -17,11 +17,12 @@ function createWorktreeRemoval({ tabs, removing, tabIdFor, stopRisks, conversati
   // held }. target is from removableWorktree (null: it cannot be removed at all). blockers say
   // what would be lost: a turn in progress (in its tab, or of another tab's conversation that moved
   // into it or works in it), unsaved edits, and changes not committed. unshared counts the commits
-  // only its branch holds; ignored lists the ignored files only it has (see
-  // ignoredOnlyHere); pull is the branch's pull request (removalPull), and held whether it was
-  // merged at the worktree's commit (mergedAtHead), so that it has those commits. ignored and pull
-  // are read only when nothing blocks. `repo`: the repository its row in the side bar names, for a
-  // worktree whose folder is gone (see removableWorktree).
+  // only its branch holds; ignored lists the ignored files only it has (see ignoredOnlyHere).
+  // Either is null when it could not be checked; changes that could not be checked are a blocker.
+  // pull is the branch's pull request (removalPull), and held whether it was merged at the
+  // worktree's commit (mergedAtHead), so that it has those commits. ignored and pull are read only
+  // when nothing blocks. `repo`: the repository its row in the side bar names, for a worktree
+  // whose folder is gone (see removableWorktree).
   async function removalCheck(folder, repo = null) {
     const target = await removableWorktree(folder, repo);
     if (!target) return { target: null, blockers: [], unshared: 0, ignored: [], pull: null, held: false };
@@ -42,13 +43,18 @@ function createWorktreeRemoval({ tabs, removing, tabIdFor, stopRisks, conversati
       }
     }
     // A folder that is gone has nothing left to lose but its commits.
-    const changes = target.missing ? 0 : await worktreeChanges(folder).catch(() => 0);
+    let changes = 0;
+    try {
+      if (!target.missing) changes = await worktreeChanges(folder);
+    } catch (error) {
+      blockers.push(t('Could not check for changes not committed: {error}', { error: gitMessage(error).trim() }));
+    }
     if (changes === 1) blockers.push(t('There is 1 change not committed (new files included).'));
     else if (changes) blockers.push(t('There are {count} changes not committed (new files included).', { count: changes }));
     const [unshared, ignored, pull] = await Promise.all([
       // From the repository, with the worktree's commit, which works without its folder too.
-      (target.head ? unsharedCommits(target.repo, target.branch, target.head) : unsharedCommits(folder, target.branch)).catch(() => 0),
-      blockers.length || target.missing ? [] : ignoredOnlyHere(folder, target.repo).catch(() => []),
+      (target.head ? unsharedCommits(target.repo, target.branch, target.head) : unsharedCommits(folder, target.branch)).catch(() => null),
+      blockers.length || target.missing ? [] : ignoredOnlyHere(folder, target.repo).catch(() => null),
       blockers.length || !target.branch ? null : removalPull(target.repo, target.branch).catch(() => null),
     ]);
     return { target, blockers, unshared, ignored, pull, held: mergedAtHead(pull, target.head) };
@@ -117,7 +123,8 @@ function createWorktreeRemoval({ tabs, removing, tabIdFor, stopRisks, conversati
   // the repository goes on in its primary (merging, adding the next worktree), rather than in
   // whichever tab was in front or comes next: wherever the removal was asked from, whether or not
   // the worktree's tab was open, and even if the removal fails. A branch that held commits
-  // nothing else has (`unshared`) is named in a notification with the commit that brings it back.
+  // nothing else has (`unshared`), or may have (null), is named in a notification with the commit
+  // that brings it back.
   // Resolves null, or the error it showed.
   async function removeWorktreeNow(repo, folder, { branch = null, unshared = 0, quiet = false } = {}) {
     const name = path.basename(folder);
@@ -165,7 +172,7 @@ function createWorktreeRemoval({ tabs, removing, tabIdFor, stopRisks, conversati
       } catch (error) {
         return fail(t('Removed {name}, but could not delete the branch {branch}.', { name, branch }), gitMessage(error));
       }
-      if (unshared && !quiet) notifyBranchDeleted(branch, tip);
+      if (unshared !== 0 && !quiet) notifyBranchDeleted(branch, tip);
     }
     return null;
   }

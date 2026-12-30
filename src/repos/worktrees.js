@@ -354,9 +354,22 @@ async function listWorktrees(repo) {
   return worktrees.map((worktree) => (links.has(worktree.branch) ? { ...worktree, ...links.get(worktree.branch) } : worktree));
 }
 
+// Overrides status.showUntrackedFiles. With `no`, git status and git worktree remove miss new
+// files, and git status rejects --ignored=matching.
+const UNTRACKED = 'normal';
+
+// `git status` for the checks before a removal. For a folder it cannot open (no permission, a path
+// too long), git only warns and ends well: what is in there is not known, so that fails here. With
+// the untracked cache, git stops warning after the first times.
+function statusOf(folder, ...args) {
+  return runAt(folder, 'git', ['-C', hostPath(folder), '-c', 'core.untrackedCache=false', 'status', '--porcelain', `--untracked-files=${UNTRACKED}`, ...args], 15000, {
+    env: { LANGUAGE: 'en' }, failOn: /could not open directory/,
+  });
+}
+
 // Files a worktree has changed or added (not ignored) since its last commit.
 async function worktreeChanges(folder) {
-  const out = await runGit(folder, ['status', '--porcelain']);
+  const out = await statusOf(folder);
   return out.split(/\r?\n/).filter(Boolean).length;
 }
 
@@ -404,7 +417,7 @@ async function ignoredOnlyHere(folder, repo) {
   // matching: a folder that an ignore pattern names shows as the folder alone; the ignored files
   // of other folders show one by one (traditional would show a folder that holds only ignored
   // files as the folder).
-  const out = await runGit(folder, ['status', '--porcelain', '-z', '--ignored=matching']);
+  const out = await statusOf(folder, '-z', '--ignored=matching');
   // Without a local filesystem comparison, warn about all remote ignored
   // paths, including whole directories.
   const remote = parseSshPath(folder);
@@ -419,9 +432,10 @@ async function ignoredOnlyHere(folder, repo) {
     await Promise.all(
       files.slice(i, i + 16).map(async (file) => {
         const here = path.join(folder, ...file.split('/'));
+        // Git named the file: one that cannot be looked at is listed.
         const stat = await fs.promises.lstat(here).catch(() => null);
         // A link goes as a link (see removeWorktree): what it points to stays.
-        if (!stat || !stat.isFile()) return;
+        if (stat && !stat.isFile()) return;
         if (!(await sameContent(here, path.join(repo, ...file.split('/'))).catch(() => false))) lost.push(file);
       }),
     );
@@ -438,6 +452,17 @@ async function unsharedCommits(folder, branch, head = 'HEAD') {
   return Number(out.trim()) || 0;
 }
 
+// Whether nothing is at `folder`. One that cannot be read (no permission, a host that does not
+// answer) may still hold files.
+function isGone(folder) {
+  try {
+    fs.statSync(folder);
+    return false;
+  } catch (error) {
+    return error.code === 'ENOENT' || error.code === 'ENOTDIR';
+  }
+}
+
 // The repository and branch of `folder` when it is a worktree that can be removed (a linked
 // one, not the main worktree or a folder inside a worktree), else null: { repo, branch, head,
 // locked, missing }. A worktree whose folder was deleted by hand stays in git's list (as
@@ -446,7 +471,7 @@ async function unsharedCommits(folder, branch, head = 'HEAD') {
 // there: a folder that git does not take for a worktree is not deleted on the row's word.
 async function removableWorktree(folder, repo = null) {
   let main = await mainWorktree(folder);
-  const missing = !main && !parseSshPath(folder) && typeof repo === 'string' && !fs.existsSync(folder);
+  const missing = !main && !parseSshPath(folder) && typeof repo === 'string' && isGone(folder);
   if (missing) main = repo;
   if (!main || samePath(main, folder)) return null;
   const worktree = (await gitWorktrees(main).catch(() => [])).find((w) => !w.main && samePath(w.path, folder));
@@ -487,6 +512,7 @@ async function removeWorktree(repo, folder, { attempts = 10 } = {}) {
   if (samePath(repo, folder)) throw new Error(t('The main worktree cannot be removed'));
   // Only a folder git knows as a worktree of `repo` is ever deleted.
   if (!(await listed())) throw new Error(t('{folder} is not a worktree of {repo}', { folder, repo: path.basename(repo) }));
+  const unregister = () => runGit(repo, ['-c', `status.showUntrackedFiles=${UNTRACKED}`, 'worktree', 'remove', hostPath(folder)], 5 * 60 * 1000);
   const wsl = parseLinuxPath(folder);
   // Never run local deletion or a recursive fallback on an SSH path.
   if (parseSshPath(repo) || parseSshPath(folder)) {
@@ -494,7 +520,7 @@ async function removeWorktree(repo, folder, { attempts = 10 } = {}) {
         !(await gitWorktrees(repo)).some((tree) => !tree.main && tree.path === folder)) {
       throw new Error(t('Select a linked worktree on the same SSH host.'));
     }
-    await runGit(repo, ['worktree', 'remove', hostPath(folder)], 5 * 60 * 1000);
+    await unregister();
     return;
   }
   // Git for Windows deletes what a junction points to instead of the junction: removing a
@@ -504,7 +530,7 @@ async function removeWorktree(repo, folder, { attempts = 10 } = {}) {
   if (!wsl) for (const link of linksIn(folder)) fs.unlinkSync(link);
   for (let attempt = 1; ; attempt += 1) {
     try {
-      if (await listed()) await runGit(repo, ['worktree', 'remove', hostPath(folder)], 5 * 60 * 1000);
+      if (await listed()) await unregister();
       if (!fs.existsSync(folder)) return;
       // Through \\wsl.localhost, deleting goes a file at a time; rm in WSL is much faster.
       if (wsl) await runAt(folder, 'rm', ['-rf', '--', wsl.path], 5 * 60 * 1000);

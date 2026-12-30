@@ -168,6 +168,11 @@ function pullLine(pull, held) {
 // What the confirmation says of the commits that removing the worktree (and deleting its branch,
 // when it has one) would lose.
 function lostLine(branch, count) {
+  if (count === null) {
+    return branch
+      ? t('Could not check whether {branch} has commits that no other branch, remote, or tag has. Deleting the branch too may lose them.', { branch })
+      : t('Could not check whether there are commits on no branch. Removing the worktree may lose them.');
+  }
   if (branch) {
     return count === 1
       ? t('{branch} has 1 commit that no other branch, remote, or tag has. Deleting the branch too loses it.', { branch })
@@ -182,10 +187,12 @@ function lostLine(branch, count) {
 // options of dialog.showMessageBox. `branch`: its branch, or null for a detached HEAD; deleting
 // it too is offered. `missing`: its folder is gone. `unshared`: the commits only it holds
 // (unsharedCommits in worktrees.js). `ignored`: the ignored files only the worktree has
-// (ignoredOnlyHere). `pull`: the branch's pull request, or null when it has none or it could not
-// be read. `held`: the pull request was merged at the branch's tip, so it holds those commits.
-// `open`: the worktree has a tab. What would be lost (commits nothing else holds, the ignored
-// files) makes it a warning that cancels on Enter, and leaves the branch alone.
+// (ignoredOnlyHere). Either is null when it could not be checked. `pull`: the branch's pull
+// request, or null when it has none or it could not be read. `held`: the pull request was merged
+// at the branch's tip, so it holds those commits, counted or not, and they cause no warning.
+// `open`: the worktree has a tab. Other commits or ignored files to lose, or a failed check for
+// them, make it a warning that cancels on Enter. Such commits, or a failed check, also leave the
+// branch unticked.
 function removalDialog({ folder, branch = null, missing = false, unshared = 0, ignored = [], pull = null, held = false, open = false }) {
   const lost = held ? 0 : unshared;
   const detail = [folder];
@@ -200,8 +207,10 @@ function removalDialog({ folder, branch = null, missing = false, unshared = 0, i
         : t('{branch} has {count} commits that no other branch, remote, or tag has, but all of them are in PR #{number}.', words),
     );
   }
-  if (lost) detail.push('', lostLine(branch, lost));
-  if (ignored.length) {
+  if (lost !== 0) detail.push('', lostLine(branch, lost));
+  if (ignored === null) {
+    detail.push('', t('Could not check for gitignored files that are not in the primary or differ from it there. Removing the worktree may lose them.'));
+  } else if (ignored.length) {
     detail.push(
       '',
       ignored.length === 1
@@ -211,7 +220,7 @@ function removalDialog({ folder, branch = null, missing = false, unshared = 0, i
     );
   }
   if (open) detail.push('', t('Its tab closes before it is removed.'));
-  const warn = Boolean(lost || ignored.length);
+  const warn = lost !== 0 || ignored === null || ignored.length > 0;
   return {
     type: warn ? 'warning' : 'question',
     buttons: [t('Remove'), t('Cancel')],
@@ -219,7 +228,7 @@ function removalDialog({ folder, branch = null, missing = false, unshared = 0, i
     cancelId: 1,
     message: t('Remove the worktree {name}?', { name: path.basename(folder) }),
     detail: detail.join('\n'),
-    ...(branch ? { checkboxLabel: t('Also delete the branch {branch}', { branch }), checkboxChecked: !lost } : {}),
+    ...(branch ? { checkboxLabel: t('Also delete the branch {branch}', { branch }), checkboxChecked: lost === 0 && ignored !== null } : {}),
   };
 }
 

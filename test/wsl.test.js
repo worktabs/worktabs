@@ -204,6 +204,25 @@ function directDistro(script) {
   return distro;
 }
 
+test('WslDistro.exec fails on what failOn finds in the errors of a command that ended well, with or without the agent (#765)', async () => {
+  const failOn = /could not open/;
+  const left = (error) => error.stdout === 'part' && error.stderr === 'warning: could not open directory';
+  const { distro, sent, answer } = fakeAgent();
+  const reply = { ok: true, code: 0, stdout: 'part', stderr: 'warning: could not open directory' };
+  const failing = distro.exec('git', ['status'], { failOn });
+  assert.equal('failOn' in sent.at(-1), false);
+  answer(reply);
+  await assert.rejects(failing, left);
+  const plain = distro.exec('git', ['status']);
+  answer(reply);
+  assert.equal(await plain, 'part');
+
+  const direct = directDistro("process.stdout.write('part'); process.stderr.write('warning: could not open directory')");
+  await assert.rejects(direct.exec('git', ['status'], { failOn }), left);
+  await assert.rejects(direct.exec('git', ['status'], { failOn, shellEnv: true }), left);
+  assert.equal(await direct.exec('git', ['status']), 'part');
+});
+
 // The issue was #117: Codex's Linux VSIX (431 MiB) went to the agent as one base64 string, which
 // V8 cannot make longer than 0x1fffffe8 characters. Through wsl.exe it streams, at any size.
 test('WslDistro.writeDirect streams a file larger than any base64 string to wsl.exe', async () => {

@@ -122,6 +122,67 @@ test('a failed PR read preserves the confirmation fallback and cancellation chan
   assert.equal(calls.some(([kind]) => ['open', 'remove', 'delete', 'instance', 'forget'].includes(kind)), false);
 });
 
+const broken = (message) => async () => { throw Object.assign(new Error('Command failed'), { stderr: `fatal: ${message}` }); };
+// What execFile rejects with when git runs into its time limit: no output, only its own message.
+const timedOut = async () => { throw Object.assign(new Error('Command failed: git status\n'), { killed: true, stderr: '' }); };
+const gitMessage = (error) => error.stderr || error.message;
+
+test('changes that could not be checked block the removal, and a later check that works lets it through (#765)', async () => {
+  for (const [fail, said] of [[broken('index file corrupt'), /index file corrupt/], [timedOut, /Command failed: git status\n\nDeal/]]) {
+    let works = false;
+    const { controller, calls, dialogs } = setup({ gitMessage, worktreeChanges: async () => (works ? 0 : fail()) });
+    await controller.confirmRemoveWorktree(folder);
+    assert.equal(dialogs[0].message, 'repo-task cannot be removed now.');
+    assert.match(dialogs[0].detail, /^Could not check for changes not committed: /);
+    assert.match(dialogs[0].detail, said);
+    assert.equal(calls.some(([kind]) => ['open', 'remove', 'delete'].includes(kind)), false);
+    works = true;
+    await controller.confirmRemoveWorktree(folder);
+    assert.equal(dialogs[1].message, 'Remove the worktree repo-task?');
+    assert.equal(dialogs[1].type, 'question');
+  }
+});
+
+test('commits or ignored files that could not be checked are unknown, not none (#765)', async () => {
+  for (const fail of [broken('bad object'), timedOut]) {
+    const commits = setup({ unsharedCommits: fail });
+    await commits.controller.confirmRemoveWorktree(folder);
+    assert.equal(commits.dialogs[0].type, 'warning');
+    assert.equal(commits.dialogs[0].defaultId, 1);
+    assert.equal(commits.dialogs[0].checkboxChecked, false);
+    assert.match(commits.dialogs[0].detail, /Could not check whether task has commits/);
+
+    const ignored = setup({ ignoredOnlyHere: fail });
+    await ignored.controller.confirmRemoveWorktree(folder);
+    assert.equal(ignored.dialogs[0].type, 'warning');
+    assert.equal(ignored.dialogs[0].defaultId, 1);
+    assert.equal(ignored.dialogs[0].checkboxChecked, false);
+    assert.match(ignored.dialogs[0].detail, /Could not check for gitignored files/);
+  }
+});
+
+test('with every check failing, the removal is blocked and nothing is called zero (#765)', async () => {
+  const fail = broken('disk error');
+  const { controller } = setup({ gitMessage, worktreeChanges: fail, unsharedCommits: fail, ignoredOnlyHere: fail, githubRepo: fail });
+  const { blockers, unshared } = await controller.removalCheck(folder);
+  assert.equal(blockers.length, 1);
+  assert.equal(unshared, null);
+});
+
+test('deleting a branch whose commits could not be checked says how to bring it back, unless its merged PR holds them (#765)', async () => {
+  const answers = { messageBox: async () => ({ response: 0, checkboxChecked: true }), unsharedCommits: broken('bad object') };
+  const unknown = setup(answers);
+  await unknown.controller.confirmRemoveWorktree(folder);
+  assert.deepEqual(unknown.calls.find(([kind]) => kind === 'notify'), ['notify', 'task', 'a123456']);
+  const held = setup({
+    ...answers, githubRepo: async () => ({ defaultBranch: 'main' }),
+    branchPulls: async () => ({ pulls: new Map([['task', { state: 'merged', number: 42, head }]]) }),
+  });
+  await held.controller.confirmRemoveWorktree(folder);
+  assert.equal(held.calls.some(([kind]) => kind === 'delete'), true);
+  assert.equal(held.calls.some(([kind]) => kind === 'notify'), false);
+});
+
 test('confirmation deduplicates requests and releases ownership after cancellation or a failed check', async () => {
   let resolve;
   const pending = new Promise((done) => { resolve = done; });
