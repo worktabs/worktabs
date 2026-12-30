@@ -11,7 +11,8 @@
 //
 // Kept apart from the history (history.js), whose records leave with age, in
 // <data folder>/outbound-hosts.json: the names of the hosts checked, and for each new one its
-// first connection. With no file to read, or a damaged one, the list is made again from the history.
+// first connection. With no file, or a damaged one, the list is made again from the history. A
+// file that cannot be read is left alone and tried again.
 // Testable without Electron.
 
 const fs = require('node:fs');
@@ -88,14 +89,14 @@ function createNewHosts({ dir, recover, replay = () => [], schedule = setTimeout
   /** @type {Map<string, string>} the open connection a host was found by, until it ends */
   const openers = new Map();
   let last = 0;
-  /** @type {{ handle: any, delay: number } | null} */
+  /** @type {{ handle: any, delay: number, retry?: boolean } | null} */
   let timer = null;
   /** @type {import('./listeners').Listeners<[]>} */
   const { subscribe, emit } = createListeners();
 
   function changed(delay = SAVE_DELAY) {
     // A new host is written soon; counts that only grow wait longer.
-    if (!timer || delay < timer.delay) {
+    if (!timer || (!timer.retry && delay < timer.delay)) {
       if (timer) cancel(timer.handle);
       timer = { delay, handle: schedule(save, delay) };
     }
@@ -103,7 +104,8 @@ function createNewHosts({ dir, recover, replay = () => [], schedule = setTimeout
   }
 
   function retry() {
-    timer ??= { delay: RETRY_DELAY, handle: schedule(save, RETRY_DELAY) };
+    if (timer) cancel(timer.handle);
+    timer = { delay: RETRY_DELAY, handle: schedule(save, RETRY_DELAY), retry: true };
   }
 
   function save() {
@@ -124,7 +126,8 @@ function createNewHosts({ dir, recover, replay = () => [], schedule = setTimeout
     }
   }
 
-  // The file could not be read. Until it can, nothing is saved, and every host counts as new (#773).
+  // The file could not be read. Until it can, nothing is saved, and every host counts as new until it is
+  // checked again (#773).
   let unreadable = false;
   let recovering = false;
 
@@ -174,20 +177,21 @@ function createNewHosts({ dir, recover, replay = () => [], schedule = setTimeout
     } catch (error) {
       log(`outbound hosts: ${/** @type {Error} */ (error).message}`);
     }
-    const seenLate = [...found.values()];
+    const seenMeanwhile = [...found.values()];
     found = new Map();
     if (value?.version !== 1 || !Array.isArray(value.checked) || !Array.isArray(value.new)) {
       recovering = true;
-      // The history has what was seen meanwhile. The worker would start the numbers again.
+      // The history has the connections that ended meanwhile. Not the worker: its numbers start again,
+      // and "Mark all as checked" would take hosts that the page has not shown.
       const pending = late ? null : recover?.();
       if (pending) return pending.then(restore).catch(finishReplay);
       return finishReplay();
     }
-    const checkedLate = checked;
+    const checkedMeanwhile = checked;
     checked = new Set(value.checked.filter((/** @type {unknown} */ host) => typeof host === 'string' && host.length <= 253).slice(-CHECKED));
-    for (const host of checkedLate) checked.add(host);
+    for (const host of checkedMeanwhile) checked.add(host);
     for (const item of value.new.slice(0, NEW)) take(item);
-    for (const item of seenLate) {
+    for (const item of seenMeanwhile) {
       const known = found.get(item.host);
       if (!known) {
         take(item);

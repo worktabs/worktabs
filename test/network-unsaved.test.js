@@ -11,7 +11,7 @@ const { tempDir } = require('./support');
 const NOW = 1_800_000_000_000;
 
 // Another program holds `file` while `held`: nothing reads, writes, replaces or removes it. With
-// 'read', only reading is refused. With 'gone', the next read finds no file, as while it is replaced.
+// 'read', only reading is refused. With 'gone', the next call finds no file, as while it is replaced.
 function holder(t, file) {
   /** @type {{ held: boolean | 'read' | 'gone' }} */
   const plan = { held: false };
@@ -53,7 +53,7 @@ function history(t, dir = tempDir(t), options = {}) {
   const add = (...list) => list.map((port) => it.add(/** @type {any} */ (row(port)))?.id);
   return { it, dir, timers, add };
 }
-// What the next start finds, without repairing the files.
+// What the next start finds. It reads a copy, because a start repairs the files.
 const stored = (t, dir, options) => {
   const copy = tempDir(t);
   fs.cpSync(dir, copy, { recursive: true });
@@ -342,7 +342,7 @@ test('destinations: a file that is refused at the start stays, and what was seen
 
 test('destinations: a file that is missing or damaged once it can be read is made from the history, without what was checked', (t) => {
   for (const damaged of [null, '{"version":1,']) {
-    // The worker would start the numbers again.
+    // The worker must not be used after a late read.
     const { it, dir, timers, see, names } = hosts(t, undefined, undefined, { recover: async () => ({ hosts: { total: 0, last: 0, items: [] }, tail: [] }) });
     fs.writeFileSync(it.file, '{}');
     const plan = holder(t, it.file);
