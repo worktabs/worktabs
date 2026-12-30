@@ -170,6 +170,13 @@ test('a file that is gone right after a refused read is not a missing one yet', 
   assert.throws(() => readSavedSync(file), /EBUSY/);
 });
 
+test('a file that was refused before is asked once each time, so that long refusals do not add up', (t) => {
+  const file = path.join(tempDir(t), 'saved.json');
+  const { plan } = reads(t, file, ['EBUSY']);
+  assert.throws(() => readSavedSync(file, true), /EBUSY/);
+  assert.equal(plan.tries, 1);
+});
+
 function harness(dir, { now = NOW } = {}) {
   const timer = timers();
   const record = new HarnessRecord({ dataDir: dir, home: path.resolve('/home/me'), now: () => now, schedule: timer.schedule, cancel: timer.cancel });
@@ -384,6 +391,10 @@ test('pull requests: the answers in a file that is refused are kept, also those 
   now += MINUTE;
   await usage.refresh();
   assert.equal(tried, 1, 'not asked again each minute');
+  const late = open(gone);
+  await late.refresh();
+  plan.outcomes = ['ok'];
+  assert.equal(await late.refresh(), true, 'the page is told, although GitHub is not asked');
   plan.outcomes = ['ENOENT', 'ok'];
   asked = 0;
   await usage.refresh({ force: true });
