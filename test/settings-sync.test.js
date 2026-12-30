@@ -921,6 +921,19 @@ test('a worktree removed while its settings are refused does not remove files fr
   }
 });
 
+test('a file removed in a running tab after a refusal is removed for the others', async (t) => {
+  const env = setup(t);
+  const held = holder(t);
+  await env.start('ta');
+  await env.start('tb');
+  await env.change('ta', 'keybindings.json', '[1]');
+  held.set(env.fileOf('ta', 'settings.json'), 'read');
+  await env.seen('ta');
+  held.clear();
+  await env.change('ta', 'keybindings.json', null);
+  assert.deepEqual([env.file('tb', 'keybindings.json'), env.store('keybindings.json')], [null, null]);
+});
+
 test('a file removed just before its tab stops is removed for the others', async (t) => {
   const env = setup(t);
   const a = await env.start('ta');
