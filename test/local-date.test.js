@@ -1,12 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { dayOf, monthStart } = require('../src/local-date');
-
-function inZone(t, zone) {
-  const before = process.env.TZ;
-  process.env.TZ = zone;
-  t.after(() => { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; });
-}
+const { inZone } = require('./support');
 
 for (const [zone, midnight, before, after] of [
   ['Asia/Tokyo', '2026-12-31T15:00:00Z', '2026-12-31', '2027-01-01'],

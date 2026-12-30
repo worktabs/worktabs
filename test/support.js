@@ -61,6 +61,19 @@ function fakeAgent(root) {
   };
 }
 
+// Sets the time zone for the rest of the test. On a UTC machine, local and UTC dates are the same,
+// which hides a mix-up.
+function inZone(t, zone) {
+  const before = process.env.TZ;
+  const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  process.env.TZ = zone;
+  t.after(() => {
+    // On Windows, Node keeps the last zone when TZ is removed, so set the old one first.
+    process.env.TZ = before ?? own;
+    if (before === undefined) delete process.env.TZ;
+  });
+}
+
 // CI runs cargo build before testing, but the restored cache can also contain an older release.
 function coreBinary() {
   const name = process.platform === 'win32' ? 'worktabs-core.exe' : 'worktabs-core';
@@ -69,4 +82,4 @@ function coreBinary() {
     .filter((file) => fs.existsSync(file)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
 }
 
-module.exports = { coreBinary, fakeAgent, git, makeRepo, tempDir };
+module.exports = { coreBinary, fakeAgent, git, inZone, makeRepo, tempDir };

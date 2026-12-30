@@ -9,7 +9,7 @@ const { ClaudeObserver } = require('../src/conversations/claude-observer');
 const { wireHooks } = require('../src/conversations/hook-events');
 const { HarnessRecord, KEEP_DAYS, dayOf, shownPath } = require('../src/harness/harness-record');
 const { repoIdFor } = require('../src/code-server/settings-sync');
-const { tempDir, git, makeRepo } = require('./support');
+const { tempDir, git, inZone, makeRepo } = require('./support');
 
 const DAY = 24 * 60 * 60 * 1000;
 const START = new Date(2026, 10, 29, 9, 0).getTime();
@@ -309,6 +309,38 @@ test('days older than the kept period are dropped when written', (t) => {
   record.flush();
   assert.deepEqual(Object.keys(read().days), [dayOf(START + (KEEP_DAYS - 1) * DAY), dayOf(START + KEEP_DAYS * DAY)]);
 });
+
+// The first and last kept dates are written out, not computed, so that a date mistake in the code
+// cannot also be in the expectation.
+for (const [zone, now, clock, first, today] of [
+  ['America/New_York', '2026-03-09T04:30:00Z', 'Mar 09 2026 00:30:00 GMT-0400', '2026-02-08', '2026-03-09'],
+  ['America/New_York', '2026-11-03T04:30:00Z', 'Nov 02 2026 23:30:00 GMT-0500', '2026-10-04', '2026-11-02'],
+  ['America/New_York', '2027-01-10T17:00:00Z', 'Jan 10 2027 12:00:00 GMT-0500', '2026-12-12', '2027-01-10'],
+  ['Asia/Tokyo', '2026-03-08T15:30:00Z', 'Mar 09 2026 00:30:00 GMT+0900', '2026-02-08', '2026-03-09'],
+  ['Asia/Tokyo', '2026-11-02T14:30:00Z', 'Nov 02 2026 23:30:00 GMT+0900', '2026-10-04', '2026-11-02'],
+]) {
+  test(`the file keeps the 30 days that the view offers: ${first} to ${today} in ${zone}`, (t) => {
+    inZone(t, zone);
+    const time = Date.parse(now);
+    assert.ok(new Date(time).toString().includes(clock));
+    const { record, dataDir, read } = makeRecord(t, { now: time });
+    const dates = Array.from({ length: 33 }, (_, i) => new Date(Date.parse(today) - (32 - i) * DAY).toISOString().slice(0, 10));
+    const missing = dates[20];
+    const seeded = () => Object.fromEntries(dates.filter((date) => date !== missing).map((date, i) => [date, { turns: i + 1 }]));
+    const saved = record.recordOf(REPO);
+    saved.days = seeded();
+    saved.codexDays = seeded();
+    record.takeHook(TAB, hook('Stop'));
+    record.flush();
+    const kept = dates.slice(dates.indexOf(first)).filter((date) => date !== missing);
+    assert.equal(kept.length, 29);
+    for (const key of ['days', 'codexDays']) assert.deepEqual(Object.keys(read()[key]), kept);
+    const next = new HarnessRecord({ dataDir, home: HOME, now: () => time, schedule: () => null, cancel: () => {} });
+    next.takeHook(TAB, hook('Stop'));
+    next.flush();
+    for (const key of ['days', 'codexDays']) assert.deepEqual(Object.keys(read()[key]), kept);
+  });
+}
 
 test('a broken or older file starts a new record, and writes are coalesced', (t) => {
   const dataDir = tempDir(t);
