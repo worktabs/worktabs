@@ -131,7 +131,9 @@ test('the Team viewer reads rows with line separators as one message', options, 
   const message = { index: 1, source: { rows: [{ title: TEXT }] } };
   web.send(message);
   await until(() => lines.length);
+  await sleep(20);
   web.stop();
   child.emit('close', 0);
-  assert.deepEqual(lines.map((line) => JSON.parse(line)), [message]);
+  assert.equal(lines.length, 1);
+  assert.deepEqual(JSON.parse(lines[0]), message);
 });
