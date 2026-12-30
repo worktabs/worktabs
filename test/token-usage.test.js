@@ -1088,9 +1088,12 @@ test('a source that goes away in the middle is left for later, without asking fo
     if (file.endsWith('a.jsonl')) return read(file, start, end);
     throw new Error('The WSL agent ended');
   };
+  assert.equal(await env.usage.refresh(0), true, 'a call was counted');
   assert.equal(await env.calls(), 1);
-  assert.equal(asked, 2);
+  assert.equal(asked, 3);
   assert.equal(env.usage.state.sources.local.readAt, undefined);
+  assert.equal(env.lines.length, 1, env.lines.join('\n'));
+  assert.match(env.lines[0], /The WSL agent ended/);
   env.source.read = read;
   assert.equal(await env.calls(), 3);
 });
@@ -1135,7 +1138,7 @@ test('folders and logs that cannot be listed are not taken for deleted ones', as
 test('a missing log folder, or a log deleted while it is listed, is no refusal', async (t) => {
   const home = tempDir(t);
   const failed = [];
-  const list = () => localSource({ env: {}, home }).list(undefined, (file) => failed.push(file));
+  const list = () => localSource({ env: {}, home }).list(undefined, (file, error) => { if (error.code !== 'ENOENT') failed.push(file); });
   assert.deepEqual(await list(), []);
   fs.mkdirSync(path.join(home, '.claude', 'projects', 'p'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'projects', 'p', 's.jsonl'), '');
@@ -1144,22 +1147,76 @@ test('a missing log folder, or a log deleted while it is listed, is no refusal',
   assert.deepEqual(failed, []);
 });
 
-test('the hashes of older calls are not kept for a source that was read whole and has gone since', async (t) => {
+test('a source that cannot be listed leaves one trace, also beside a refused log', async (t) => {
   const env = refusableLogs(t);
-  const wsl = { ...folderSource(env.dir), id: 'wsl:gone' };
+  env.write('a.jsonl', assistant(now, 'msg_a', [1, 1, 1, 1]));
+  env.write('b.jsonl', assistant(now, 'msg_b', [1, 1, 1, 1]));
+  const { list, read } = env.source;
+  env.source.list = async () => { throw new Error('The WSL agent does not answer (exec)'); };
+  await env.calls();
+  await env.calls();
+  assert.equal(env.lines.length, 1);
+  // a.jsonl is refused before the source goes away at b.jsonl.
+  env.source.list = list;
+  env.source.read = async (file) => { throw file.endsWith('a.jsonl') ? codedError('EBUSY', file) : new Error('The WSL agent ended'); };
+  await env.calls();
+  await env.calls();
+  assert.equal(env.lines.length, 3, env.lines.join('\n'));
+  env.source.read = read;
+  assert.equal(await env.calls(), 2);
+});
+
+test('copies are told for a source that was away for days, and older hashes are not kept for it', async (t) => {
+  const env = refusableLogs(t);
+  const logs = path.join(env.dir, 'wsl');
+  fs.mkdirSync(logs);
+  const wsl = { ...folderSource(logs, { kinds: { 'rollout-1.jsonl': 'codex', 'rollout-2.jsonl': 'codex' } }), id: 'wsl:ubuntu' };
   let sources = [env.source, wsl];
   env.usage.sources = () => sources;
-  env.write('a.jsonl', assistant(now, 'msg_a', [1, 1, 1, 1]));
-  // Read once with a refusal, then whole.
-  env.refused.add('a.jsonl');
-  await env.calls();
-  env.refused.clear();
+  // Read once with a refusal, then whole, half an hour after its call.
+  fs.writeFileSync(path.join(logs, 'rollout-1.jsonl'), lines(turn(now - hour / 2), tokens(now - hour / 2, 100, [2, 1, 1])));
+  const { read } = wsl;
+  wsl.read = async (file) => { throw codedError('EBUSY', file); };
+  assert.equal(await env.calls(), 0);
+  wsl.read = read;
   assert.equal(await env.calls(), 1);
   sources = [env.source];
-  env.clock = now + 5 * day;
-  env.write('a.jsonl', assistant(env.clock, 'msg_b', [1, 1, 1, 1]));
-  assert.equal(await env.calls(), 2);
-  assert.equal(Object.keys(JSON.parse(fs.readFileSync(path.join(env.dir, FILE), 'utf8')).seen).length, 1);
+  for (const days of [2, 5, 8]) {
+    env.clock = now + days * day;
+    env.write('a.jsonl', assistant(env.clock, `msg_${days}`, [1, 1, 1, 1]));
+    await env.calls();
+  }
+  // Its own last hour and the last two days.
+  assert.equal(Object.keys(JSON.parse(fs.readFileSync(path.join(env.dir, FILE), 'utf8')).seen).length, 2);
+  env.restart();
+  env.usage.sources = () => [env.source, wsl];
+  fs.renameSync(path.join(logs, 'rollout-1.jsonl'), path.join(logs, 'rollout-2.jsonl'));
+  assert.equal(await env.calls(), 4);
+});
+
+test('logs in a folder that is away for a while are not taken for deleted ones', async (t) => {
+  const home = tempDir(t);
+  const file = path.join(home, '.claude', 'projects', 'p', 's.jsonl');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, lines(assistant(now, 'msg_1', [1, 1, 1, 1])));
+  let clock = now;
+  const logged = [];
+  const usage = new TokenUsage({ dataDir: path.join(home, 'data'), sources: () => [localSource({ env: {}, home })], now: () => clock, pause: async () => {}, log: (line) => logged.push(line) });
+  const calls = async () => {
+    await usage.refresh(0);
+    return Object.values(totals(usage)).reduce((sum, counts) => sum + counts[4], 0);
+  };
+  assert.equal(await calls(), 1);
+  assert.deepEqual(logged, [], 'Codex is not used here');
+  fs.appendFileSync(file, lines(assistant(now + 60000, 'msg_2', [1, 1, 1, 1])));
+  fs.renameSync(path.join(home, '.claude'), path.join(home, 'away'));
+  clock = now + 3 * hour;
+  assert.equal(await calls(), 1);
+  assert.equal(await calls(), 1);
+  assert.equal(logged.length, 1);
+  assert.ok(logged[0].includes(path.join(home, '.claude', 'projects')));
+  fs.renameSync(path.join(home, 'away'), path.join(home, '.claude'));
+  assert.equal(await calls(), 2);
 });
 
 // The script runs in WSL only, and macOS' find has no -printf.
@@ -1175,15 +1232,23 @@ test('the WSL listing names a folder that it may not read', { skip: process.plat
   t.after(() => fs.chmodSync(closed, 0o755));
   const manager = { wsl: { name: 'Ubuntu', exec: async (command, args) => execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) } };
   const failed = [];
-  const files = await wslSource(manager, { local: [], runtime: async () => ({ claude: path.join(home, '.claude'), codex: path.join(home, '.codex') }) }).list(undefined, (file) => failed.push(file));
+  const files = await wslSource(manager, { local: [], runtime: async () => ({ claude: path.join(home, '.claude'), codex: path.join(home, '.codex') }) })
+    .list(undefined, (file, error) => failed.push([file, error.code, error.message.includes(closed)]));
   assert.deepEqual(files.map(({ file }) => file), [path.join(home, '.claude', 'projects', 'open', 's.jsonl')]);
-  assert.deepEqual(failed, [path.join(home, '.claude', 'projects')]);
+  assert.deepEqual(failed, [[path.join(home, '.claude', 'projects'), undefined, true], [path.join(home, '.codex', 'archived_sessions'), 'ENOENT', false]]);
 });
 
 test('a WSL source names the folders that find could not list', async () => {
-  const manager = { wsl: { name: 'Ubuntu', exec: async () => '10 1766232000 /home/me/.claude/projects/p/s.jsonl\n! /home/me/.claude/projects\n' } };
+  const out = ['find: /home/me/.claude/projects/q: Permission denied', '10 1766232000 /home/me/.claude/projects/p/s.jsonl',
+    '! /home/me/.claude/projects', '? /home/me/.codex/sessions', '! /home/me/.codex/archived_sessions'];
+  const manager = { wsl: { name: 'Ubuntu', exec: async () => out.join('\n') + '\n' } };
   const failed = [];
-  const files = await wslSource(manager, { local: [], runtime: async () => ({ claude: '/home/me/.claude', codex: '/home/me/.codex' }) }).list(undefined, (file) => failed.push(file));
+  const files = await wslSource(manager, { local: [], runtime: async () => ({ claude: '/home/me/.claude', codex: '/home/me/.codex' }) })
+    .list(undefined, (file, error) => failed.push([file, error.code, error.message]));
   assert.equal(files.length, 1);
-  assert.deepEqual(failed, ['/home/me/.claude/projects']);
+  assert.deepEqual(failed, [
+    ['/home/me/.claude/projects', undefined, 'find: /home/me/.claude/projects/q: Permission denied'],
+    ['/home/me/.codex/sessions', 'ENOENT', 'no such folder'],
+    ['/home/me/.codex/archived_sessions', undefined, 'find failed'],
+  ]);
 });
