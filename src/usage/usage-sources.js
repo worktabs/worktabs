@@ -20,7 +20,17 @@ function logFolders(homes, join = path.join) {
   return logAgents().flatMap(({ id, logs }) => logs.folders.map((folder) => ({ dir: join(homes[id], folder), kind: id, isLog: logs.isLog })));
 }
 
-// A folder or log below the log folder that is not there any more was deleted meanwhile.
+// A folder or log that is not there any more was deleted meanwhile, unless the whole log folder is
+// gone too: its drive may have gone away.
+/** @param {string} file @param {any} error @param {LogFolder} folder @param {(file: string, error: Error) => void} [failed] */
+async function leftOut(file, error, folder, failed) {
+  if (error.code !== 'ENOENT' || file === folder.dir) {
+    failed?.(file, error);
+    return;
+  }
+  await fs.promises.access(folder.dir).catch(() => failed?.(folder.dir, new Error('went away while it was listed')));
+}
+
 /**
  * @param {string} dir @param {LogFolder} folder the log folder `dir` is in @param {LogFile[]} out
  * @param {AbortSignal} [signal] @param {(file: string, error: Error) => void} [failed]
@@ -31,7 +41,7 @@ async function walk(dir, folder, out, signal, failed) {
   try {
     entries = await fs.promises.readdir(dir, { withFileTypes: true });
   } catch (error) {
-    if (error.code !== 'ENOENT' || dir === folder.dir) failed?.(dir, error);
+    await leftOut(dir, error, folder, failed);
     return;
   }
   for (const entry of entries) {
@@ -43,7 +53,7 @@ async function walk(dir, folder, out, signal, failed) {
         const { size, mtimeMs } = await fs.promises.stat(file);
         out.push({ file, size, mtimeMs, kind: folder.kind });
       } catch (error) {
-        if (error.code !== 'ENOENT') failed?.(file, error);
+        await leftOut(file, error, folder, failed);
       }
     }
   }
