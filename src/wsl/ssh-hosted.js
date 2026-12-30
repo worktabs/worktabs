@@ -67,6 +67,24 @@ function caretPosition(doc) {
   }
 }
 
+// Runs in an isolated world of the workbench. Native editing commands reach
+// focused webviews across origins and fire their real copy/paste handlers.
+async function browserClipboard(action, value) {
+  const { navigator, ClipboardItem, Blob, atob } = /** @type {any} */ (globalThis);
+  if (action === 'read') {
+    const text = await navigator.clipboard.readText();
+    if (text.length > 1024 * 1024) throw new Error();
+    return text;
+  }
+  if (action === 'png') {
+    const raw = atob(value);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    const image = new Blob([bytes], { type: 'image/png' });
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
+  } else await navigator.clipboard.writeText(value);
+}
+
 class HostedEditor {
   constructor({ bindPort, killTree }) {
     this.bindPort = bindPort;
@@ -95,7 +113,7 @@ class HostedEditor {
     // Cookies are scoped by hostname, so give each editor its own loopback hostname.
     const origin = this.origin = 'http://' + randomUUID() + '.localhost:' + listener.server.address().port;
     const profile = this.profile = fs.mkdtempSync(path.join(path.dirname(socket), 'browser-'));
-    const child = this.child = spawn(binary, ['--headless', '--remote-debugging-pipe', '--no-first-run',
+    const child = this.child = spawn(binary, ['--headless', '--ozone-platform=headless', '--remote-debugging-pipe', '--no-first-run',
       '--no-default-browser-check', '--disable-background-networking', '--disable-sync', '--disable-extensions',
       '--disable-dev-shm-usage', '--user-data-dir=' + profile, 'about:blank'],
     { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: true });
@@ -179,6 +197,43 @@ class HostedEditor {
     }
   }
 
+  async clipboard(message) {
+    const copy = message.type === 'copy';
+    const image = !copy && message.png !== undefined;
+    let data = '';
+    if (image) {
+      data = string(message.png, 4 * Math.ceil(8 * 1024 * 1024 / 3));
+      if (!data.startsWith('iVBORw0KGgo') || Buffer.byteLength(data, 'base64') > 8 * 1024 * 1024) {
+        throw new Error('Invalid clipboard image');
+      }
+    } else if (!copy) data = string(message.text, 1024 * 1024);
+    const { frameTree: { frame } } = await this.call('Page.getFrameTree');
+    if (new URL(frame.url).origin !== this.origin) throw new Error('Invalid clipboard origin');
+    const { executionContextId } = await this.call('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'Worktabs' });
+    const access = async (action, value = '') => {
+      const permission = { name: action === 'read' ? 'clipboard-read' : 'clipboard-write' };
+      const set = setting => this.call('Browser.setPermission', { permission, setting, origin: this.origin });
+      try {
+        await set('granted');
+        const { result, exceptionDetails } = await this.call('Runtime.callFunctionOn', {
+          executionContextId, functionDeclaration: browserClipboard.toString(), userGesture: true, awaitPromise: true,
+          arguments: [{ value: action }, { value }], returnByValue: true,
+        });
+        if (exceptionDetails) throw new Error('Clipboard unavailable');
+        return result.value;
+      } finally {
+        await set('prompt');
+      }
+    };
+    // The headless Ozone backend keeps this clipboard private to the editor.
+    // Clear it first so an empty selection cannot return an old clipboard.
+    await access(image ? 'png' : 'text', data);
+    const key = copy ? { code: 'KeyC', key: 'c', windowsVirtualKeyCode: 67, modifiers: message.shift ? 10 : 2 } : {};
+    await this.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key, commands: [copy ? 'Copy' : 'Paste'] });
+    await this.call('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+    if (copy) return access('read');
+  }
+
   async request(message) {
     if (this.stopped || !this.sessionId) throw new Error('Restart the SSH editor to reopen its browser');
     if (message.type === 'chat') {
@@ -189,6 +244,12 @@ class HostedEditor {
       });
       if (exceptionDetails) throw new Error('Could not read the hosted chat layout');
       return result.value;
+    }
+    if (message.type === 'paste' || message.type === 'copy') {
+      if (this.transferring) throw new Error('Clipboard busy');
+      this.transferring = true;
+      try { return await this.clipboard(message); }
+      finally { this.transferring = false; }
     }
     if (message.type !== 'frame') {
       const { method, params } = inputCommand(message);
