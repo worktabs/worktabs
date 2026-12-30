@@ -6,7 +6,7 @@ const { harnessViewData, harnessRepos, hookSince, recordedRepos, repoLabel } = r
 const model = require('../src/harness-view/model');
 const { buildHarness, skillUse } = model;
 const { createCommandRunner } = require('../src/commands');
-const { git, makeRepo, tempDir } = require('./support');
+const { git, inZone, makeRepo, tempDir } = require('./support');
 
 test('the picker keeps recorded repositories first and includes unopened ones without a record', () => {
   const first = { repo: '/owner/one', label: 'owner/one', last: '2026-01-01' };
@@ -48,6 +48,25 @@ test('a hook dates from the commit that added it, else from when its file change
   // git that fails and a file that cannot be read leave the hook without a day.
   assert.deepEqual(await hookSince('/repo', design, { runGit: async () => { throw new Error('no git'); }, stat: async () => { throw new Error('gone'); } }), {});
 });
+
+for (const [zone, changed, clock, day] of [
+  ['Asia/Tokyo', '2026-12-31T15:30:00Z', 'Jan 01 2027 00:30:00 GMT+0900', '2027-01-01'],
+  ['America/New_York', '2027-01-01T04:30:00Z', 'Dec 31 2026 23:30:00 GMT-0500', '2026-12-31'],
+]) {
+  test(`a hook's file changed and a commit made at ${changed} are dated ${day} in ${zone}`, async (t) => {
+    inZone(t, zone);
+    const time = Date.parse(changed);
+    assert.ok(new Date(time).toString().includes(clock));
+    const repo = tempDir(t);
+    write(path.join(repo, '.claude', 'settings.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node a.js' }] }] } }));
+    const data = await harnessViewData({
+      repo, home: path.join(repo, 'home'), record: { version: 1, repo, days: {} }, stat: async () => ({ mtime: new Date(time) }),
+      runGit: async (_folder, args) => args.includes('--format=%h %ct') ? `abc1234 ${time / 1000}\n` : '',
+    });
+    assert.deepEqual(Object.values(data.hookSince), [day]);
+    assert.deepEqual(data.changes, [{ sha: 'abc1234', day }]);
+  });
+}
 
 test('the repositories with a record come newest first, and broken records are left out', async (t) => {
   const dir = tempDir(t);

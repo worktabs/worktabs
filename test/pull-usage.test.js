@@ -2,10 +2,10 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { tempDir } = require('./support');
+const { inZone, tempDir } = require('./support');
 const { createGithubClient } = require('../src/repos/github-client');
 const { activityArgs, mergedPullsQuery, readMergedPulls, readPushes, readRework, reworkQuery } = require('../src/repos/github-queries');
-const { PullUsage, ghStatus, pullOf, FILE, SETTLE, TTL } = require('../src/usage/pull-usage');
+const { PullUsage, ghStatus, pullOf, settled, FILE, SETTLE, TTL } = require('../src/usage/pull-usage');
 const { pullRows, usageData, keyOf } = require('../src/usage/usage-view');
 const { TokenUsage, dayOf } = require('../src/usage/token-usage');
 const pullModel = require('../src/harness-view/pull-model');
@@ -32,6 +32,29 @@ test('a day of a branch goes to the first PR merged on that day or later, and no
   assert.equal(pullOf({ pulls, since }, '2026-12-02'), null);
   assert.equal(pullOf({ pulls, since }, '2026-12-03')?.number, 10);
 });
+
+for (const [zone, merged, clock, day] of [
+  ['Asia/Tokyo', '2026-12-31T15:30:00Z', 'Jan 01 2027 00:30:00 GMT+0900', '2027-01-01'],
+  ['America/New_York', '2027-01-01T04:30:00Z', 'Dec 31 2026 23:30:00 GMT-0500', '2026-12-31'],
+]) {
+  test(`a PR merged at ${merged} counts as merged on ${day} in ${zone}`, async (t) => {
+    inZone(t, zone);
+    const time = Date.parse(merged);
+    assert.ok(new Date(time).toString().includes(clock));
+    const answer = { pulls: [{ ...pull(10, '2026-12-05'), mergedAt: time }] };
+    assert.equal(pullOf(answer, day)?.number, 10);
+    assert.equal(pullOf({ ...answer, since: time }, day)?.number, 10);
+    assert.equal(settled(answer, day), true);
+    const { usage } = pullUsage(tempDir(t), { clock: { now: time }, answers: { 'feat/a': answer.pulls } });
+    const rows = () => pullRows({ [day]: { [repo]: { 'feat/a': { claude: { m: [1, 0, 0, 0, 1] } } } } }, new Map([[repo, { repo, worktree: repo }]]), null, usage, { roundsSince: time });
+    // The first call says which branches GitHub is asked about.
+    rows();
+    await usage.refresh();
+    const { list, roundsFrom } = rows();
+    assert.deepEqual(list.map((item) => [item.number, item.merged, item.counted]), [[10, day, true]]);
+    assert.equal(roundsFrom, day);
+  });
+}
 
 test('merged PRs are asked by head branch, without forks, the first merged first', () => {
   const { query, variables } = mergedPullsQuery({ url: 'https://github.com/o/app', slug: 'o/app' }, ['feat/a', 'main']);
