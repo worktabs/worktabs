@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { inZone } = require('./support');
 const { hookSample, instructionSample } = require('./support/harness-activity');
-const { reportItem, buildHarness, periodDays, summed, skillUse } = require('../src/harness-view/model');
+const { reportItem, buildHarness, dayOf, periodDays, summed, skillUse } = require('../src/harness-view/model');
 
 // Noon on a local day, so the period does not depend on the time zone of the machine.
 const NOW = new Date(2026, 11, 12, 12).getTime();
@@ -90,6 +91,24 @@ test('the period is the days that end today, by the calendar', () => {
   assert.equal(periodDays(30, NOW)[0], '2026-11-13');
   assert.equal(periodDays(30, NOW).length, 30);
 });
+
+// Half an hour past or before local midnight, where the UTC date differs; the last two cases follow
+// a clock change. The days are written out so that a date mistake in the code cannot also be in them.
+for (const [zone, now, clock, days] of [
+  ['Asia/Tokyo', '2026-12-31T15:30:00Z', 'Jan 01 2027 00:30:00 GMT+0900', ['2026-12-30', '2026-12-31', '2027-01-01']],
+  ['Asia/Tokyo', '2028-02-29T15:30:00Z', 'Mar 01 2028 00:30:00 GMT+0900', ['2028-02-28', '2028-02-29', '2028-03-01']],
+  ['America/New_York', '2027-01-01T04:30:00Z', 'Dec 31 2026 23:30:00 GMT-0500', ['2026-12-29', '2026-12-30', '2026-12-31']],
+  ['America/New_York', '2026-03-10T03:30:00Z', 'Mar 09 2026 23:30:00 GMT-0400', ['2026-03-07', '2026-03-08', '2026-03-09']],
+  ['America/New_York', '2026-11-03T04:30:00Z', 'Nov 02 2026 23:30:00 GMT-0500', ['2026-10-31', '2026-11-01', '2026-11-02']],
+]) {
+  test(`the period ends on ${days[2]}, the local date in ${zone}`, (t) => {
+    inZone(t, zone);
+    const time = Date.parse(now);
+    assert.ok(new Date(time).toString().includes(clock));
+    assert.deepEqual(periodDays(3, time), days);
+    assert.equal(dayOf(time), days[2]);
+  });
+}
 
 test('the sums take, for each file and day, the larger of the hook and the transcript counts', () => {
   const record = { days: {

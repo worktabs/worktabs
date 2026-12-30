@@ -3,6 +3,7 @@ const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { inZone } = require('./support');
 const { Document } = require('./support/sidebar-dom');
 const { t } = require('../src/i18n');
 const usageModel = require('../src/harness-view/usage-model');
@@ -125,6 +126,20 @@ test('a month of PRs shows the median of all their tokens, by the month they mer
   assert.deepEqual(columns.at(-3), { key: '2024-11', total: 0, count: 0, values: [0] });
   assert.deepEqual(columns.slice(-2), [{ key: '2024-12', total: 11, count: 3, values: [11] }, { key: '2025-01', total: 7, count: 1, values: [7] }]);
 });
+
+// Local midnight is on the day before in UTC in Tokyo, and the clock changes in New York.
+for (const zone of ['Asia/Tokyo', 'America/New_York']) {
+  test(`the columns are calendar days and months in ${zone}`, (t) => {
+    inZone(t, zone);
+    assert.equal(Intl.DateTimeFormat().resolvedOptions().timeZone, zone);
+    assert.deepEqual([shiftDay('2027-01-01', -1), shiftDay('2028-02-28', 1), shiftDay('2026-03-07', 2), shiftDay('2026-11-02', -2)], ['2026-12-31', '2028-02-29', '2026-03-09', '2026-10-31']);
+    assert.deepEqual([shiftMonth('2027-01', -1), shiftMonth('2026-12', 1), shiftMonth('2026-11', -8)], ['2026-12', '2027-01', '2026-03']);
+    const { keys } = summarize({ ...data, today: '2027-01-01' });
+    assert.deepEqual([keys.length, keys[0], keys.at(-2), keys.at(-1)], [30, '2026-12-03', '2026-12-31', '2027-01-01']);
+    const months = summarize({ ...data, today: '2027-01-01' }, { period: 'monthly' }).keys;
+    assert.deepEqual([months.length, months[0], months.at(-1)], [12, '2026-02', '2027-01']);
+  });
+}
 
 test('more columns do not read the rows more often', () => {
   const day = '2026-12-20';
