@@ -232,3 +232,12 @@ test('a missing or damaged list is not waited for, and the next save writes a ne
     assert.equal(store.unreadable(), false);
   }
 });
+
+test('tabs are not restored before the list has been read (#771)', async (t) => {
+  const { store, restored } = refusing(t, ['EBUSY', 'ok']);
+  const reading = store.readSession();
+  assert.throws(() => store.restore(), /not been read/);
+  await reading;
+  store.restore();
+  assert.equal(restored.length, 1);
+});

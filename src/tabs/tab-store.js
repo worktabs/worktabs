@@ -71,7 +71,7 @@ function createTabStore({ file, lifecycle, panelWidths, present, write = replace
 
   // The window needs its starting width before it is shown. Opening tabs still
   // waits until the window's pages are attached and the first agent is chosen.
-  let session = null;
+  let session;
   // The file could not be read, but may hold saved tabs. Nothing is saved then, so that the next
   // start can still find them (#771).
   let unreadable = false;
@@ -105,8 +105,10 @@ function createTabStore({ file, lifecycle, panelWidths, present, write = replace
   }
 
   function restore() {
+    // Starting empty would let the next save replace the list.
+    if (session === undefined) throw new Error('tabs.json has not been read yet');
     const saved = session;
-    session = null;
+    session = undefined;
     if (!saved) return;
     repoUsed = savedTimes(saved.repoUsed);
     repoPrompted = savedTimes(saved.repoPrompted);
