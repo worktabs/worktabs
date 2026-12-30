@@ -181,10 +181,14 @@ class HostedEditor {
 
   async request(message) {
     if (this.stopped || !this.sessionId) throw new Error('Restart the SSH editor to reopen its browser');
-    if (message.type === 'theme') {
-      const { THEME_SCRIPT } = require(path.join(__dirname, 'theme.js'));
-      const { result } = await this.call('Runtime.evaluate', { expression: THEME_SCRIPT, returnByValue: true });
-      return result?.value;
+    if (message.type === 'chat') {
+      const scripts = require(path.join(__dirname, 'ssh-chat.json'));
+      if (typeof message.action !== 'string' || !Object.hasOwn(scripts, message.action)) throw new Error('Invalid chat action');
+      const { result, exceptionDetails } = await this.call('Runtime.evaluate', {
+        expression: scripts[message.action], returnByValue: true,
+      });
+      if (exceptionDetails) throw new Error('Could not read the hosted chat layout');
+      return result.value;
     }
     if (message.type !== 'frame') {
       const { method, params } = inputCommand(message);

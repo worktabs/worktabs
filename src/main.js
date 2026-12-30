@@ -636,7 +636,7 @@ let harnessView;
 // The colors of the VS Code theme in the tab in front, which the side bar and the placeholder
 // pages take (see theme.js).
 const theme = createThemeState({
-  remoteTheme: (tab) => hosted.enhanced(tab) ? codeServers.forFolder(tab.folder).hostedRequest(tab.id, { type: 'theme' }) : null,
+  remoteTheme: (tab) => chatRequest(tab, 'theme'),
   file: path.join(dataDir, 'theme.json'), views: () => ({ win, dialogView: appDialogs.view(), harnessView, githubView: github.view() }), tabs,
   systemDark: () => nativeTheme.shouldUseDarkColors,
   activeId: () => lifecycle.activeId, changed: () => pushState(),
@@ -1529,11 +1529,18 @@ function onSessionsChange(tabId) {
   scheduleTabSave();
 }
 
+function chatRequest(tab, action) {
+  if (!hosted.enhanced(tab)) return null;
+  return codeServers.forFolder(tab.folder).hostedRequest(tab.id, { type: 'chat', action });
+}
+
 const { showAgentChat, startFirstConversation } = createChatPanel({
+  chatRequest,
   tabs, runs: (id) => lifecycle.runs.get(id), tabAgent, panelWidths, callHelper,
   messageBox, copy: (text) => clipboard.writeText(text),
 });
 const immersiveChat = createImmersiveChat({
+  chatRequest, supportsChat: (tab) => !hosted.uses(tab) || hosted.enhanced(tab),
   tabs, runs: (id) => lifecycle.runs.get(id), helpers, callHelper, tabAgent,
   seedWidths: panelWidths.seed, suggestWidths: panelWidths.suggest,
   layout: () => layout(), changed: pushState, messageBox,
