@@ -84,6 +84,8 @@ test('history: records that could not be written are written later, once and in 
   assert.deepEqual(stored(t, dir), [1, 2, 3, 4]);
   add(5);
   assert.deepEqual(timers.delays(), [1000]);
+  // The file is in order again, so it need not be replaced.
+  plan.held = 'replace';
   timers.run();
   assert.deepEqual(stored(t, dir), [1, 2, 3, 4, 5]);
   assert.deepEqual(timers.delays(), []);
@@ -157,7 +159,7 @@ test('history: records after an append that was cut off are appended while the f
   plan.held = 'replace';
   const append = fs.appendFileSync;
   const cut = t.mock.method(fs, 'appendFileSync', (file, text) => {
-    append(file, text.slice(0, Math.floor(text.length * 0.6)));
+    append(file, text.slice(0, 50));
     throw Object.assign(new Error('EIO: failed'), { code: 'EIO' });
   });
   add(2, 3);
@@ -168,14 +170,29 @@ test('history: records after an append that was cut off are appended while the f
   assert.deepEqual(stored(t, dir), [1, 2, 3, 4]);
 });
 
+test('history: after the oldest records were dropped, all others are appended while the file cannot be replaced', (t) => {
+  t.mock.method(Atomics, 'wait', () => 'timed-out');
+  const options = { rotateAt: 10 };
+  const { it, dir, add } = history(t, undefined, options);
+  fs.writeFileSync(it.folder, 'in the way');
+  const plan = holder(t, it.file);
+  plan.held = true;
+  add(...upTo(20));
+  plan.held = 'replace';
+  add(21);
+  it.close();
+  assert.deepEqual(stored(t, dir, options), upTo(21, 11));
+});
+
 test('history: tries on a full disk do not fill it with parts of records', (t) => {
   const { it, timers, add } = history(t);
   add(1);
   it.flush();
   const full = () => { throw Object.assign(new Error('ENOSPC: full'), { code: 'ENOSPC' }); };
-  const append = fs.appendFileSync;
+  const { appendFileSync: append, writeFileSync: write } = fs;
   t.mock.method(fs, 'appendFileSync', (file, text) => { append(file, text.slice(0, 50)); full(); });
-  t.mock.method(fs, 'writeFileSync', full);
+  // The append itself uses it with a path, and a replacement with an open file.
+  t.mock.method(fs, 'writeFileSync', (file, ...rest) => (typeof file === 'number' ? full() : write(file, ...rest)));
   add(2);
   timers.run();
   const { size } = fs.statSync(it.file);
