@@ -263,6 +263,23 @@ test('a ledger that cannot be read for a moment is not taken for a new or a dama
   }
 });
 
+test('a ledger that was there and goes missing is not taken for a new one', async t => {
+  const { send, args, opened, start, client, file } = setup(t);
+  const call = args('api');
+  const { assignment } = await send.run(call);
+  const refused = refuseReads(t, file, 'readFileSync');
+  const restarted = start().tools(client)[1];
+  assert.deepEqual(await restarted.run(call), { status: 'storage_error' });
+  refused.mock.restore();
+  // Another program replaces the file it held.
+  fs.renameSync(file, file + '.old');
+  for (const request of [call, args('app')]) assert.deepEqual(await restarted.run(request), { status: 'storage_error' });
+  assert.equal(fs.existsSync(file), false);
+  fs.renameSync(file + '.old', file);
+  assert.equal((await restarted.run(call)).assignment, assignment);
+  assert.equal(opened.length, 1);
+});
+
 test('a damaged ledger is never written and refuses every request', async t => {
   const { send, args, opened, start, client, file } = setup(t);
   await send.run(args('api'));
