@@ -120,18 +120,23 @@ class WslDistro extends EventEmitter {
   // standard output and error (error.stdout, error.stderr) and exit code (error.code) when it
   // fails. shellEnv: with the user's shell environment (for commands installed where only the
   // shell's start-up files put them on PATH, such as ghq). input: text for its standard input,
-  // without shellEnv.
-  async exec(command, args = [], { timeout = 15000, shellEnv = false, input = null } = {}) {
+  // without shellEnv. failOn: see run in commands.js.
+  /**
+   * @param {string} command
+   * @param {string[]} [args]
+   * @param {{ timeout?: number, shellEnv?: boolean, input?: string | null, failOn?: RegExp }} [options]
+   */
+  async exec(command, args = [], { timeout = 15000, shellEnv = false, input = null, failOn } = {}) {
     if (this.agent) {
       const result = await this.request({ op: 'exec', command, args, timeout, shellEnv, input });
-      if (result.code !== 0) throw commandError(command, result.code, result.stderr, result.stdout);
+      if (result.code !== 0 || failOn?.test(result.stderr)) throw commandError(command, result.code, result.stderr, result.stdout);
       return result.stdout;
     }
-    if (!shellEnv) return this.execDirect(command, args, { timeout, input: input === null ? null : Readable.from([Buffer.from(input)]) });
+    if (!shellEnv) return this.execDirect(command, args, { timeout, input: input === null ? null : Readable.from([Buffer.from(input)]), failOn });
     const mark = crypto.randomBytes(8).toString('hex');
     const [program, ...programArgs] = shellScript(command, args, mark);
     try {
-      return afterMark(await this.execDirect(program, programArgs, { timeout }), mark);
+      return afterMark(await this.execDirect(program, programArgs, { timeout, failOn }), mark);
     } catch (error) {
       error.stdout = afterMark(error.stdout || '', mark);
       throw error;
@@ -139,15 +144,21 @@ class WslDistro extends EventEmitter {
   }
 
   // Runs a command with wsl.exe; `input` goes to its standard input.
-  execDirect(command, args, { timeout = 15000, input = null } = {}) {
+  /**
+   * @param {string} command
+   * @param {string[]} args
+   * @param {{ timeout?: number, input?: import('stream').Readable | null, failOn?: RegExp }} [options]
+   * @returns {Promise<string>}
+   */
+  execDirect(command, args, { timeout = 15000, input = null, failOn } = {}) {
     return new Promise((resolve, reject) => {
       const child = execFile(
         this.program,
         this.wslArgs(command, args),
         { env: WslDistro.env(), timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
         (error, stdout, stderr) => {
-          if (!error) return resolve(stdout);
-          reject(commandError(command, error.code, stderr || error.message, stdout));
+          if (!error && !failOn?.test(stderr)) return resolve(stdout);
+          reject(commandError(command, error ? error.code : 0, stderr || error.message, stdout));
         },
       );
       // A command that ends before reading all of its input closes the pipe; the error is its own.
