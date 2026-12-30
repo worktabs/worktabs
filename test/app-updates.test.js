@@ -4,7 +4,7 @@ const { codeServerProgress, createAppUpdates } = require('../src/code-server/app
 
 const update = { kind: 'extension', id: 'a.b', from: '1.0.0', to: '1.1.0' };
 
-function setup({ found = { updates: [], errors: [] }, local = [], tabs = [], codexActive = null, records = [], openVsx = null, codeServerDir = '/cs', target = 'local', agents = ['claude', 'codex'], conversations = {}, installed = [], store = {}, ensure = undefined } = {}) {
+function setup({ found = { updates: [], errors: [] }, local = [], tabs = [], codexActive = null, records = [], openVsx = null, codeServerDir = '/cs', target = 'local', agents = ['claude', 'codex'], conversations = {}, installed = [], store = {}, ensure = undefined, stopRisks = async (tab) => tab.risks || [] } = {}) {
   const calls = [];
   const logged = [];
   const config = { agents, codeServerVersion: '4.0.0', resolvedExtensions: [], resolvedExtensionsDir: '/ext' };
@@ -14,7 +14,7 @@ function setup({ found = { updates: [], errors: [] }, local = [], tabs = [], cod
     // `records`: this target's, or a function of the target.
     extensionImports: { localUpdates: () => [...local], records: (each = target) => (typeof records === 'function' ? records(each) : each === target ? records : []), prune: () => [],
       stageChecked: async () => { throw new Error('offline'); }, ...store },
-    pause: () => {}, start: () => {}, stopRisks: async (tab) => tab.risks || [],
+    pause: () => {}, start: () => {}, stopRisks,
     callHelper: async () => (codexActive === null ? false : { active: codexActive }),
     helperExtensions: () => [], refreshResolvedExtensions: () => {}, probe: async () => {},
     messageBox: (options) => calls.push(options), changed: () => {}, log: (line) => logged.push(line),
@@ -419,4 +419,42 @@ test('changing the release ages drops what the old days offered, keeps imports, 
   updates.setUpdate({ status: 'failed', items: [codeServer], detail: 'offline' });
   updates.releaseAgesChanged();
   assert.equal(updates.coordinator.state.status, 'failed');
+});
+
+test('a tab that comes up while the check waits for another tab has not been checked yet (#767)', async () => {
+  const tabs = ['new', 'slow'].map((id) => ({ id, name: id, server: 'running', codexObserved: true }));
+  const stopRisks = async (tab) => {
+    if (tab.id === 'slow') tabs[0].server = 'running';
+    return [];
+  };
+  const { updates } = setup({ tabs, stopRisks });
+  for (const server of ['starting', 'stopped']) {
+    tabs[0].server = server;
+    assert.deepEqual((await updates.updateRisks()).busy, ['new']);
+    // Not deferrable either: its Codex may be one that cannot be observed, which an update waits for.
+    tabs[0].server = server;
+    const codex = await updates.updateRisks({ agent: 'codex' });
+    assert.deepEqual([codex.busy, codex.deferrable], [['new'], []]);
+  }
+  assert.deepEqual((await updates.updateRisks()).busy, []);
+});
+
+test('a turn that starts while the check waits for another tab holds the update up (#767)', async () => {
+  const tabs = ['claude', 'codex', 'slow'].map((id) => ({ id, name: id, server: 'running', codexObserved: true }));
+  const conversations = {};
+  const stopRisks = async (tab) => {
+    if (tab.id === 'slow') {
+      conversations.claude = [{ agent: 'claude', state: 'working' }];
+      conversations.codex = [{ agent: 'codex', state: 'waiting' }];
+    }
+    return [];
+  };
+  const check = (options) => {
+    for (const id of Object.keys(conversations)) delete conversations[id];
+    return setup({ tabs, conversations, stopRisks }).updates.updateRisks(options);
+  };
+  assert.deepEqual((await check()).busy, ['claude', 'codex']);
+  const codex = await check({ agent: 'codex' });
+  assert.deepEqual(codex.busy, ['codex']);
+  assert.deepEqual(codex.deferrable.map((tab) => tab.name), ['claude']);
 });

@@ -2,21 +2,23 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createCloseGuard } = require('../src/window/window-close');
 
-function setup({ risks = [], response = 0, installing } = {}) {
+function setup({ risks = [], response = 0, installing, fail = () => {} } = {}) {
   const calls = [];
   const asked = [];
+  const logged = [];
   let release;
   const guard = createCloseGuard({
     installing,
-    cancelDialogs: () => calls.push('cancel'),
-    risks: async () => risks,
+    cancelDialogs: () => { calls.push('cancel'); fail('cancelDialogs'); },
+    risks: () => { fail('risks'); return Promise.resolve(risks); },
     messageBox: (options) => { asked.push(options); return new Promise((resolve) => { release = () => resolve({ response }); }); },
-    beforeClose: async () => calls.push('before'),
+    beforeClose: () => { calls.push('before'); fail('beforeClose'); return Promise.resolve(); },
+    log: (line) => logged.push(line),
     close: () => calls.push('close'),
     canceled: () => calls.push('canceled'),
   });
   const event = () => ({ prevented: false, preventDefault() { this.prevented = true; } });
-  return { guard, calls, asked, event, release: () => release() };
+  return { guard, calls, asked, logged, event, release: () => release() };
 }
 
 test('with nothing to lose the window closes after saving', async () => {
@@ -66,4 +68,34 @@ test('quitting from the question closes the window', async () => {
   release();
   await closing;
   assert.deepEqual(calls, ['cancel', 'before', 'close']);
+});
+
+const failing = (step) => (at) => { if (at === step) throw new Error(`${step} failed`); };
+
+test('a failed check of what quitting would lose asks instead of keeping the window open for good (#767)', async () => {
+  const { guard, calls, asked, logged, event, release } = setup({ fail: failing('risks') });
+  const closing = guard.onClose(event());
+  await new Promise(setImmediate);
+  assert.equal(asked[0].detail, 'Could not check what quitting would lose.');
+  assert.equal(asked[0].defaultId, 1);
+  release();
+  await closing;
+  assert.deepEqual(calls, ['cancel', 'before', 'close']);
+  assert.match(logged[0], /risks failed/);
+});
+
+test('what is saved before quitting may fail without keeping the window open (#767)', async () => {
+  const { guard, calls, logged, event } = setup({ fail: failing('beforeClose') });
+  await guard.onClose(event());
+  assert.deepEqual(calls, ['cancel', 'before', 'close']);
+  assert.match(logged[0], /beforeClose failed/);
+});
+
+test('an error while the dialogs are canceled does not block the next close (#767)', async () => {
+  let broken = true;
+  const { guard, calls, event } = setup({ fail: (at) => { if (broken && at === 'cancelDialogs') throw new Error('no page'); } });
+  await assert.rejects(guard.onClose(event()), /no page/);
+  broken = false;
+  await guard.onClose(event());
+  assert.equal(calls.at(-1), 'close');
 });

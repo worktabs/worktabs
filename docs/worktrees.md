@@ -95,7 +95,7 @@ Remove a worktree with "Remove worktree…" in its right-click menu, or with the
   - For a worktree whose PR is merged and whose branch head matches the PR's last commit (see below), the trash button shows even without hovering. This makes finished worktrees easy to find. The PR is the same one shown on the row, so gh is not called any more often.
 - The app does not remove the worktree in these cases. Clean up first.
   - A conversation is working or waiting for approval in that worktree. This includes a conversation of another tab whose working folder is there, or that [works there](usage.md#the-worktree-a-conversation-works-in): it is the worktree it worked in last, or it worked there within the last 10 minutes. This applies to any repository.
-  - There are unsaved files
+  - There are unsaved files, or the worktree's tab did not answer when the app checked for them
   - There are uncommitted changes (including new files, even if `status.showUntrackedFiles` tells git to hide them), or the app could not check for them
   - The worktree is locked with `git worktree lock`
 - In the confirmation dialog, you can choose whether to delete the branch too. If it has commits that are not in any other branch, remote, or tag, the dialog shows how many, and deleting the branch is off by default.

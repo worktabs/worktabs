@@ -2,27 +2,46 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createTabRisks } = require('../src/tabs/tab-risks');
 
-const tabOf = (id, { unsaved = 0, server = 'running', lastUsed = 0 } = {}) => ({
+const tabOf = (id, { unsaved = 0, server = 'running', lastUsed = 0, crashed = false, count = async () => unsaved } = {}) => ({
   id, name: id, server, lastUsed,
-  view: { webContents: { executeJavaScript: async () => unsaved } },
+  view: { webContents: { isCrashed: () => crashed, executeJavaScript: count } },
 });
+const stuckTab = (id) => tabOf(id, { count: () => new Promise(() => {}) });
+const UNKNOWN = 'Could not check for files that are not saved, because the tab did not answer. Their changes may be lost.';
+
+// What `start()` resolves, and how long that took on the mocked clock in steps of 500 ms.
+async function timed(t, start) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let done = false;
+  const promise = start().finally(() => { done = true; });
+  for (let passed = 0; ; passed += 500) {
+    await new Promise(setImmediate);
+    if (done) {
+      t.mock.timers.reset();
+      return { value: await promise, passed };
+    }
+    assert.ok(passed < 10000, 'still waiting for the stuck tab');
+    t.mock.timers.tick(500);
+  }
+}
 
 function setup(tabList, { busy = [], unread = [], answer = 0, active = null, idle = () => 10, persistent, hosted } = {}) {
   const asked = [];
   const suspended = [];
+  const open = new Map(tabList.map((tab) => [tab.id, tab]));
   const risks = createTabRisks({
-    tabs: new Map(tabList.map((tab) => [tab.id, tab])),
+    tabs: open,
     sessions: {
-      conversations: (id) => (busy.includes(id) ? [{ id: 's', agent: 'claude', state: 'working' }] : []),
+      conversations: (id) => ((typeof busy === 'function' ? busy() : busy).includes(id) ? [{ id: 's', agent: 'claude', state: 'working' }] : []),
       hasUnread: (id) => unread.includes(id),
     },
     messageBox: async (options) => { asked.push(options); return { response: answer }; },
-    activeId: () => active,
+    activeId: () => (typeof active === 'function' ? active() : active),
     idleMinutes: idle, persistent, hosted,
     suspend: (tab, options) => suspended.push([tab.id, options]),
     now: () => 60 * 60 * 1000,
   });
-  return { risks, asked, suspended };
+  return { risks, asked, suspended, open };
 }
 
 test('unsaved editors count as a risk, and a stopped tab has none', async () => {
@@ -110,4 +129,98 @@ test('stopping a hosted SSH editor warns without querying the viewer for unsaved
   assert.equal(asked.length, 4);
   assert.equal(await risks.confirmStop(tab, 'close'), false);
   assert.match(asked.at(-1).detail, /Unsaved changes/);
+});
+
+for (const [place, at] of [['first', 0], ['in the middle', 1], ['last', 2]]) {
+  const row = () => {
+    const tabs = [tabOf('a', { unsaved: 1 }), tabOf('b', { unsaved: 2 })];
+    tabs.splice(at, 0, stuckTab('stuck'));
+    return tabs;
+  };
+
+  test(`a stuck tab ${place} does not hold up quitting, which says that it could not be checked (#767)`, async (t) => {
+    const { risks } = setup(row());
+    const { value, passed } = await timed(t, () => risks.riskLines(row().map((tab) => tab.id)));
+    const lines = ['a: 1 file is not saved. Its changes may be lost.', 'b: 2 files are not saved. Their changes may be lost.'];
+    lines.splice(at, 0, `stuck: ${UNKNOWN}`);
+    assert.deepEqual(value, lines);
+    assert.ok(passed <= 5000, `${passed} ms`);
+  });
+
+  test(`a stuck tab ${place} is not suspended and does not keep the other idle tabs running (#767)`, async (t) => {
+    const tabs = [tabOf('a'), tabOf('b')];
+    tabs.splice(at, 0, stuckTab('stuck'));
+    const { risks, suspended } = setup(tabs);
+    await timed(t, () => risks.suspendIdleTabs());
+    assert.deepEqual(suspended.map(([id]) => id), ['a', 'b']);
+  });
+}
+
+test('closing a stuck tab, alone or with others, asks and goes ahead (#767)', async (t) => {
+  const tabs = [stuckTab('stuck'), tabOf('b')];
+  const { risks, asked } = setup(tabs);
+  assert.equal((await timed(t, () => risks.confirmStop(tabs[0], 'close'))).value, true);
+  assert.equal(asked[0].detail, UNKNOWN);
+  assert.equal(asked[0].defaultId, 1);
+  const together = timed(t, () => risks.confirmCloseTogether(tabs, 'repo'));
+  assert.equal((await together).value, true);
+  assert.equal(asked[1].detail, `stuck: ${UNKNOWN}`);
+});
+
+test('closing a stuck tab again before it could be checked asks once and closes once (#767)', async (t) => {
+  const tab = stuckTab('stuck');
+  const { risks, asked } = setup([tab]);
+  const both = await timed(t, () => Promise.all([risks.confirmStop(tab, 'close'), risks.confirmStop(tab, 'close')]));
+  assert.deepEqual(both.value, [true, false]);
+  assert.equal(asked.length, 1);
+  await timed(t, () => risks.confirmStop(tab, 'close'));
+  assert.equal(asked.length, 2, 'a later close asks again');
+});
+
+test('a live page that cannot say what is unsaved is not taken for one with nothing unsaved, a crashed one is (#767)', async () => {
+  const fails = async () => { throw new Error('Script failed to execute'); };
+  const { risks, suspended } = setup([tabOf('odd', { count: fails }), tabOf('crashed', { crashed: true, count: fails })]);
+  assert.deepEqual(await risks.riskLines(['odd', 'crashed']), [`odd: ${UNKNOWN}`]);
+  await risks.suspendIdleTabs();
+  assert.deepEqual(suspended.map(([id]) => id), ['crashed']);
+});
+
+test('what changes while a slow page answers counts: a turn that starts, and the user selecting the tab (#767)', async () => {
+  let busy = [];
+  let active = null;
+  const slow = (id, meanwhile) => tabOf(id, { count: async () => { meanwhile(); return 0; } });
+  const tabs = [slow('turn', () => { busy = ['turn']; }), slow('selected', () => { active = 'selected'; }), tabOf('idle')];
+  const { risks, suspended } = setup(tabs, { busy: () => busy, active: () => active });
+  await risks.suspendIdleTabs();
+  assert.deepEqual(suspended.map(([id]) => id), ['idle']);
+  busy = [];
+  assert.match((await risks.riskLines(['turn']))[0], /^turn: .* is working/);
+});
+
+test('a tab whose page crashes, closes or stops while it is asked has nothing left to save (#767)', async () => {
+  const ends = (id, end) => {
+    const tab = tabOf(id, { count: async () => { end(tab); throw new Error('Render frame was disposed'); } });
+    return tab;
+  };
+  const tabs = [
+    ends('crashed', (tab) => { tab.view.webContents.isCrashed = () => true; }),
+    // Electron ends the question before it says that the page is destroyed.
+    ends('closed', (tab) => open.delete(tab.id)),
+    ends('stopped', (tab) => { tab.server = 'stopped'; }),
+  ];
+  const { risks, open } = setup(tabs);
+  assert.deepEqual(await risks.riskLines(tabs.map((tab) => tab.id)), []);
+});
+
+test('a tab reopened under the same id while the old one is asked about can be closed (#767)', async (t) => {
+  const old = stuckTab('a');
+  const reopened = tabOf('a', { unsaved: 1 });
+  const { risks, asked, open } = setup([old]);
+  const { value } = await timed(t, () => {
+    const first = risks.confirmStop(old, 'close');
+    open.set('a', reopened);
+    return Promise.all([first, risks.confirmStop(reopened, 'close')]);
+  });
+  assert.deepEqual(value, [true, true]);
+  assert.deepEqual(asked.map((box) => box.detail), ['1 file is not saved. Its changes may be lost.']);
 });
