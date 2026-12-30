@@ -21,6 +21,10 @@ function string(value, length) {
 function inputCommand(msg) {
   const modifiers = number(msg.modifiers ?? 0, 15);
   if (msg.type === 'text') return { method: 'Input.insertText', params: { text: string(msg.text, 16384) } };
+  if (msg.type === 'composition') {
+    const text = string(msg.text, 16384);
+    return { method: 'Input.imeSetComposition', params: { text, selectionStart: text.length, selectionEnd: text.length } };
+  }
   if (msg.type === 'key' && ['keyDown', 'keyUp'].includes(msg.event)) {
     const key = string(msg.key, 64);
     const text = msg.event === 'keyDown' && !(modifiers & 7)
@@ -36,6 +40,31 @@ function inputCommand(msg) {
       ...(wheel && { deltaX: number(msg.deltaX, 10000, -10000), deltaY: number(msg.deltaY, 10000, -10000) }) } };
   }
   throw new Error('Invalid viewer input');
+}
+
+// Runs in an isolated world. Only return geometry. An inaccessible webview
+// keeps the candidate window at the viewer's last click.
+function caretPosition(doc) {
+  let x = 0, y = 0;
+  for (let depth = 0; depth < 8; depth++) {
+    const el = doc.activeElement;
+    if (!el) return;
+    if (el.tagName === 'IFRAME') {
+      if (!el.contentDocument) return;
+      const rect = el.getBoundingClientRect();
+      x += rect.left + el.clientLeft;
+      y += rect.top + el.clientTop;
+      doc = el.contentDocument;
+      continue;
+    }
+    const selection = doc.getSelection();
+    if (!selection?.rangeCount || !el.contains(selection.focusNode)) return;
+    const range = selection.getRangeAt(0).cloneRange();
+    range.collapse(false);
+    const rect = range.getBoundingClientRect();
+    if (rect.height) return { x: x + rect.left, y: y + rect.top };
+    return;
+  }
 }
 
 class HostedEditor {
@@ -115,10 +144,10 @@ class HostedEditor {
       const allowed = new URL(request.url).origin === this.origin;
       this.call(allowed ? 'Fetch.continueRequest' : 'Fetch.failRequest',
         allowed ? { requestId } : { requestId, errorReason: 'BlockedByClient' }).catch(() => this.stop());
-    } else if (sessionId === this.sessionId && method === 'Page.frameNavigated' && !params.frame.parentId &&
-        new URL(params.frame.url).origin !== this.origin) {
+    } else if (sessionId === this.sessionId && method === 'Page.frameNavigated' && !params.frame.parentId) {
       // Also cover top-level navigations that never made a network request.
-      void this.stop();
+      if (new URL(params.frame.url).origin !== this.origin) void this.stop();
+      this.rootFrame = params.frame.id;
     }
   }
 
@@ -136,6 +165,20 @@ class HostedEditor {
     });
   }
 
+  async caret() {
+    if (!this.rootFrame) return;
+    const { executionContextId } = await this.call('Page.createIsolatedWorld', {
+      frameId: this.rootFrame, worldName: 'worktabs-ime',
+    });
+    const { result } = await this.call('Runtime.evaluate', {
+      contextId: executionContextId, expression: '(' + caretPosition + ')(document)', returnByValue: true, timeout: 100,
+    });
+    const point = result.value;
+    if (point && point.x >= 0 && point.x < this.width && point.y >= 0 && point.y < this.height) {
+      return { x: point.x, y: point.y };
+    }
+  }
+
   async request(message) {
     if (this.stopped || !this.sessionId) throw new Error('Restart the SSH editor to reopen its browser');
     if (message.type === 'theme') {
@@ -145,7 +188,12 @@ class HostedEditor {
     }
     if (message.type !== 'frame') {
       const { method, params } = inputCommand(message);
+      const first = message.type === 'composition' && message.text && !this.composing;
+      if (message.type === 'composition' || message.type === 'text') {
+        this.composing = message.type === 'composition' && !!message.text;
+      }
       await this.call(method, params);
+      if (first) return this.caret().catch(() => undefined);
       return;
     }
     // A new viewer can arrive while a capture for its predecessor is still
@@ -162,6 +210,9 @@ class HostedEditor {
           features: [{ name: 'prefers-color-scheme', value: message.dark ? 'dark' : 'light' }],
         });
         this.dark = message.dark;
+      }
+      if (this.composing && view !== this.lastFrame?.view) {
+        await this.request({ type: 'composition', text: '' });
       }
       if (width !== this.width || height !== this.height) {
         await this.call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });

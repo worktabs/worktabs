@@ -3,7 +3,7 @@ const test = require('node:test');
 const { hostedPage } = require('../src/tabs/hosted-page');
 const { HostedEditor, inputCommand } = require('../src/wsl/ssh-hosted');
 
-async function viewer(search = '?enhanced') {
+async function viewer(search = '?enhanced', caret) {
   const handlers = {}, messages = [];
   const input = { style: {}, focus() {}, addEventListener: (name, handle) => { handlers[name] = handle; } };
   const elements = { textarea: input, img: { decode: async () => {} }, output: {} };
@@ -13,6 +13,7 @@ async function viewer(search = '?enhanced') {
     hosted: { request: async msg => {
       if (msg.type === 'frame') return 'image';
       messages.push(msg);
+      if (msg.type === 'composition') return caret;
     } },
   });
   await new Promise(resolve => setImmediate(resolve));
@@ -21,12 +22,12 @@ async function viewer(search = '?enhanced') {
 
 test('a hosted IME replaces preedit text, commits once and cancels without submitting Enter', async () => {
   const { handlers, messages } = await viewer();
-  handlers.compositionupdate?.({ data: 'にほ' });
-  handlers.compositionupdate?.({ data: '日本' });
+  handlers.compositionupdate({ data: 'にほ' });
+  handlers.compositionupdate({ data: '日本' });
   handlers.keydown({ isComposing: true, code: 'Enter' });
   handlers.compositionend({ data: '日本' });
   handlers.input({ isComposing: false });
-  handlers.compositionupdate?.({ data: 'あ' });
+  handlers.compositionupdate({ data: 'あ' });
   handlers.compositionend({ data: '' });
   assert.deepEqual(messages.map(m => [m.type, m.text]), [
     ['composition', 'にほ'], ['composition', '日本'], ['text', '日本'], ['composition', 'あ'], ['composition', ''],
@@ -35,7 +36,7 @@ test('a hosted IME replaces preedit text, commits once and cancels without submi
 
 test('an older supervisor receives only committed text', async () => {
   const { handlers, messages } = await viewer('?view=2');
-  handlers.compositionupdate?.({ data: 'かな' });
+  handlers.compositionupdate({ data: 'かな' });
   handlers.compositionend({ data: '仮名' });
   assert.deepEqual(messages, [{ type: 'text', text: '仮名' }]);
 });
@@ -45,6 +46,20 @@ test('the local IME follows the click when the remote caret is unavailable', asy
   handlers.mousedown({ clientX: 555, clientY: 335, button: 0, buttons: 1, detail: 1, preventDefault() {} });
   assert.equal(input.style.left, '555px');
   assert.equal(input.style.top, '335px');
+});
+
+test('a late caret reply cannot move the next IME window', async () => {
+  const { handlers, input } = await viewer('?enhanced', { x: 123, y: 234 });
+  handlers.compositionupdate({ data: 'そ' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(input.style.left, '123px');
+  assert.equal(input.style.top, '234px');
+  handlers.compositionend({ data: 'そ' });
+  handlers.compositionupdate({ data: 'に' });
+  handlers.compositionend({ data: 'に' });
+  handlers.mousedown({ clientX: 400, clientY: 350, button: 0, buttons: 1, detail: 1, preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(input.style.left, '400px');
 });
 
 test('composition cannot set replacement ranges or select arbitrary browser commands', () => {

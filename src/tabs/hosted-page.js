@@ -7,6 +7,8 @@ function hostedPage(win) {
   const error = doc.querySelector('output');
   const keys = new Map();
   const view = win.crypto.randomUUID();
+  const enhanced = new URLSearchParams(win.location?.search).has('enhanced');
+  let composing = null;
   let width, height, failed = false, pending = 0, move = null, pressed = null;
 
   function fail(reason) {
@@ -38,7 +40,14 @@ function hostedPage(win) {
     if (failed || !width) return;
     if (pending >= 64) return fail(null);
     pending++;
-    win.hosted.request(message).catch(fail).finally(() => pending--);
+    return win.hosted.request(message).catch(fail).finally(() => pending--);
+  }
+
+  // The operating system positions the candidate window relative to this
+  // local field. Its coordinates are viewer pixels, even for a scaled image.
+  function anchor(x, y) {
+    input.style.left = Math.max(0, Math.min(x, win.innerWidth - 16)) + 'px';
+    input.style.top = Math.max(0, Math.min(y, win.innerHeight - 20)) + 'px';
   }
 
   const modifiers = e => Number(e.altKey) | (e.ctrlKey << 1) | (e.metaKey << 2) | (e.shiftKey << 3);
@@ -58,6 +67,9 @@ function hostedPage(win) {
     }
     move = null;
     if (event === 'mousePressed') {
+      // Finish conversion before the click changes the remote selection.
+      if (composing) input.blur();
+      anchor(e.clientX, e.clientY);
       input.focus();
       pressed = msg;
     } else if (event === 'mouseReleased') pressed = null;
@@ -98,13 +110,27 @@ function hostedPage(win) {
   win.addEventListener('blur', () => {
     for (const msg of keys.values()) send({ ...msg, event: 'keyUp', modifiers: 0, repeat: false });
     keys.clear();
+    if (composing) send({ type: 'composition', text: '' });
+    composing = null;
     if (pressed) send({ ...pressed, event: 'mouseReleased', buttons: 0, modifiers: 0 });
     pressed = move = null;
   });
 
-  // The local IME owns composition. Send only its committed text, once.
+  // Keep the OS conversion UI local and mirror its uncommitted text in
+  // Chromium. Only compositionend commits the result.
+  input.addEventListener('compositionupdate', e => {
+    if (!enhanced || !e.data) return;
+    const first = !composing;
+    const active = composing ??= {};
+    const reply = send({ type: 'composition', text: e.data });
+    if (first) reply?.then(point => {
+      if (point && composing === active) anchor(point.x * win.innerWidth / width, point.y * win.innerHeight / height);
+    });
+  });
   input.addEventListener('compositionend', e => {
     if (e.data) send({ type: 'text', text: e.data });
+    else if (composing) send({ type: 'composition', text: '' });
+    composing = null;
   });
   input.addEventListener('input', e => { if (!e.isComposing) input.value = ''; });
   input.addEventListener('paste', e => {

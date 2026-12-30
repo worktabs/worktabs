@@ -1,4 +1,4 @@
 body { margin: 0; background: #1f1f1f; overflow: hidden; }
 img { display: block; width: 100vw; height: 100vh; user-select: none; }
-textarea { position: fixed; top: 0; left: 0; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+textarea { position: fixed; top: 70%; left: 50%; opacity: 0; width: 1px; height: 18px; padding: 0; border: none; resize: none; pointer-events: none; }
 output { position: fixed; inset: 0; padding: 24px; background: #1f1f1f; color: white; font: 15px system-ui; }
