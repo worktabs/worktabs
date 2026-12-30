@@ -317,7 +317,7 @@ test('tab switching cancels pending startup clicks before helper registration', 
 });
 
 test('later clicks, tab switches, closing, and a replacement server suppress stale reveal results', async (t) => {
-  for (const kind of ['click', 'switch', 'close', 'restart']) await t.test(kind, async () => {
+  for (const kind of ['click', 'switch', 'close', 'reopen', 'restart', 'new run']) await t.test(kind, async () => {
     const answer = deferred();
     let count = 0;
     const harness = setup({
@@ -329,7 +329,9 @@ test('later clicks, tab switches, closing, and a replacement server suppress sta
     if (kind === 'click') await service.revealSession('tab', 'two');
     if (kind === 'switch') select('other');
     if (kind === 'close') { service.cancelPending(tabs.get('tab')); tabs.delete('tab'); runs.delete('tab'); }
+    if (kind === 'reopen') tabs.set('tab', { ...tabs.get('tab') });
     if (kind === 'restart') { service.cancelPending(tabs.get('tab')); runs.set('tab', {}); }
+    if (kind === 'new run') runs.set('tab', {});
     answer.resolve({ opened: true });
     await pending;
     assert.deepEqual(seen, kind === 'click' ? [['tab', 'two']] : []);

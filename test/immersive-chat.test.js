@@ -122,12 +122,13 @@ test('the last request wins over one still under way', async () => {
 });
 
 test('an answer after the tab closed, restarted or was forgotten changes nothing', async () => {
-  for (const gone of ['close', 'restart', 'forget']) {
+  for (const gone of ['close', 'reopen', 'restart', 'forget']) {
     let release;
     const { chat, tab, tabs, runs, calls } = setup({ gate: new Promise((resolve) => { release = resolve; }) });
     const entering = chat.enter(tab);
     await settle();
     if (gone === 'close') tabs.clear();
+    else if (gone === 'reopen') tabs.set('t1', { ...tab });
     else if (gone === 'restart') runs.set('t1', {});
     else chat.forget(tab);
     release();
@@ -489,16 +490,17 @@ test('a reveal without a successful user file link only changes that tab', async
 });
 
 test('a late chat link confirmation does not override a new choice or follow a tab switch or restart', async () => {
-  for (const action of ['press', 'activate', 'restart', 'forget']) {
+  for (const action of ['press', 'activate', 'reopen', 'restart', 'forget']) {
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
-    const { chat, tab, watches, choice, runs } = setup();
+    const { chat, tab, tabs, watches, choice, runs } = setup();
     await chat.choose('chat');
     frameLink(tab, { gate });
     watches[0].resolve(chatOnly({ maximized: false }));
     await settle();
     if (action === 'press') await chat.choose('chat');
     if (action === 'activate') chat.activated();
+    if (action === 'reopen') tabs.set(tab.id, { ...tab });
     if (action === 'restart') runs.set(tab.id, {});
     if (action === 'forget') chat.forget(tab);
     release();
