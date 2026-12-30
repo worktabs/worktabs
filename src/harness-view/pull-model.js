@@ -84,8 +84,7 @@ const pullModel = (() => {
 
     // Each repository's median per pull request; those with tokens in the period but no merged
     // pull request come last.
-    const byRepo = new Map();
-    for (const pull of merged) byRepo.set(pull.repo, [...(byRepo.get(pull.repo) || []), pull]);
+    const byRepo = Map.groupBy(merged, (pull) => pull.repo);
     const repos = [...new Set([...byRepo.keys(), ...periodRepos])]
       .map((id) => {
         const its = byRepo.get(id) || [];
