@@ -425,7 +425,9 @@ class HarnessRecord {
   flush(scheduled = false) {
     this.cancel(this.timer);
     this.timer = null;
-    const oldest = dayOf(this.now() - (KEEP_DAYS - 1) * 24 * 60 * 60 * 1000);
+    // Calendar days, as the view counts them: a day that changes the clock is not 24 hours.
+    const now = new Date(this.now());
+    const oldest = dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (KEEP_DAYS - 1)).getTime());
     for (const entry of this.repos.values()) {
       if (!entry.dirty) continue;
       for (const { daysKey } of harnessAgents()) {
