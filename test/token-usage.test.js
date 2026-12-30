@@ -929,3 +929,218 @@ test('fix rounds go where the conversation works, once, and count from when they
   year.save();
   assert.deepEqual(new TokenUsage({ ...options, now: () => now + 400 * day }).rounds(), {});
 });
+
+const codedError = (code, file) => Object.assign(new Error(`${code}: '${file}'`), { code });
+
+// Logs in a folder, those in `refused` (by name) not readable, and the calls counted from them.
+function refusableLogs(t, { kinds = {} } = {}) {
+  const dir = tempDir(t);
+  const logs = path.join(dir, 'logs');
+  fs.mkdirSync(logs);
+  const base = folderSource(logs, { kinds });
+  const env = {
+    dir,
+    clock: now,
+    refused: new Set(),
+    lines: [],
+    source: { ...base, read: async (file, start, end) => {
+      if (env.refused.has(path.basename(file))) throw codedError('EBUSY', file);
+      return base.read(file, start, end);
+    } },
+    write: (name, ...items) => fs.appendFileSync(path.join(logs, name), lines(...items)),
+    fileOf: (name) => path.join(logs, name),
+    usage: /** @type {any} */ (null),
+    restart: () => {
+      env.usage = new TokenUsage({ dataDir: dir, sources: () => [env.source], now: () => env.clock, pause: async () => {}, log: (line) => env.lines.push(line) });
+    },
+    // Reads again, and gives the number of calls counted so far.
+    calls: async () => {
+      await env.usage.refresh(0);
+      return Object.values(totals(env.usage)).reduce((sum, counts) => sum + counts[4], 0);
+    },
+  };
+  env.restart();
+  return env;
+}
+
+test('a log that cannot be read does not keep back the others, and is counted once it can', async (t) => {
+  const kinds = { 'd.jsonl': 'codex' };
+  const old = now - 5 * day;
+  for (const refused of ['a.jsonl', 'b.jsonl', 'd.jsonl']) {
+    const env = refusableLogs(t, { kinds });
+    env.write('a.jsonl', assistant(old, 'msg_a', [1, 1, 1, 1]));
+    env.write('b.jsonl', assistant(old, 'msg_b', [1, 1, 1, 1]));
+    env.write('d.jsonl', turn(old), tokens(old, 100, [2, 1, 1]));
+    env.refused.add(refused);
+    assert.equal(await env.calls(), 2, refused);
+    assert.equal(await env.calls(), 2, refused);
+    assert.equal(env.lines.length, 1, env.lines.join('\n'));
+    assert.ok(env.lines[0].includes(env.fileOf(refused)) && env.lines[0].includes('EBUSY'));
+    env.refused.clear();
+    assert.equal(await env.calls(), 3, refused);
+    assert.equal(await env.calls(), 3, refused);
+    // The refusal is over: another one leaves a trace again.
+    env.write(refused, refused === 'd.jsonl' ? tokens(now, 200, [2, 1, 1]) : assistant(now, 'msg_later', [1, 1, 1, 1]));
+    env.refused.add(refused);
+    await env.calls();
+    assert.equal(env.lines.length, 2);
+  }
+});
+
+test('calls copied between logs are counted once although one could not be read for days', async (t) => {
+  const old = now - 5 * day;
+  const parent = assistant(old, 'msg_parent', [1, 1, 1, 1]);
+  for (const first of [true, false]) {
+    const env = refusableLogs(t);
+    if (!first) {
+      env.write('0.jsonl', assistant(now - 9 * day, 'msg_0', [1, 1, 1, 1]));
+      env.clock = now - 6 * day;
+      assert.equal(await env.calls(), 1);
+      env.clock = now;
+    }
+    const before = first ? 0 : 1;
+    env.write('a.jsonl', parent, assistant(old + hour, 'msg_a', [1, 1, 1, 1]));
+    env.write('b.jsonl', parent, assistant(old + hour, 'msg_b', [1, 1, 1, 1]));
+    env.refused.add('b.jsonl');
+    assert.equal(await env.calls(), before + 2);
+    for (const days of [1, 4]) {
+      env.clock = now + days * day;
+      env.restart();
+      env.write(`fork-${days}.jsonl`, parent, assistant(now + days * day, `msg_fork_${days}`, [1, 1, 1, 1]));
+      await env.calls();
+    }
+    assert.equal(await env.calls(), before + 4);
+    env.refused.clear();
+    env.restart();
+    assert.equal(await env.calls(), before + 5);
+    // Then the hashes of older calls go, as copies are told by their time again.
+    env.usage.dirty = true;
+    env.usage.save();
+    const { seen, sources } = JSON.parse(fs.readFileSync(path.join(env.dir, FILE), 'utf8'));
+    assert.ok(Object.values(seen).every((time) => time >= env.clock - 2 * day));
+    assert.equal(sources.local.readAt, env.clock);
+  }
+});
+
+test('a first read that was stopped goes on after a restart without counting copies twice', async (t) => {
+  const env = refusableLogs(t);
+  const copied = assistant(now - 5 * day, 'msg_copied', [1, 1, 1, 1]);
+  env.write('a.jsonl', copied);
+  env.write('b.jsonl', copied, assistant(now - 4 * day, 'msg_b', [1, 1, 1, 1]));
+  const usage = env.usage;
+  usage.pause = async () => usage.stop();
+  assert.equal(await env.calls(), 1);
+  env.restart();
+  assert.equal(await env.calls(), 2);
+});
+
+test('a log refused in the middle keeps what was read of it', async (t) => {
+  const env = refusableLogs(t);
+  env.write('a.jsonl', assistant(now, 'msg_1', [1, 1, 1, 1]), JSON.stringify({ type: 'user', text: 'x'.repeat(8 * 1024 * 1024) }), assistant(now, 'msg_2', [1, 1, 1, 1]));
+  env.write('b.jsonl', assistant(now, 'msg_b', [1, 1, 1, 1]));
+  const { read } = env.source;
+  let refuse = true;
+  env.source.read = async (file, start, end) => {
+    if (refuse && start > 0) throw codedError('EBUSY', file);
+    return read(file, start, end);
+  };
+  assert.equal(await env.usage.refresh(0), true);
+  assert.equal(await env.calls(), 2);
+  refuse = false;
+  assert.equal(await env.calls(), 3);
+});
+
+test('what was read of a log before its refusal is a change', async (t) => {
+  const env = refusableLogs(t);
+  env.write('a.jsonl', assistant(now, 'msg_1', [1, 1, 1, 1]), JSON.stringify({ type: 'user', text: 'x'.repeat(8 * 1024 * 1024) }));
+  const { read } = env.source;
+  env.source.read = async (file, start, end) => {
+    if (start > 0) throw codedError('EBUSY', file);
+    return read(file, start, end);
+  };
+  assert.equal(await env.usage.refresh(0), true);
+  assert.equal(await env.usage.refresh(0), false);
+});
+
+test('a log moved between the listing and its reading is counted where it went', async (t) => {
+  const env = refusableLogs(t, { kinds: { 'rollout-1.jsonl': 'codex', 'rollout-2.jsonl': 'codex' } });
+  assert.equal(await env.calls(), 0);
+  env.clock = now + 3 * day;
+  env.write('rollout-1.jsonl', turn(now + day), tokens(now + day, 100, [2, 1, 1]));
+  const { list } = env.source;
+  env.source.list = async () => {
+    const files = await list();
+    if (fs.existsSync(env.fileOf('rollout-1.jsonl'))) fs.renameSync(env.fileOf('rollout-1.jsonl'), env.fileOf('rollout-2.jsonl'));
+    return files;
+  };
+  assert.equal(await env.calls(), 0);
+  assert.equal(await env.calls(), 1);
+});
+
+test('a source that goes away in the middle is left for later, without asking for its other logs', async (t) => {
+  const env = refusableLogs(t);
+  for (const name of ['a', 'b', 'c']) env.write(`${name}.jsonl`, assistant(now - 5 * day, `msg_${name}`, [1, 1, 1, 1]));
+  const { read } = env.source;
+  let asked = 0;
+  env.source.read = async (file, start, end) => {
+    asked += 1;
+    if (file.endsWith('a.jsonl')) return read(file, start, end);
+    throw new Error('The WSL agent ended');
+  };
+  assert.equal(await env.calls(), 1);
+  assert.equal(asked, 2);
+  assert.equal(env.usage.state.sources.local.readAt, undefined);
+  env.source.read = read;
+  assert.equal(await env.calls(), 3);
+});
+
+test('folders and logs that cannot be listed are not taken for deleted ones', async (t) => {
+  for (const [method, name] of /** @type {const} */ ([['readdir', 'b'], ['stat', 's.jsonl']])) {
+    for (const known of [false, true]) {
+      const home = tempDir(t);
+      const write = (project, ...items) => {
+        const file = path.join(home, '.claude', 'projects', project, 's.jsonl');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.appendFileSync(file, lines(...items));
+      };
+      let clock = now;
+      const logged = [];
+      const usage = new TokenUsage({ dataDir: path.join(home, 'data'), sources: () => [localSource({ env: {}, home })], now: () => clock, pause: async () => {}, log: (line) => logged.push(line) });
+      const calls = async () => {
+        await usage.refresh(0);
+        return Object.values(totals(usage)).reduce((sum, counts) => sum + counts[4], 0);
+      };
+      write('a', assistant(now - 5 * day, 'msg_a', [1, 1, 1, 1]));
+      write('b', assistant(now - 5 * day, 'msg_b', [1, 1, 1, 1]));
+      if (known) assert.equal(await calls(), 2);
+      clock = now + 3 * day;
+      write('b', assistant(now + day, 'msg_b2', [1, 1, 1, 1]));
+      const real = /** @type {any} */ (fs.promises[method]);
+      const refused = t.mock.method(fs.promises, method, async (file, ...rest) => {
+        if (path.basename(file) === name && String(file).includes(`${path.sep}b`)) throw codedError('EACCES', file);
+        return real(file, ...rest);
+      });
+      const label = `${method}, ${known ? 'read before' : 'first read'}`;
+      assert.equal(await calls(), known ? 2 : 1, label);
+      assert.equal(await calls(), known ? 2 : 1, label);
+      assert.equal(logged.length, 1, label);
+      refused.mock.restore();
+      assert.equal(await calls(), 3, label);
+      assert.equal(await calls(), 3, label);
+    }
+  }
+});
+
+test('an agent without a log folder is no refusal', async (t) => {
+  const failed = [];
+  assert.deepEqual(await localSource({ env: {}, home: tempDir(t) }).list(undefined, (file) => failed.push(file)), []);
+  assert.deepEqual(failed, []);
+});
+
+test('a WSL source names the folders that find could not list', async () => {
+  const manager = { wsl: { name: 'Ubuntu', exec: async () => '10 1766232000 /home/me/.claude/projects/p/s.jsonl\n! /home/me/.claude/projects\n' } };
+  const failed = [];
+  const files = await wslSource(manager, { local: [], runtime: async () => ({ claude: '/home/me/.claude', codex: '/home/me/.codex' }) }).list(undefined, (file) => failed.push(file));
+  assert.equal(files.length, 1);
+  assert.deepEqual(failed, ['/home/me/.claude/projects']);
+});
