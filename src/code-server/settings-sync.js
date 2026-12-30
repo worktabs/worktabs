@@ -265,7 +265,8 @@ class SettingsSync {
     return { stop: () => this.detach(state, tab) };
   }
 
-  // A tab's code-server has stopped. What it changed just before still goes to the others.
+  // A tab's code-server has stopped. What it changed just before still goes to the others, except
+  // removed files (see take).
   detach(state, tab) {
     if (tab.stopped) return;
     tab.stopped = true;

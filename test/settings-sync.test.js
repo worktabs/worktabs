@@ -934,23 +934,30 @@ test('a file removed in a running tab after a refusal is removed for the others'
   assert.deepEqual([env.file('tb', 'keybindings.json'), env.store('keybindings.json')], [null, null]);
 });
 
-test('a worktree removed while its stopped tab is read does not remove files from the other tabs', async (t) => {
-  const env = setup(t);
-  let stopped = false;
-  // Its folder goes right after its settings were read.
-  const using = { ...env.files, read: async (file) => {
-    const text = await env.files.read(file);
-    if (stopped && file === env.fileOf('ta', 'settings.json')) fs.rmSync(path.dirname(file), { recursive: true });
-    return text;
-  } };
-  const a = await env.start('ta', { using });
-  await env.start('tb');
-  for (const rel of ['keybindings.json', 'snippets/js.json']) await env.change('ta', rel, '[1]');
-  stopped = true;
-  a.stop();
-  await env.sync.settled();
-  assert.equal(env.file('ta'), null);
-  for (const rel of ['keybindings.json', 'snippets/js.json']) assert.deepEqual([env.file('tb', rel), env.store(rel)], ['[1]', '[1]'], rel);
+test('a worktree removed while its tab is read does not remove files from the other tabs', async (t) => {
+  for (const [when, at] of [['stopped', 'settings.json'], ['running', 'keybindings.json']]) {
+    const env = setup(t);
+    let going = false;
+    let a;
+    // Its tab stops, if it has not yet, and its folder goes while the file `at` is read.
+    const using = { ...env.files, read: async (file) => {
+      if (!going || file !== env.fileOf('ta', at)) return env.files.read(file);
+      going = false;
+      const text = at === 'settings.json' ? await env.files.read(file) : null;
+      a.stop();
+      fs.rmSync(path.dirname(file), { recursive: true });
+      return text;
+    } };
+    a = await env.start('ta', { using });
+    await env.start('tb');
+    for (const rel of ['keybindings.json', 'snippets/js.json']) await env.change('ta', rel, '[1]');
+    going = true;
+    if (when === 'stopped') a.stop();
+    else await env.seen('ta');
+    await env.sync.settled();
+    assert.equal(env.file('ta'), null);
+    for (const rel of ['keybindings.json', 'snippets/js.json']) assert.deepEqual([env.file('tb', rel), env.store(rel)], ['[1]', '[1]'], `${rel}, ${when}`);
+  }
 });
 
 test('a change of another tab while a start writes the managed settings is kept', async (t) => {
