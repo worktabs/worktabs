@@ -317,6 +317,28 @@ test('removalDialog warns of ignored files only the worktree has, merged or not'
   assert.deepEqual(last.slice(1), [...ignored.slice(0, 20), 'and 1 more']);
 });
 
+test('removalDialog says what could not be checked, and is as careful as with something to lose (#765)', () => {
+  const careful = (dialog) => [dialog.type, dialog.defaultId, dialog.checkboxChecked];
+  const commits = removal({ unshared: null });
+  assert.deepEqual(careful(commits), ['warning', 1, false]);
+  assert.deepEqual(paragraphs(commits).slice(1), ['Could not check whether feat/x has commits that no other branch, remote, or tag has. Deleting the branch too may lose them.']);
+  const files = removal({ ignored: null });
+  assert.deepEqual(careful(files), ['warning', 1, false]);
+  assert.deepEqual(paragraphs(files).slice(1), ['Could not check for gitignored files that are not in the primary or differ from it there. Removing the worktree may lose them.']);
+  const both = removal({ unshared: null, ignored: null });
+  assert.deepEqual(careful(both), ['warning', 1, false]);
+  assert.equal(paragraphs(both).length, 3);
+  const detached = removalDialog({ folder, unshared: null });
+  assert.equal(detached.type, 'warning');
+  assert.deepEqual(paragraphs(detached).slice(1), ['Could not check whether there are commits on no branch. Removing the worktree may lose them.']);
+});
+
+test('removalDialog does not warn of unchecked commits that the pull request merged at the tip holds (#765)', () => {
+  const dialog = removal({ unshared: null, pull: merged, held: true });
+  assert.deepEqual([dialog.type, dialog.defaultId, dialog.checkboxChecked], ['question', 0, true]);
+  assert.deepEqual(paragraphs(dialog).slice(1), ['PR #12 is merged.']);
+});
+
 test('removalDialog of a detached HEAD, a folder that is gone and a worktree with a tab', () => {
   const dialog = removalDialog({ folder, unshared: 2, missing: true, open: true });
   assert.equal(dialog.checkboxLabel, undefined);

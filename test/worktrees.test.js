@@ -325,6 +325,21 @@ test('removableWorktree does not take the row\'s word for a folder that is there
   assert.equal(await worktrees.removableWorktree(folder, repo), null);
 });
 
+test('removableWorktree calls a folder gone only when nothing is there, not when it cannot be read (#765)', async (t) => {
+  const dir = tempDir(t);
+  const repo = makeRepo(dir);
+  const { folder } = await worktrees.addWorktree(repo, 'feat');
+  fs.rmSync(path.join(folder, '.git'));
+  const failWith = (code) => () => { throw Object.assign(new Error(code), { code }); };
+  for (const code of ['EACCES', 'EIO', 'UNKNOWN']) {
+    const mocks = ['lstatSync', 'statSync', 'accessSync'].map((name) => t.mock.method(fs, name, failWith(code)));
+    mocks.push(t.mock.method(fs, 'existsSync', () => false));
+    const target = await worktrees.removableWorktree(folder, repo);
+    for (const mock of mocks) mock.mock.restore();
+    assert.equal(target, null, code);
+  }
+});
+
 // Writes files (relative, with /) under the folder, making their folders.
 function writeFiles(folder, files) {
   for (const [file, text] of Object.entries(files)) {
@@ -426,6 +441,73 @@ test('ignoredOnlyHere lists the ignored files that the main worktree lacks or ha
   assert.deepEqual(await worktrees.ignoredOnlyHere(folder, repo), ['.env', 'logs/run.log', 'notes.log']);
   // Not a change: removing is not blocked for them.
   assert.equal(await worktrees.worktreeChanges(folder), 0);
+});
+
+test('new and ignored files are found, and stop git, whatever status.showUntrackedFiles says (#765)', async (t) => {
+  for (const value of ['no', 'normal', 'all']) {
+    const dir = tempDir(t);
+    const repo = makeRepo(dir);
+    writeFiles(repo, { '.gitignore': '.env\n*.log\n' });
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'ignore');
+    git(repo, 'config', 'status.showUntrackedFiles', value);
+    const { folder } = await worktrees.addWorktree(repo, 'feat');
+    writeFiles(folder, { '.env': 'A=1\n', 'logs/run.log': 'run\n' });
+    assert.equal(await worktrees.worktreeChanges(folder), 0, value);
+    assert.deepEqual(await worktrees.ignoredOnlyHere(folder, repo), ['.env', 'logs/run.log'], value);
+    writeFiles(folder, { 'notes.md': 'note\n' });
+    assert.equal(await worktrees.worktreeChanges(folder), 1, value);
+    // A new folder counts once, as git shows it by default.
+    writeFiles(folder, { 'new/a.md': 'a\n', 'new/b.md': 'b\n' });
+    assert.equal(await worktrees.worktreeChanges(folder), 2, value);
+    await assert.rejects(worktrees.removeWorktree(repo, folder, { attempts: 1 }), /untracked files/, value);
+    assert.equal(fs.readFileSync(path.join(folder, 'notes.md'), 'utf8'), 'note\n');
+  }
+});
+
+// Git says nothing of what is in a folder it cannot open but a warning, and ends well.
+test('a folder that git cannot open fails both checks, as it may hold new files (#765)', async (t) => {
+  const dir = tempDir(t);
+  const repo = makeRepo(dir);
+  git(repo, 'config', 'core.longpaths', 'false');
+  // With this cache, git warns only the first times.
+  git(repo, 'config', 'core.untrackedCache', 'true');
+  const { folder } = await worktrees.addWorktree(repo, 'feat');
+  const windows = process.platform === 'win32';
+  if (!windows && process.getuid() === 0) return t.skip('root can open every folder');
+  // On Windows, a path too long for git; elsewhere, one without permission.
+  const closed = windows ? path.join(folder, ...Array(6).fill('d'.repeat(50))) : path.join(folder, 'closed');
+  fs.mkdirSync(closed, { recursive: true });
+  fs.writeFileSync(path.join(closed, 'new.md'), 'new\n');
+  // The cache keeps a folder that has not changed for a while.
+  for (let dir = closed; dir !== path.dirname(folder); dir = path.dirname(dir)) fs.utimesSync(dir, 1e9, 1e9);
+  if (!windows) fs.chmodSync(closed, 0);
+  try {
+    for (let i = 0; i < 4; i += 1) await assert.rejects(worktrees.worktreeChanges(folder), /could not open directory/, `status ${i}`);
+    await assert.rejects(worktrees.ignoredOnlyHere(folder, repo), /could not open directory/);
+  } finally {
+    if (!windows) fs.chmodSync(closed, 0o700);
+  }
+});
+
+test('ignoredOnlyHere lists a file that git names but the app cannot look at (#765)', async (t) => {
+  const dir = tempDir(t);
+  const repo = makeRepo(dir);
+  writeFiles(repo, { '.gitignore': '*.log\n' });
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'ignore');
+  const { folder } = await worktrees.addWorktree(repo, 'feat');
+  writeFiles(folder, { 'a.log': 'a\n', 'b.log': 'b\n' });
+  const lstat = fs.promises.lstat;
+  // Windows answers ENOENT too for a file in WSL whose name it does not allow.
+  for (const code of ['EIO', 'ENOENT']) {
+    const mock = t.mock.method(fs.promises, 'lstat', async (file, ...rest) => {
+      if (path.basename(String(file)) === 'a.log') throw Object.assign(new Error(code), { code });
+      return lstat(file, ...rest);
+    });
+    assert.deepEqual(await worktrees.ignoredOnlyHere(folder, repo), ['a.log', 'b.log'], code);
+    mock.mock.restore();
+  }
 });
 
 test('ignoredOnlyHere tells files of the same size apart by their content', async (t) => {

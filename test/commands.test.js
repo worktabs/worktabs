@@ -103,6 +103,22 @@ test('run rejects a command that fails with what it wrote', async () => {
   assert.equal(error.stderr, 'gh: not found');
 });
 
+test('failOn fails a command that ends well but says in its errors that it left something out (#765)', async () => {
+  const script = "process.stdout.write('part'); process.stderr.write('warning: could not open directory')";
+  const run = (failOn) => commands.run(process.execPath, ['-e', script], 15000, { failOn });
+  assert.equal(await run(), 'part');
+  assert.equal(await run(/something else/), 'part');
+  await assert.rejects(run(/could not open/), (error) => {
+    assert.equal(error.stdout, 'part');
+    assert.equal(commands.gitMessage(error), 'warning: could not open directory');
+    return true;
+  });
+  const calls = [];
+  const runner = commands.createCommandRunner({ distro: () => ({ exec: async (...args) => { calls.push(args); return ''; } }) });
+  await runner.runAt('\\\\wsl.localhost\\Ubuntu\\home', 'git', ['status'], 1, { failOn: /x/ });
+  assert.deepEqual(calls[0][2], { timeout: 1, shellEnv: false, input: null, failOn: /x/ });
+});
+
 test('run and runAt set the variables they are given, keeping the rest', async () => {
   const script = 'process.stdout.write(`${process.env.GIT_TERMINAL_PROMPT}:${Boolean(process.env.PATH)}`)';
   assert.equal(await commands.run(process.execPath, ['-e', script], 15000, { env: { GIT_TERMINAL_PROMPT: '0' } }), '0:true');
