@@ -22,6 +22,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { dayOf, monthStart } = require('../local-date');
+const { readSavedSync } = require('../read-saved');
 const { replaceFileSync } = require('../replace-file');
 const { WINDOW_MS } = require('./activity-history');
 
@@ -84,6 +85,27 @@ function validTrack(track) {
       && (span[2] === null || (isTime(span[2]) && span[2] >= span[1])));
 }
 
+/**
+ * Adds what was observed while the file could not be read to what it holds.
+ * @param {ActivityState['days']} days @param {ActivityState['days']} observed
+ */
+function addDays(days, observed) {
+  for (const [day, entries] of Object.entries(observed)) {
+    for (const [id, entry] of Object.entries(entries)) {
+      const into = entryOf(days, day, id, entry.folder);
+      for (const field of /** @type {const} */ (['work', 'approval', 'prompt', 'approvals', 'prompts'])) into[field] += entry[field];
+      for (const field of /** @type {const} */ (['approvalTimes', 'promptTimes'])) into[field] = [...into[field], ...entry[field]].slice(0, MAX_SAMPLES);
+    }
+  }
+}
+
+/** @param {ActivityState['days']} days @param {string} day @param {string} id @param {string} folder @returns {Entry} */
+function entryOf(days, day, id, folder) {
+  const entries = (days[day] ||= {});
+  const key = !entries[id] && Object.keys(entries).length >= MAX_ENTRIES ? hash(`\n${folder}`) : id;
+  return (entries[key] ||= emptyEntry(folder));
+}
+
 class ActivityLog {
   /**
    * @param {{ dataDir: string, timelines?: () => Timeline[], now?: () => number,
@@ -98,6 +120,9 @@ class ActivityLog {
     this.cancel = cancel;
     /** @type {ActivityState | null} */
     this.loaded = null;
+    // Why the file could not be read. Until it can, nothing is saved (#772).
+    /** @type {Error | null} */
+    this.unread = null;
     /** @type {Map<string, Live>} keyed by the hash of the family's ID */
     this.live = new Map();
     this.timer = null;
@@ -106,17 +131,34 @@ class ActivityLog {
 
   /** @returns {ActivityState} */
   get state() {
-    if (!this.loaded) this.loaded = this.load();
-    return this.loaded;
+    if (!this.loaded) this.load();
+    return /** @type {ActivityState} */ (this.loaded);
+  }
+
+  // Tries again with each save until the file can be read.
+  load() {
+    let text;
+    try {
+      text = readSavedSync(this.file, Boolean(this.unread));
+    } catch (error) {
+      this.unread = error;
+      this.loaded ||= emptyState();
+      this.touch();
+      return;
+    }
+    const state = this.parse(text);
+    if (this.loaded) addDays(state.days, this.loaded.days);
+    this.loaded = state;
+    this.unread = null;
   }
 
   // A file that does not parse, or whose parts are not what this version writes, starts empty. One
   // bad entry or row is dropped alone.
-  /** @returns {ActivityState} */
-  load() {
+  /** @param {string | null} text @returns {ActivityState} */
+  parse(text) {
     const state = emptyState();
     try {
-      const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      const saved = JSON.parse(text ?? 'null');
       if (saved?.version !== VERSION || !isObject(saved.days) || !isObject(saved.recent)) return state;
       state.savedAt = isTime(saved.savedAt) ? saved.savedAt : 0;
       for (const [day, entries] of Object.entries(saved.days)) {
@@ -220,10 +262,7 @@ class ActivityLog {
 
   /** @param {ActivityState['days']} days @param {string} key @param {string} folder @param {string} day @returns {Entry} */
   entry(days, key, folder, day) {
-    const entries = (days[day] ||= {});
-    let id = hash(`${key}\n${folder}`);
-    if (!entries[id] && Object.keys(entries).length >= MAX_ENTRIES) id = hash(`\n${folder}`);
-    return (entries[id] ||= emptyEntry(folder));
+    return entryOf(days, day, hash(`${key}\n${folder}`), folder);
   }
 
   // Splits a stretch at local midnights, so each day gets its own part.
@@ -280,13 +319,18 @@ class ActivityLog {
   /** @returns {Record<string, SavedTrack>} */
   recent(now) {
     const from = now - WINDOW_MS;
-    /** @type {[string, SavedTrack][]} */
-    const rows = Object.entries(this.state.recent);
+    /** @type {Map<string, SavedTrack>} */
+    const rows = new Map(Object.entries(this.state.recent));
     for (const { id, spans, completedAt } of this.timelines()) {
-      rows.push([hash(id), { spans: spans.map(({ state, start, end }) => /** @type {[string, number, number | null]} */ ([state, start, end])), completedAt }]);
+      // Saved intervals of a row that shows already: it came before the file could be read.
+      const saved = rows.get(hash(id));
+      rows.set(hash(id), {
+        spans: [...(saved?.spans || []), ...spans.map(({ state, start, end }) => /** @type {[string, number, number | null]} */ ([state, start, end]))],
+        completedAt: completedAt ?? saved?.completedAt ?? null,
+      });
     }
     const last = (track) => Math.max(track.completedAt ?? 0, ...track.spans.map((span) => span[2] ?? now));
-    const kept = rows
+    const kept = [...rows]
       .map(([key, track]) => /** @type {[string, SavedTrack]} */ ([key, {
         spans: track.spans.filter((span) => (span[2] ?? now) > from).slice(-RECENT_SPANS),
         completedAt: track.completedAt !== null && track.completedAt >= from ? track.completedAt : null,
@@ -302,8 +346,10 @@ class ActivityLog {
   save() {
     if (this.timer) this.cancel(this.timer);
     this.timer = null;
+    if (this.unread) this.load();
     const now = this.now();
     const state = this.state;
+    if (this.unread) return;
     const first = this.keepFrom(now);
     for (const day of Object.keys(state.days)) if (day < first) delete state.days[day];
     const days = this.live.size ? structuredClone(state.days) : state.days;

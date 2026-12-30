@@ -331,8 +331,9 @@ function createUsagePanel(request, send) {
 
   function drawUsage() {
     const body = byId('usage-body');
-    if (data.error || !Array.isArray(data.rows)) {
-      status.textContent = data.error ? t('Could not read token usage. {error}', { error: data.error }) : '';
+    const error = data.error || data.usageError;
+    if (error || !Array.isArray(data.rows)) {
+      status.textContent = error ? t('Could not read token usage. {error}', { error }) : '';
       body.hidden = true;
       return;
     }
@@ -391,7 +392,8 @@ function createUsagePanel(request, send) {
     const span = periodText(view);
     byId('time-chart-title').textContent = t('Time · {period}', { period: span });
     byId('time-repos-title').textContent = t('Waiting by repository · {period}', { period: span });
-    status.textContent = view.empty ? t('No observed time in this scope yet.') : '';
+    status.textContent = data.timeError ? t('Could not read the saved times. {error}', { error: data.timeError })
+      : view.empty ? t('No observed time in this scope yet.') : '';
     body.hidden = false;
     drawTimeTiles(view);
     timeChart.draw(view, {
@@ -512,8 +514,9 @@ function createUsagePanel(request, send) {
     const body = byId('pull-body');
     const pulls = data.pulls;
     byId('pull-status').hidden = true;
-    if (data.error || !pulls || !Array.isArray(pulls.rows)) {
-      status.textContent = data.error ? t('Could not read token usage. {error}', { error: data.error }) : '';
+    const error = data.error || data.usageError;
+    if (error || !pulls || !Array.isArray(pulls.rows)) {
+      status.textContent = error ? t('Could not read token usage. {error}', { error }) : '';
       body.hidden = true;
       return;
     }

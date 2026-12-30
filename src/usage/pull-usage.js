@@ -21,6 +21,7 @@
 // rework as unknown. Runs no Electron code, so the tests can load it.
 const fs = require('node:fs');
 const path = require('node:path');
+const { readSavedSync } = require('../read-saved');
 const { replaceFileSync } = require('../replace-file');
 const { dayOf } = require('../local-date');
 const { own, setOwn } = require('../util');
@@ -147,9 +148,11 @@ class PullUsage {
   get state() {
     if (!this.loaded) {
       try {
-        const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+        const saved = JSON.parse(readSavedSync(this.file) ?? 'null');
         if (saved?.version === VERSION && isObject(saved.repos)) this.loaded = saved;
-      } catch {}
+      } catch {
+        // Also when the file stays refused: GitHub is asked again.
+      }
       this.loaded ||= { version: VERSION, repos: {} };
     }
     return this.loaded;
