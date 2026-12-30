@@ -24,7 +24,7 @@ const PAGE_STATE_SCRIPT = `(() => {
     banner: shown(part('banner')),
     maximized: shown(bar) && !shown(part('editor:not([class*="modal-editor"])')) && !shown(part('sidebar')),
     insets: { left: box.left, top: box.top, right: innerWidth - box.right, bottom: innerHeight - box.bottom },
-    ratio: devicePixelRatio,
+    width: innerWidth, height: innerHeight, ratio: devicePixelRatio,
   };
 })()`;
 
@@ -182,10 +182,16 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
       }
     }
     if (!current()) return false;
-    const zoom = contents.getZoomFactor();
-    const dips = (pixels) => Math.max(0, Math.round(pixels * zoom));
+    // The viewer stretches the capped JPEG independently on each axis. Its
+    // bounds are already in DIPs and can change without a new Linux layout.
+    const bounds = state.css.hosted && page.width > 0 && page.height > 0 ? tab.view.getBounds() : null;
+    const x = bounds?.width ? bounds.width / page.width : contents.getZoomFactor();
+    const y = bounds?.height ? bounds.height / page.height : contents.getZoomFactor();
+    const dips = (pixels, scale) => Math.max(0, Math.round(pixels * scale));
+    const insets = { left: dips(left, x), top: dips(top, y), right: dips(right, x), bottom: dips(bottom, y) };
     const immersive = tab.immersive || {};
-    immersive.insets = { left: dips(left), top: dips(top), right: dips(right), bottom: dips(bottom) };
+    if (state.css.hosted && JSON.stringify(insets) === JSON.stringify(immersive.insets)) return true;
+    immersive.insets = insets;
     tab.immersive = immersive;
     layout();
     return true;
@@ -283,7 +289,6 @@ function createImmersiveChat({ tabs, runs, helpers, callHelper, tabAgent, seedWi
         if (!current() || !state.css) return;
         if (!inView(tab)) continue;
         page = await chatRequest(tab, 'state')?.catch(() => null);
-        if (JSON.stringify(page) === JSON.stringify(seen)) continue;
       } else {
         page = await tab.view.webContents.executeJavaScript(watchScript(seen)).catch(() => null);
       }
