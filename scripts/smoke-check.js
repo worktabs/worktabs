@@ -30,7 +30,7 @@ const CACHE = path.resolve(option('--cache', path.join(os.homedir(), '.cache', '
 const PORT = Number(option('--port', 47831));
 const OFFLINE = flag('--offline');
 const KEEP = flag('--keep');
-// dev-lib reads the port when it is loaded, and the token on each call; the app takes both.
+// dev-lib reads the port and the token on each call; the app takes both.
 process.env.WORKTABS_CONTROL_PORT = String(PORT);
 process.env.WORKTABS_CONTROL_TOKEN = require('crypto').randomBytes(24).toString('hex');
 const { call, log, sleep, until } = require('./dev-lib');

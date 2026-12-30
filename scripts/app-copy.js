@@ -17,6 +17,7 @@ const fs = require('fs');
 const net = require('net');
 const os = require('os');
 const path = require('path');
+const { call, sleep, until } = require('./dev-lib');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -109,7 +110,7 @@ let used = false;
 
 /**
  * Starts the copy, and resolves once it answers. One copy per process, because dev-lib.js takes
- * the control port when it is loaded; compare two versions in two runs.
+ * the control port from the environment; compare two versions in two runs.
  * @param {{ root?: string, patches?: string[][], worktrees?: number, config?: object, env?: object }} [options]
  *   root: the worktree to copy, with its node_modules. worktrees: linked worktrees of the sample
  *   repository, besides its main one. config: more settings.
@@ -146,9 +147,8 @@ async function startCopy({ root = ROOT, patches = [], worktrees = 1, config = {}
     fs.writeFileSync(env.WORKTABS_CONFIG, JSON.stringify({ repos: [main], repoSources: [], agents: ['claude'], updateCheck: false, unclonedRepos: false, locale: 'en', ...config }));
     const control = { WORKTABS_CONTROL_PORT: String(await freePort()), WORKTABS_CONTROL_TOKEN: crypto.randomBytes(24).toString('hex') };
     Object.assign(env, extra, control);
-    // dev-lib.js reads the port when it is loaded.
+    // For dev-lib.js, whose helpers work on the copy as well.
     Object.assign(process.env, control);
-    const { call, sleep, until } = require('./dev-lib');
     // An app that hangs takes the request and never answers it.
     const ask = (action, body, seconds = 30) => {
       let timer;
