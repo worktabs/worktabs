@@ -431,6 +431,10 @@ test('a tab that comes up while the check waits for another tab has not been che
   for (const server of ['starting', 'stopped']) {
     tabs[0].server = server;
     assert.deepEqual((await updates.updateRisks()).busy, ['new']);
+    // Not deferrable either: its Codex may be one that cannot be observed, which an update waits for.
+    tabs[0].server = server;
+    const codex = await updates.updateRisks({ agent: 'codex' });
+    assert.deepEqual([codex.busy, codex.deferrable], [['new'], []]);
   }
   assert.deepEqual((await updates.updateRisks()).busy, []);
 });
