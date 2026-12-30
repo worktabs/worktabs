@@ -116,6 +116,19 @@ test('history: an append that was cut off neither doubles nor damages other reco
   assert.equal(fs.readFileSync(it.file, 'utf8').trim().split('\n').length, 4);
 });
 
+test('history: a last line without its end does not swallow the next record', (t) => {
+  const first = history(t);
+  first.add(1, 2);
+  first.it.close();
+  // An append can be cut off right before the line break, and Worktabs can end then.
+  fs.writeFileSync(first.it.file, fs.readFileSync(first.it.file, 'utf8').trimEnd());
+  const { it, dir, add } = history(t, first.dir);
+  it.load();
+  add(3);
+  it.close();
+  assert.deepEqual(stored(t, dir), [1, 2, 3]);
+});
+
 test('history: a file that is refused at the start stays, and its records come back before the new ones', async (t) => {
   const first = history(t);
   first.add(...upTo(5));
