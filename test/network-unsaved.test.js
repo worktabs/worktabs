@@ -12,10 +12,9 @@ const NOW = 1_800_000_000_000;
 
 // Another program holds `file` while `held`: nothing reads, writes, replaces or removes it.
 function holder(t, file) {
-  const plan = { held: false, tries: 0 };
+  const plan = { held: false };
   const refuse = (name) => {
     if (!plan.held || name !== file) return;
-    plan.tries += 1;
     throw Object.assign(new Error('EBUSY: refused'), { code: 'EBUSY' });
   };
   for (const [method, at] of /** @type {const} */ ([['readFileSync', 0], ['appendFileSync', 0], ['readdirSync', 0], ['rmSync', 0], ['renameSync', 1]])) {
@@ -140,6 +139,7 @@ test('history: a file that is refused at the start stays, and its records come b
   add(9);
   it.flush();
   assert.deepEqual(stored(t, dir), upTo(9));
+  assert.equal(fs.existsSync(it.folder), false, 'not archived early');
   assert.deepEqual(timers.delays(), []);
 });
 
@@ -175,7 +175,9 @@ test('history: numbers used while the file was refused give way to those in it w
 
 test('history: memory and tries stay bounded while the disk takes nothing', async (t) => {
   for (const refusedAtStart of [false, true]) {
-    const options = { rotateAt: 10 };
+    t.mock.method(Atomics, 'wait', () => 'timed-out');
+    let failures = 0;
+    const options = { rotateAt: 100, log: () => { failures += 1; } };
     const first = history(t, undefined, options);
     first.add(1);
     first.it.close();
@@ -185,14 +187,13 @@ test('history: memory and tries stay bounded while the disk takes nothing', asyn
     it.load();
     plan.held = true;
     fs.writeFileSync(it.folder, 'in the way');
-    plan.tries = 0;
-    add(...upTo(100, 2));
-    assert.ok((await it.read()).records.length <= 21);
-    assert.ok(plan.tries < 100, `${plan.tries} tries`);
+    add(...upTo(1000, 2));
+    assert.ok((await it.read()).records.length <= 210);
+    assert.ok(failures < 300, `${failures} failures for 1,000 records`);
     plan.held = false;
     fs.rmSync(it.folder);
     it.flush();
-    assert.equal(stored(t, dir, options).at(-1), 100);
+    assert.equal(stored(t, dir, options).at(-1), 1000);
     t.mock.restoreAll();
   }
 });
@@ -257,13 +258,14 @@ test('destinations: a file that is refused at the start stays, and what was seen
   const first = hosts(t);
   first.it.load();
   first.it.check({ host: 'a.example' });
+  first.it.opened([/** @type {any} */ ({ ...row(443, { host: 'open.example' }), since: NOW, key: 'k' })]);
   first.it.close();
   const old = fs.readFileSync(first.it.file, 'utf8');
   const plan = holder(t, first.it.file);
   plan.held = true;
   const { it, dir, timers, see, names, replays } = hosts(t, first.dir);
   it.load();
-  for (const host of ['a.example', 'b.example', 'b.example', 'c.example', 'd.example', 'e.example']) see(host);
+  for (const host of ['a.example', 'b.example', 'b.example', 'c.example', 'd.example', 'e.example', 'open.example']) see(host);
   it.check({ hosts: ['c.example', 'e.example'] });
   const { last } = it.list();
   timers.run();
@@ -272,13 +274,14 @@ test('destinations: a file that is refused at the start stays, and what was seen
   assert.equal(fs.readFileSync(it.file, 'utf8'), old);
   it.check({});
   timers.run();
-  assert.deepEqual(names(), ['b.example', 'd.example']);
-  assert.deepEqual(it.list().items.map((item) => [item.host, item.count, item.up]), [['d.example', 1, 100], ['b.example', 3, 300]]);
+  assert.deepEqual(names(), ['b.example', 'open.example', 'd.example']);
+  assert.deepEqual(it.list().items.map((item) => [item.host, item.count, item.up]), [['d.example', 1, 100], ['open.example', 1, 100], ['b.example', 3, 300]]);
   assert.equal(replays(), 0);
-  assert.deepEqual(listed(t, dir), ['b.example', 'd.example']);
+  assert.equal(it.get('open.example')?.reason, 'monitor', 'a rule can be made from it');
+  assert.deepEqual(listed(t, dir), ['b.example', 'open.example', 'd.example']);
   // The page was drawn before: it has not shown what the file held.
   it.check({ through: last });
-  assert.deepEqual(names(), ['b.example', 'd.example']);
+  assert.deepEqual(names(), ['b.example', 'open.example', 'd.example']);
   assert.equal(see('a.example'), false);
   assert.equal(see('c.example'), false);
 });
