@@ -726,6 +726,15 @@ function saveTabs() {
   return tabStore.save();
 }
 
+async function tellTabsUnread() {
+  const { response } = await messageBox({
+    type: 'warning', buttons: [t('Restart'), t('Continue without them')], defaultId: 0, cancelId: 1, noLink: true,
+    message: t('Your tabs from last time could not be read'),
+    detail: t('Another program may be using {file}. Worktabs leaves the file as it is, so tabs you open now are not saved. Restart to try again.', { file: path.join(dataDir, 'tabs.json') }),
+  });
+  if (response === 0) restartApp();
+}
+
 // Repository lookups and conversation events can arrive in bursts. Quitting flushes them.
 function scheduleTabSave() {
   clearTimeout(tabSaveTimer);
@@ -2049,8 +2058,8 @@ app.whenReady().then(async () => {
   Notification.isSupported();
   // Restore the first-connection index before any workbench can start making requests.
   await hostsReady;
+  await tabStore.readSession();
   if (savingSession) return;
-  tabStore.readSession();
   ({ win, sidebar, harnessView } = createWindow({ BaseWindow, WebContentsView, app, nativeTheme, theme, windowLayout, visualizer }));
   // Closing the window stops every code-server, so check all tabs first.
   const closeGuard = createCloseGuard({
@@ -2092,6 +2101,7 @@ app.whenReady().then(async () => {
   void outboundRules.review();
   outboundRules.watch();
   tabsRestored = true;
+  if (tabStore.unreadable()) void tellTabsUnread();
   // Waits up to 90 seconds for a tab's helper extension, while the tab keeps the same server run
   // and `current` holds. Resolves the check to repeat later, or null.
   const helperReady = async (tab, current) => {

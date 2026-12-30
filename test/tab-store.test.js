@@ -158,7 +158,10 @@ test('the chosen view is saved, and read before the tabs are restored', async (t
 // 'ok' to read it. `waits`: how long the store waited before each further try.
 function refusing(t, outcomes) {
   const waits = [];
-  const made = setup(t, { wait: async (ms) => { waits.push(ms); } });
+  const made = setup(t, { wait: async (ms) => {
+    await new Promise(setImmediate);
+    waits.push(ms);
+  } });
   const text = JSON.stringify({ tabs: [{ folder: '/src/saved' }], view: 'chat' });
   fs.writeFileSync(made.file, text);
   const read = fs.readFileSync;

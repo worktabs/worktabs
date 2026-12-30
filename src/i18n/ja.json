@@ -1764,5 +1764,8 @@
   "Whether it decides this connection depends on the addresses the name resolves to: it opens the internal ones.": "この接続に効くかどうかは、名前が指すアドレスによります。内部アドレスなら通します。",
   "An allow rule names the exact host only.": "許可ルールで指定できるのは、このホスト名だけです。",
   "An allow rule names this host only": "許可ルールはこのホストだけ",
-  "This connection’s name is resolved by Chromium after the rules decide, so Worktabs cannot check its addresses: the rule also opens it if the name points at an internal address.": "この接続の名前はルールの判断後に Chromium が解決するため、Worktabs はアドレスを確認できません。名前が内部アドレスを指していても、このルールで通ります。"
+  "This connection’s name is resolved by Chromium after the rules decide, so Worktabs cannot check its addresses: the rule also opens it if the name points at an internal address.": "この接続の名前はルールの判断後に Chromium が解決するため、Worktabs はアドレスを確認できません。名前が内部アドレスを指していても、このルールで通ります。",
+  "Continue without them": "タブなしで続ける",
+  "Your tabs from last time could not be read": "前回のタブを読み込めませんでした",
+  "Another program may be using {file}. Worktabs leaves the file as it is, so tabs you open now are not saved. Restart to try again.": "別のプログラムが {file} を使用している可能性があります。Worktabs はこのファイルを変更しないため、これから開くタブは保存されません。再起動すると、もう一度読み込みます。"
 }
