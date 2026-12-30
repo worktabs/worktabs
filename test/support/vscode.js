@@ -7,6 +7,9 @@ function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged
   const group = { tabs: [], activeTab: undefined };
   const workspace = new Map();
   let asked = 0;
+  const listeners = [];
+  // Files that are not on the disk of this VS Code.
+  const missing = new Set();
   const git = { open: true };
   const list = (count) => Array.from({ length: count }, () => ({}));
   const repository = {
@@ -26,6 +29,7 @@ function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged
       group.tabs = group.tabs.filter((each) => !each.isPreview);
       tab = { label, isPreview: true, isDirty: false };
       group.tabs.push(tab);
+      for (const listener of listeners) listener({ opened: [tab] });
     }
     group.activeTab = tab;
     workbench.focus = 'editor';
@@ -43,22 +47,29 @@ function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged
     'workbench.action.focusActiveEditorGroup': () => { workbench.focus = 'editor'; },
     'workbench.action.openEditorAtIndex': (index) => { group.activeTab = group.tabs[index]; },
     'workbench.action.keepEditor': () => { group.activeTab.isPreview = false; },
+    'vscode.open': (uri, options) => openFile(uri.toString(), options),
     'git.viewStagedChanges': () => show('staged', changes.staged),
     'git.viewUntrackedChanges': () => show('untracked', changes.untracked),
     'git.viewChanges': () => show('changes', changes.unstaged),
   };
   const vscode = {
-    workspace: { workspaceFolders: [{ uri: repository.rootUri }] },
+    workspace: { workspaceFolders: [{ uri: repository.rootUri }], fs: { async stat(uri) { if (missing.has(uri.toString())) throw new Error('no file'); } } },
     extensions: {
       getExtension: () => ({ activate: async () => ({ getAPI: () => ({
         get state() { return 'initialized'; },
         getRepository: () => (asked++ < opensAfter || !git.open ? null : repository),
       }) }) }),
     },
-    window: { tabGroups: {
+    Uri: { parse: (uri) => ({ toString: () => uri }) },
+    Range: class { constructor(...at) { [this.start, this.end] = [{ line: at[0], character: at[1] }, { line: at[2], character: at[3] }]; } },
+    window: { get activeTextEditor() { return group.activeTab?.editor; }, tabGroups: {
+      onDidChangeTabs(listener) { listeners.push(listener); return { dispose() {} }; },
       get all() { return [group]; },
       activeTabGroup: group,
-      async close(tabs) { group.tabs = group.tabs.filter((tab) => !tabs.includes(tab)); },
+      async close(closing) {
+        group.tabs = group.tabs.filter((tab) => ![closing].flat().includes(tab));
+        if (!group.tabs.includes(group.activeTab)) group.activeTab = group.tabs.at(-1);
+      },
     } },
     commands: { async executeCommand(command, ...args) {
       commands.push(command);
@@ -67,11 +78,14 @@ function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged
   };
   const state = { get: (key) => workspace.get(key), update: async (key, value) => { workspace.set(key, value); } };
   // Opens a file, as a click in Explorer or, with `pinned`, a double click does.
-  const openFile = (label, { pinned = false } = {}) => {
+  const openFile = (label, { pinned = false, selection = undefined } = {}) => {
     show(label, 1);
+    const uri = { toString: () => label };
+    Object.assign(group.activeTab, { input: { uri }, editor: { document: { uri }, selection } });
+    workbench.maximized = false;
     if (pinned) group.activeTab.isPreview = false;
   };
-  return { vscode, openFile, git, state, workbench, commands, changes, tabs: () => group.tabs.map((tab) => tab.label), group };
+  return { vscode, openFile, missing, git, state, workbench, commands, changes, tabs: () => group.tabs.map((tab) => tab.label), group };
 }
 
 module.exports = { fakeVsCode };

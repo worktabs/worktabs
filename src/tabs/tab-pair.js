@@ -115,9 +115,12 @@ function createTabPair({ tabs, activeId, view, idOf, worktrees, present, rows, s
     closed(tab) {
       if (pair && (tab.id === pair.chatId || tab.id === pair.codeId)) end();
     },
-    // The tab cannot show its chat alone: it takes the whole place until the next press or click.
+    // The tab cannot show its chat alone: it shows whole until the next press or click. Returns
+    // whether that ended a pair.
     notAlone(tab) {
-      if (roleOf(tab) === 'chat') end();
+      if (pair?.chatId !== tab.id) return false;
+      end();
+      return true;
     },
   };
 }

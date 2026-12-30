@@ -1620,7 +1620,7 @@ const immersiveChat = createImmersiveChat({
   seedWidths: panelWidths.seed, suggestWidths: panelWidths.suggest,
   layout: () => layout(), changed: pushState, messageBox,
   chosen: tabStore.view, switchWidth: windowLayout.switchWidth, inFront: tabPair.inFront, inView, count: reviewCount,
-  roleOf: tabPair.roleOf, notAlone: tabPair.notAlone, showAgentChat,
+  pair: tabPair, showAgentChat,
   keep: (view) => {
     tabStore.chooseView(view);
     tabPair.update();

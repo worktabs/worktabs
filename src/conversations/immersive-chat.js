@@ -121,11 +121,14 @@ function blockedScript(limit) {
 // `seedWidths(tab)` and `suggestWidths(widths)`: fill in the shared panel widths while not known (panel-widths.js).
 // `chosen()` reads the choice (views.js) and `keep(view)` saves it; `inFront(tab)`: whether
 // it is in the window, `inView(tab)`: whether no page of the app covers it either. `count`: createReviewCount().
-// `roleOf`, `notAlone`: createTabPair()'s. `showAgentChat(tab)`: createChatPanel()'s.
+// `pair`: createTabPair(). `showAgentChat(tab)`: createChatPanel()'s.
 function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, seedWidths, suggestWidths, layout, changed, messageBox,
   chosen, keep, chatRequest = (_tab, _action) => null, supportsChat = (_tab) => true,
   switchWidth = (_view) => () => {}, inFront, inView, count, coverLimit = COVER_LIMIT_MS,
-  roleOf = (_tab) => null, notAlone = (_tab) => {}, showAgentChat = async (_tab) => {} }) {
+  pair = { roleOf: (_tab) => null, folder: () => null, code: () => undefined, notAlone: (_tab) => false }, showAgentChat = async (_tab) => {} }) {
+  const { roleOf } = pair;
+  // The side bar marks the tab's own worktree from then on.
+  const notAlone = (tab) => { if (pair.notAlone(tab)) changed(); };
   const review = createReviewView({ callHelper, tabAgent, messageBox, inFront, inView, count });
   // Per tab, for one server start and page: the last request's number, the queue the requests run
   // in, what was done to the page, whether the tab is `aside` (in the workbench although the choice
@@ -134,6 +137,8 @@ function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, se
   // and `review` (review-view.js).
   // Forgetting a tab drops it, which also outdates what runs.
   const states = new WeakMap();
+  // For a worktree's tab: the file a link in the chat beside it opened, and that chat's tab.
+  const files = new WeakMap();
   let activation = { since: Date.now() };
   const viewOf = (tab) => (roleOf(tab) === 'chat' ? 'chat' : chosen());
 
@@ -349,17 +354,40 @@ function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, se
           && openedChatFile(tab.view.webContents, Math.max(started, active.since), activeCustomEditor).catch(() => false);
         // The restore does nothing more to the workbench, but the helper must stop keeping it.
         await leaveStep(tab, state);
-        if (await linked && active === activation && inFront(tab) && chosen() === 'chat' && states.get(tab) === state
-          && requested === state.request && sameRun() && !tab.view.webContents.isDestroyed()) {
-          await choose('code').catch(() => {});
-        } else if (states.get(tab) === state && requested === state.request) {
-          notAlone(tab);
-        }
+        const unchanged = () => active === activation && inFront(tab) && states.get(tab) === state
+          && requested === state.request && sameRun() && !tab.view.webContents.isDestroyed();
+        if (await linked && unchanged() && await showBeside(tab, state, unchanged)) return;
+        const code = await linked && unchanged() && chosen() === 'chat';
+        if (states.get(tab) === state && requested === state.request) notAlone(tab);
+        if (code) await choose('code').catch(() => {});
         return;
       }
       seen = page;
       await apply(tab, state, page, current).catch(() => {});
     }
+  }
+
+  // Moves the file a link opened in the chat's VS Code to the worktree's, and puts the chat alone
+  // again. False when it stays: there is no worktree's tab for it, or no file to move.
+  async function showBeside(tab, state, unchanged) {
+    if (!pair.folder() || pair.code()?.server === 'error') return false;
+    const file = await callHelper(tab.id, '/take-file', {}, { result: true });
+    if (!file || !unchanged()) return false;
+    state.aside = false;
+    void (chosen() === 'chat' ? choose('code') : take(tab, { quiet: true })).catch(() => {});
+    const code = pair.code();
+    if (code) files.set(code, { file, from: tab });
+    if (code && helpers.has(code.id)) openLinked(code);
+    return true;
+  }
+
+  // Opens the file in the worktree's tab once that has taken its view, or else where it was.
+  function openLinked(code) {
+    const { file, from } = files.get(code) ?? {};
+    files.delete(code);
+    if (!file || roleOf(code) !== 'code') return;
+    const open = (tab) => request(tab, () => callHelper(tab.id, '/open-file', file), { supersede: false });
+    void open(code).then((opened) => (opened ? undefined : open(from))).catch(() => {});
   }
 
   // The page is gone or going: nothing to undo in it. Returns whether the tab was immersive.
@@ -394,6 +422,11 @@ function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, se
   // `start` resolves or calls its argument: the chat is sized by dragging the sash beside it, and
   // a conversation being opened may switch the agent.
   async function follow(tab, start) {
+    await followChoice(tab, start);
+    openLinked(tab);
+  }
+
+  async function followChoice(tab, start) {
     const state = stateOf(tab);
     const asked = state.request;
     const current = () => states.get(tab) === state;
