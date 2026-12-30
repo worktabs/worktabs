@@ -147,8 +147,8 @@ async function startCopy({ root = ROOT, patches = [], worktrees = 1, config = {}
     fs.writeFileSync(env.WORKTABS_CONFIG, JSON.stringify({ repos: [main], repoSources: [], agents: ['claude'], updateCheck: false, unclonedRepos: false, locale: 'en', ...config }));
     const control = { WORKTABS_CONTROL_PORT: String(await freePort()), WORKTABS_CONTROL_TOKEN: crypto.randomBytes(24).toString('hex') };
     Object.assign(env, extra, control);
-    // For dev-lib.js, whose helpers work on the copy as well.
-    Object.assign(process.env, control);
+    // For dev-lib.js, whose helpers then find the copy, not the app in everyday use.
+    Object.assign(process.env, control, { WORKTABS_DATA_DIR: env.WORKTABS_DATA_DIR });
     // An app that hangs takes the request and never answers it.
     const ask = (action, body, seconds = 30) => {
       let timer;
