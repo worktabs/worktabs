@@ -93,7 +93,7 @@ class Assignments {
   // the sent assignment may take to show up.
   constructor({ file, delivery, tabs, sessions, runtime, timing = { quiet: 1500, limit: 30000, confirm: 300000 } }) {
     this.timing = timing;
-    this.ledger = new Ledger(file);
+    this.ledger = new Ledger(file, () => this.replies.schedule());
     this.delivery = delivery;
     this.discover = delivery.discover;
     this.tabs = tabs;
@@ -133,6 +133,7 @@ class Assignments {
 
   cancel(client, requestId) {
     if (!client.parent) return { status: 'unavailable' };
+    if (!this.ledger.load()) return { status: 'storage_error' };
     const entry = this.ledger.entries.get(digest(ownerKey(client), requestId));
     if (!entry?.returns || !this.replies.client(entry) || !this.access(client, entry)) return { status: 'unavailable' };
     if (entry.reply?.state === 'sending') {
@@ -181,7 +182,7 @@ class Assignments {
       : [...this.discover.workspaces(current, entry.action)].find(item =>
         current.agent ? scopeKey(item.scope, current) === entry.scope : item.workspace.alias === entry.alias);
     const target = entry.child && [...this.discover.conversations(current, entry.action)].find(t => identity(t) === entry.child);
-    return { assignment: entry.id, status: this.ledger.failed ? 'storage_error' : entry.status,
+    return { assignment: entry.id, status: this.ledger.flush() ? entry.status : 'storage_error',
       ...(entry.returns ? { reply: entry.reply?.state || (entry.status === 'started' ? 'waiting' : null) } : {}),
       workspace: workspace?.workspace.id || null, ...(entry.created ? { alias: workspace?.workspace.alias || null } : {}),
       conversation: target?.id || null };
@@ -189,6 +190,7 @@ class Assignments {
 
   async start(client, action, args) {
     if (!client.parent) return { status: 'unavailable' };
+    if (!this.ledger.load()) return { status: 'storage_error' };
     const owner = ownerKey(client);
     const key = digest(owner, args.requestId);
     // A branch an agent names is part of its request. Requests without one keep their old digest.
@@ -211,9 +213,9 @@ class Assignments {
       return { status: 'limit' };
     }
     if (client.agent) this.callers.set(key, { folder: client.parent.folder, conversation: client.parent.conversation });
-    const refuse = () => {
+    const refuse = (status = 'unavailable') => {
       this.callers.delete(key);
-      return { status: 'unavailable' };
+      return { status };
     };
     if (args.provider && scope.actions.includes('return_events')) {
       entry.returns = digest(client.tokenHash);
@@ -230,7 +232,7 @@ class Assignments {
     };
     if (!valid()) return refuse();
     const create = action === 'create_worktree';
-    if (!this.ledger.save(entry, { status: create ? 'creating' : 'opening' })) return { status: 'storage_error' };
+    if (!this.ledger.reserve(entry, { status: create ? 'creating' : 'opening' })) return refuse('storage_error');
     try {
       if (create && client.agent) await this.branch(client, scope, entry, valid, args.branch);
       else if (create) await this.checkout(client, scope, entry, valid);

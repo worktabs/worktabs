@@ -184,6 +184,119 @@ test('timeout and restart cannot create a second conversation or attach an old r
   assert.equal(count, 1);
 });
 
+// ENOSPC, because replaceFileSync waits and tries again after EPERM, EACCES or EBUSY on Windows.
+function refuseSaves(t) {
+  return t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); });
+}
+
+function refuseReads(t, file, name) {
+  const real = fs[name];
+  return t.mock.method(fs, name, (...args) => {
+    if (args[0] === file) throw Object.assign(new Error('held'), { code: 'EBUSY' });
+    return real(...args);
+  });
+}
+
+test('a request that could not be recorded does nothing, and works once when repeated later', async t => {
+  const { send, args, opened, start, client, file } = setup(t);
+  const before = await send.run(args('app'));
+  assert.equal(before.status, 'review_required');
+  const refused = refuseSaves(t);
+  for (let i = 0; i < 2; i++) assert.deepEqual(await send.run(args('api')), { status: 'storage_error' });
+  assert.equal(opened.length, 1);
+  refused.mock.restore();
+  const later = await send.run(args('api'));
+  assert.equal(later.status, 'review_required');
+  assert.deepEqual(await send.run(args('api')), later);
+  assert.equal((await send.run(args('app'))).status, 'review_required');
+  assert.equal(opened.length, 2);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).entries.length, 2);
+  assert.equal((await start().tools(client)[1].run(args('api'))).status, 'interrupted');
+  assert.equal(opened.length, 2);
+});
+
+test('what changed while nothing could be saved is in the file after the next save', async t => {
+  const { send, args, sessions, opened, start, client } = setup(t);
+  const call = args('api');
+  await send.run(call);
+  const refused = refuseSaves(t);
+  const { tab, prompt } = opened[0];
+  sessions.handleCodex(tab.id, { state: 'working', turnId: 'c', submitted: true, threadId: 'child', prompt, cwd: tab.folder }, '51');
+  // The receipt would be lost in a restart now.
+  assert.equal((await send.run(call)).status, 'storage_error');
+  refused.mock.restore();
+  assert.equal((await send.run(args('app'))).status, 'review_required');
+  assert.equal((await start().tools(client)[1].run(call)).status, 'started');
+  assert.equal((await send.run(call)).status, 'started');
+});
+
+test('repeating a request writes what could not be saved before it answers', async t => {
+  const { send, args, start, client, router } = setup(t);
+  const call = args('api');
+  const { tab } = (await send.run(call), [...router.pending.values()][0]);
+  const refused = refuseSaves(t);
+  router.clear(tab.id);
+  assert.equal((await send.run(call)).status, 'storage_error');
+  refused.mock.restore();
+  assert.equal((await send.run(call)).status, 'interrupted');
+  assert.equal((await start().tools(client)[1].run(call)).status, 'interrupted');
+});
+
+test('a ledger that cannot be read for a moment is not taken for a new or a damaged one', async t => {
+  for (const name of ['lstatSync', 'readFileSync']) {
+    const { send, args, opened, start, client, file } = setup(t);
+    const call = args('api');
+    const { assignment } = await send.run(call);
+    const kept = fs.readFileSync(file, 'utf8');
+    const refused = refuseReads(t, file, name);
+    const restarted = start().tools(client)[1];
+    assert.deepEqual(await restarted.run(call), { status: 'storage_error' });
+    assert.deepEqual(await restarted.run(args('app')), { status: 'storage_error' });
+    refused.mock.restore();
+    assert.equal(fs.readFileSync(file, 'utf8'), kept);
+    const receipt = await restarted.run(call);
+    assert.equal(receipt.assignment, assignment);
+    assert.equal(receipt.status, 'interrupted');
+    assert.equal(opened.length, 1);
+    assert.equal((await restarted.run(args('app'))).status, 'review_required');
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).entries.length, 2);
+  }
+});
+
+test('a ledger that was there and goes missing is not taken for a new one', async t => {
+  const { send, args, opened, start, client, file } = setup(t);
+  const call = args('api');
+  const { assignment } = await send.run(call);
+  const refused = refuseReads(t, file, 'readFileSync');
+  const restarted = start().tools(client)[1];
+  assert.deepEqual(await restarted.run(call), { status: 'storage_error' });
+  refused.mock.restore();
+  // Another program replaces the file it held.
+  fs.renameSync(file, file + '.old');
+  for (const request of [call, args('app')]) assert.deepEqual(await restarted.run(request), { status: 'storage_error' });
+  assert.equal(fs.existsSync(file), false);
+  fs.renameSync(file + '.old', file);
+  assert.equal((await restarted.run(call)).assignment, assignment);
+  assert.equal(opened.length, 1);
+});
+
+test('a damaged ledger is never written and refuses every request', async t => {
+  const { send, args, opened, start, client, file } = setup(t);
+  await send.run(args('api'));
+  const { entries } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const text of ['', '{', '{"version":2,"entries":[]}', JSON.stringify({ version: 1, entries: [...entries, { key: 'x' }] })]) {
+    fs.writeFileSync(file, text);
+    const restarted = start().tools(client)[1];
+    for (const workspace of ['api', 'app']) {
+      assert.equal((await restarted.run(args(workspace))).status, 'storage_error');
+      t.mock.timers.tick(60_000);
+    }
+    assert.equal(fs.readFileSync(file, 'utf8'), text);
+  }
+  assert.equal(opened.length, 1);
+});
+
 function returns(t) {
   const f = setup(t);
   const { client, save, router, sessions, opened, send, args, dir } = f;
@@ -759,4 +872,85 @@ test('a WSL child checks the fresh Claude session folder and respects a project 
   assert.equal(held.status, 'review_required');
   assert.equal(f.claude.posted.length, 0);
   assert.equal(f.opened.length, 1);
+});
+
+test('a report waits while its delivery cannot be recorded, and is sent once afterwards', async t => {
+  const { delegate, parent, sent, flush, send } = returns(t);
+  const task = await delegate('api');
+  parent();
+  const refused = refuseSaves(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  task.finish('result: done');
+  for (let i = 0; i < 3; i++) await flush();
+  t.mock.timers.tick(60_000);
+  await flush();
+  assert.equal(sent.length, 0);
+  refused.mock.restore();
+  // Not flush(), which schedules: the ledger's own retry must send the report.
+  t.mock.timers.tick(60_000);
+  for (let i = 0; i < 3; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].content.message, /result: done/);
+  assert.equal((await send.run(task.call)).reply, 'delivered');
+  t.mock.timers.tick(60_000);
+  for (let i = 0; i < 3; i++) await flush();
+  assert.equal(sent.length, 1);
+});
+
+test('a report is not sent when the disk refuses just before it would be', async t => {
+  const { delegate, parent, sent, flush, delivery, frame, file } = returns(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await delegate('api').then(task => { parent(); task.finish('result: done'); });
+  let refused;
+  delivery.inspect = async () => {
+    refused ||= refuseSaves(t);
+    return frame;
+  };
+  for (let i = 0; i < 3; i++) await flush();
+  assert.equal(sent.length, 0);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).entries[0].reply.state, 'queued');
+  refused.mock.restore();
+  t.mock.timers.tick(60_000);
+  for (let i = 0; i < 3; i++) await flush();
+  assert.equal(sent.length, 1);
+});
+
+test('a report or a cancellation finds its assignment in a ledger that could not be read at first', async t => {
+  for (const action of ['report', 'cancel']) {
+    const { delegate, parent, sent, flush, start, client, file, sessions, router } = returns(t);
+    const task = await delegate('api');
+    router.replies.closed = true;
+    sessions.removeAllListeners('assignment-end');
+    const refused = refuseReads(t, file, 'readFileSync');
+    const restarted = start();
+    const cancel = restarted.tools(client).find(tool => tool.name === 'cancel_assignment');
+    assert.equal(cancel.run({ requestId: 'api' }).status, 'storage_error');
+    sessions.on('assignment-end', (...end) => restarted.replies.capture(...end));
+    refused.mock.restore();
+    parent();
+    if (action === 'cancel') assert.equal(cancel.run({ requestId: 'api' }).status, 'cancelled');
+    task.finish('result: done');
+    for (let i = 0; i < 3; i++) await flush(restarted);
+    assert.equal(sent.length, action === 'report' ? 1 : 0);
+  }
+});
+
+test('a sent report whose receipt could not be recorded is not sent again after a restart', async t => {
+  const { delegate, parent, sent, flush, start, client, link } = returns(t);
+  const task = await delegate('api');
+  parent();
+  let refused;
+  link.send = async command => {
+    sent.push(command);
+    refused = refuseSaves(t);
+    return { status: 'delivered', turn: 'wake' };
+  };
+  task.finish('result: done');
+  for (let i = 0; i < 3; i++) await flush();
+  assert.equal(sent.length, 1);
+  refused.mock.restore();
+  const restarted = start();
+  await flush(restarted);
+  assert.equal((await restarted.tools(client)[1].run(task.call)).reply, 'uncertain');
+  assert.equal(sent.length, 1);
 });

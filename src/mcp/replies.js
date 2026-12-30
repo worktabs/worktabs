@@ -36,6 +36,7 @@ class Replies {
   }
 
   capture(tab, session, proc, turn, outcome, text) {
+    this.ledger.load();
     const expected = digest(turn);
     for (const entry of this.ledger.entries.values()) {
       if (!entry.returns || entry.status !== 'started' || entry.reply || entry.childTurn !== expected) continue;
@@ -56,12 +57,13 @@ class Replies {
   }
 
   schedule() {
-    if (this.scheduled || this.closed || this.ledger.failed) return;
+    // The ledger calls this again once it can write.
+    if (this.scheduled || this.closed || this.ledger.unsaved) return;
     this.scheduled = setImmediate(() => {
       this.scheduled = null;
       let config;
       for (const entry of this.ledger.entries.values()) {
-        if (!['finishing', 'queued'].includes(entry.reply?.state) || this.closed || this.ledger.failed) continue;
+        if (!['finishing', 'queued'].includes(entry.reply?.state) || this.closed || this.ledger.unsaved) continue;
         if (config === undefined) config = this.delivery.read();
         const client = this.client(entry, config);
         if (!client) {
@@ -71,7 +73,7 @@ class Replies {
         if (entry.reply.state === 'finishing') {
           const child = this.child(client, entry);
           if (!child || digest(child.live.turnId) !== entry.childTurn || !this.finished(child, entry.reply.outcome)) continue;
-          if (!this.ledger.save(entry, { reply: { ...entry.reply, state: 'queued' } })) return;
+          this.ledger.save(entry, { reply: { ...entry.reply, state: 'queued' } });
         }
         if (this.busy.has(entry.parent)) continue;
         const parent = this.target(entry, client);
@@ -84,7 +86,7 @@ class Replies {
   }
 
   target(entry, client = this.client(entry)) {
-    if (this.closed || this.ledger.failed || entry.status !== 'started') return;
+    if (this.closed || entry.status !== 'started') return;
     const target = client && this.router.parent(client);
     const child = client && this.child(client, entry);
     if (child?.live.turnId && digest(child.live.turnId) !== entry.childTurn) return;
@@ -98,7 +100,7 @@ class Replies {
     const target = this.target(entry, client);
     const destination = frame && target && this.delivery.address(target, frame);
     if (!destination || parent.id !== target.id || parent.live.owner !== target.live.owner ||
-        entry.reply?.state !== 'queued' || !this.ledger.save(entry, { reply: { ...entry.reply, state: 'sending' } })) {
+        entry.reply?.state !== 'queued' || !this.ledger.reserve(entry, { reply: { ...entry.reply, state: 'sending' } })) {
       this.busy.delete(entry.parent);
       if (entry.status === 'cancelled') this.schedule();
       return;
