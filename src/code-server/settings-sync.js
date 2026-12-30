@@ -150,8 +150,6 @@ function mergedText(sources, ignore) {
  * file: undefined and null stand for removed ones.
  * @typedef {{ settings: Record<string, any>, files: Map<string, string | null> }} Due
  */
-/** @returns {Due} */
-const nothingDue = () => ({ settings: {}, files: new Map() });
 
 class SettingsSync {
   // dir: where the repositories' shared settings go; defaults: the settings every VS Code starts
@@ -175,7 +173,7 @@ class SettingsSync {
   repoState(repo, accountKey) {
     const id = repoIdFor(repo) + (accountKey ? '-' + accountKey : '');
     if (!this.repos.has(id)) {
-      this.repos.set(id, { repo, dir: path.join(this.dir, id), tabs: new Map(), due: nothingDue(), queue: Promise.resolve(), timer: null, failure: '' });
+      this.repos.set(id, { repo, dir: path.join(this.dir, id), tabs: new Map(), due: { settings: {}, files: new Map() }, queue: Promise.resolve(), timer: null, failure: '' });
     }
     return this.repos.get(id);
   }
