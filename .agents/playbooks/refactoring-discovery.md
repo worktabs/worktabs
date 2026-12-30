@@ -11,16 +11,27 @@ Find places worth changing and prove that each one matters. Leave the code as it
 
 1. Record the commit that you search, normally the latest `origin/main`. If the request names an area, start there. Otherwise choose areas from recent fixes and churn in `git log`, open issues, and the candidates in the closing comments of earlier parent issues.
 2. Learn what is already settled. Search open and closed issues and PRs by the area's file names and terms, including issues closed as not planned. Read the [settled differences](../../docs/agents/refactoring-techniques.md#settled-differences).
-3. Search wider than the named files. Look for the same purpose in other views, for the same operation under another name, and for the same data in other layers. Compare each shared helper with all of its callers. Follow the data from creation through conversion, storage, reading, display and update to disposal. Check whether a technique from an earlier round fits similar code elsewhere.
+3. Search wider than the named files. Look for the same purpose in other views, for the same operation under another name, and for the same data in other layers. Compare each shared helper with all of its callers. Follow the data from creation through conversion, storage, reading, display and update to disposal. Check whether a technique from an earlier round fits similar code elsewhere. For each file, command, page and host that the code relies on, ask what the caller does if it fails once, keeps failing or never answers.
 4. Use the [smells and techniques](../../docs/agents/refactoring-techniques.md) as starting points. A match is not yet a candidate. Name the input, the operation or the likely next change that goes wrong or costs more because of it.
 5. Try to disprove each candidate. Look for a reason in the callers, tests, docs and history with the **why** skill. Run the cheapest check that could show you are wrong, in a scratch folder outside the repository. To run tests there, export the commit, run `npm ci --no-audit --no-fund` and confirm that the tests pass before you change anything. To judge speed, use the data sizes and shapes of real use.
 6. Drop a candidate that meets a condition in [when to leave the code alone](../../docs/agents/refactoring-techniques.md#when-to-leave-the-code-alone). Keep the reason for the report.
 
 Subagents may search separate areas. Check their findings against the code yourself before you report them.
 
+### Limits for subagents
+
+Put these limits in the brief of every subagent, whether it searches, changes or verifies. A subagent knows only what its brief says.
+
+- Write only in the folder that the brief names, and by absolute path. For a search that is a scratch folder outside every checkout. Do not put scripts or output in any other place, not even for a moment. Do not link a copy to the files of a checkout, because deleting the copy can delete them through the link.
+- Do not open or list the user's real data. That covers the data folder of the installed app with its logs, the logs and settings of Claude Code and Codex, and personal files. Use made-up data, and a home and data folder of its own for anything that is run.
+- Leave other worktrees, WSL distributions, hosts and running apps alone. Stop only processes that it started.
+- Report a slip instead of hiding it.
+
+After it returns, run `git status` in each checkout it could reach.
+
 ## Rate each candidate
 
-Rate priority by the harm if nothing changes. Rate confidence separately. A serious guess is P1 with low confidence, and its next step is a check instead of a fix.
+Rate priority by the harm if nothing changes. Rate likelihood and confidence separately. A serious guess is P1 with low confidence, and its next step is a check instead of a fix.
 
 | Priority | Harm if nothing changes |
 | --- | --- |
@@ -28,7 +39,15 @@ Rate priority by the harm if nothing changes. Rate confidence separately. A seri
 | P2 | One change needs edits in several places or features, responsibilities or dependencies keep growing, or work grows with the amount of data |
 | P3 | Code is harder to read, names or data layouts are unclear, a small part is repeated, code is proven unused, or a small cost is wasted |
 
-Within a priority, put the larger effect on the user first. A lost record comes before a wrong count.
+| Likelihood | Meaning |
+| --- | --- |
+| Often | Normal use leads to it, or a test or log shows that it happens |
+| Sometimes | It needs a documented setting, a common environment or an ordinary failure, such as a slow network |
+| Rare | It needs an unusual failure at one moment, or no real trigger is known |
+
+Give the reason for the likelihood. A failure that you planted shows what happens, not how often. Say so if nobody measured it.
+
+Within a priority, put the larger effect on the user first. A lost record comes before a wrong count. Between similar effects, the more likely one comes first. A rare P1 may come after a P2 that happens often, unless it loses work that cannot be recovered.
 
 | Confidence | Meaning |
 | --- | --- |
@@ -47,7 +66,7 @@ Record these for each candidate, in chat and in any issue:
 - The [type of work](refactoring-round.md#types-of-work), the techniques that may fit and the expected gain
 - Differences between callers that must stay
 - How to [verify](../../docs/agents/refactoring-verification.md) the change
-- Priority and confidence
+- Priority, likelihood and confidence
 - Related issues and PRs, open and closed
 
 Then list the areas you searched, the areas you did not search and the candidates you dropped with reasons. Recommend an order. Do not aim for a number of candidates. If none holds up, say what you checked and why nothing qualifies, then stop.
@@ -58,7 +77,7 @@ Then list the areas you searched, the areas you did not search and the candidate
 2. Leave out guesses. Check them first or keep them in the report. Search for duplicates again just before you create anything.
 3. Give each issue one goal. Split a behavior change from a refactoring. Write in English and leave out private data and local paths.
 4. State the current behavior with links pinned to the recorded commit, the acceptance criteria, the differences that must stay and the verification. For a fix, add the steps to reproduce and the source of the expected behavior. Write any open behavior question as a decision to make.
-5. Create a parent that lists the order, the reason for it and the dependencies. Put P1 first, and put an issue before the ones that build on it.
+5. Create a parent that lists the order, the reason for it and the dependencies. Order the children as [rated](#rate-each-candidate), and put an issue before the ones that build on it.
 6. Attach each child with GitHub's sub-issue feature. A mention in the text is not enough. The API takes the child's `id`, not its number:
 
    ```sh
