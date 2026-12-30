@@ -59,9 +59,9 @@ function statusFiles(out) {
  * no remote or git could not read the count.
  */
 
-// Read in the background: with its optional lock on the index, git add or git commit of the user or
-// an agent would fail at that moment. Each untracked file is listed on its own, as a new folder's
-// time does not move when a file in it is edited.
+// These reads run in the background. The lock that git status may take on the index would make a
+// git add or git commit of the user or an agent fail at that moment. Each untracked file is listed
+// on its own, to count it, and because a new folder's time does not move when a file in it is edited.
 /** @param {string} folder @param {(folder: string, args: string[]) => Promise<string>} git */
 async function readStatus(folder, git) {
   return statusFiles(await git(folder, ['--no-optional-locks', 'status', '--porcelain=v2', '-z', '--untracked-files=all']));
@@ -90,7 +90,6 @@ async function unpushedCommits(folder, git) {
   return count === null ? null : Number(count.trim());
 }
 
-// Projects needs no file times.
 /** @param {string} folder @param {(folder: string, args: string[]) => Promise<string>} git */
 async function readWorktreeCounts(folder, git) {
   const [{ count }, unpushed] = await Promise.all([readStatus(folder, git), unpushedCommits(folder, git)]);
