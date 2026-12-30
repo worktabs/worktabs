@@ -21,26 +21,43 @@ function validateTarget(file, stat) {
   if (!stat.isFile() || !(stat.mode & 0o222)) throw new Error(`Cannot replace ${file}`);
 }
 
-function renameSync(from, to) {
+// What the program holding the file wrote meanwhile must not be lost to ours, so the save then
+// fails with the refusal. It also does when the file cannot be checked. `before`: the file as it
+// was at the start.
+function changed(before, now) {
+  return now.mtimeMs !== before?.mtimeMs || now.size !== before.size;
+}
+
+function changedSinceSync(before, file) {
+  try { return changed(before, fs.lstatSync(file)); } catch (error) { return error.code !== 'ENOENT'; }
+}
+
+async function changedSince(before, file) {
+  try { return changed(before, await fs.promises.lstat(file)); } catch (error) { return error.code !== 'ENOENT'; }
+}
+
+function renameSync(from, to, before) {
   for (const ms of RENAME_WAITS) {
     try {
       return fs.renameSync(from, to);
     } catch (error) {
       if (!HELD.has(error.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+      if (changedSinceSync(before, to)) throw error;
     }
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   }
   fs.renameSync(from, to);
 }
 
-async function rename(from, to) {
+async function rename(from, to, before) {
   for (const ms of RENAME_WAITS) {
     try {
       return await fs.promises.rename(from, to);
     } catch (error) {
       if (!HELD.has(error.code)) throw error;
+      await delay(ms);
+      if (await changedSince(before, to)) throw error;
     }
-    await delay(ms);
   }
   await fs.promises.rename(from, to);
 }
@@ -66,7 +83,7 @@ function replaceFileSync(file, text) {
     } finally {
       fs.closeSync(fd);
     }
-    renameSync(temp, file);
+    renameSync(temp, file, stat);
   } catch (error) {
     try { fs.unlinkSync(temp); } catch {}
     throw error;
@@ -95,7 +112,7 @@ async function replaceFile(file, text) {
     } finally {
       await handle.close();
     }
-    await rename(temp, file);
+    await rename(temp, file, stat);
   } catch (error) {
     await fs.promises.unlink(temp).catch(() => {});
     throw error;
