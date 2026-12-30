@@ -2,7 +2,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { addWorktree, mainWorktree, planCheckout, repoRoot, currentBranch } = require('../repos/worktrees');
-const { sameFolder, irreversible } = require('./delivery');
+const { sameFolder, irreversible, plainText } = require('./delivery');
 const { Replies } = require('./replies');
 const { Ledger, digest } = require('./ledger');
 const { withParent } = require('./agent-tokens');
@@ -23,7 +23,8 @@ function operation(name, description, properties, run) {
     if (typeof value !== 'string') return false;
     if (rule.pattern) return new RegExp(rule.pattern).test(value);
     if (rule.enum) return rule.enum.includes(value);
-    return value.trim().length > 0 && value.length <= rule.maxLength && !value.includes('\0');
+    // The first message, whose Windows line breaks open() turns into plain ones.
+    return value.trim().length > 0 && value.length <= rule.maxLength && plainText(value.replace(/\r\n/g, '\n'));
   });
   return { name, description, inputSchema: { type: 'object', properties, additionalProperties: false, required }, valid, run };
 }
