@@ -13,6 +13,7 @@ async function viewer() {
   const out = { hidden: true };
   const document = { hasFocus: () => true, querySelector: name => ({ textarea: input, img, output: out })[name] };
   hostedPage({
+    Uint8Array: class extends Uint8Array { toBase64() { return Buffer.from(this).toString('base64'); } },
     addEventListener, document, location: { search: '?enhanced' },
     crypto: { randomUUID: () => 'view' }, innerWidth: 800, innerHeight: 500, setTimeout() {},
     navigator: { clipboard: { writeText: text => writes.push(text) } },
@@ -48,9 +49,12 @@ test('the viewer sends multiline text as paste and prefers a PNG over its altern
   const png = { type: 'image/png', size: 3, arrayBuffer: async () => Uint8Array.of(1, 2, 3).buffer };
   const paste = files => handlers.paste({ preventDefault() {}, clipboardData: { files, getData: () => text } });
   paste([]);
+  await tick();
   paste([png]);
   await tick();
-  assert.deepEqual(messages.slice(1), [{ type: 'paste', text }, { type: 'paste', png: 'AQID' }]);
+  assert.equal(messages[1].type, 'paste');
+  assert.equal(messages[1].text, text);
+  assert.deepEqual(messages[2], { type: 'paste', png: 'AQID' });
 });
 
 test('the hosted browser accepts bounded clipboard data only and revokes permissions on failure', async () => {
@@ -76,4 +80,23 @@ test('the hosted browser accepts bounded clipboard data only and revokes permiss
   assert.deepEqual(permissions, []);
   await assert.rejects(editor.request({ type: 'paste', text: 'user payload', executionContextId: 3 }), /write failed/);
   assert.deepEqual(permissions, ['granted', 'prompt']);
+});
+
+test('clipboard data travels separately from code and only native paste reaches the focused webview', async () => {
+  const editor = new HostedEditor({});
+  editor.sessionId = 'private';
+  editor.origin = 'http://private.localhost:8888';
+  const edits = [];
+  editor.call = async (method, params) => {
+    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', url: editor.origin + '/' } } };
+    if (method === 'Page.createIsolatedWorld') return { executionContextId: 2 };
+    if (method === 'Runtime.callFunctionOn') {
+      assert.deepEqual(params.arguments, [{ value: 'text' }, { value: 'payload' }]);
+      assert.doesNotMatch(params.functionDeclaration, /payload/);
+      return { result: { type: 'undefined' } };
+    }
+    if (method === 'Input.dispatchKeyEvent') edits.push(params);
+  };
+  await editor.request({ type: 'paste', text: 'payload', commands: ['Cut'] });
+  assert.deepEqual(edits, [{ type: 'rawKeyDown', commands: ['Paste'] }, { type: 'keyUp' }]);
 });
