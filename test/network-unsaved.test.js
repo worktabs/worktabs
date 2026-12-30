@@ -1,0 +1,322 @@
+'use strict';
+
+// #773: what the history and the new destinations do while their files cannot be read or written.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const { createHistory } = require('../src/network/history');
+const { createNewHosts } = require('../src/network/new-hosts');
+const { tempDir } = require('./support');
+
+const NOW = 1_800_000_000_000;
+
+// Another program holds `file` while `held`: nothing reads, writes, replaces or removes it.
+function holder(t, file) {
+  const plan = { held: false, tries: 0 };
+  const refuse = (name) => {
+    if (!plan.held || name !== file) return;
+    plan.tries += 1;
+    throw Object.assign(new Error('EBUSY: refused'), { code: 'EBUSY' });
+  };
+  for (const [method, at] of /** @type {const} */ ([['readFileSync', 0], ['appendFileSync', 0], ['readdirSync', 0], ['rmSync', 0], ['renameSync', 1]])) {
+    const real = /** @type {any} */ (fs[method]);
+    t.mock.method(fs, method, (...args) => { refuse(args[at]); return real(...args); });
+  }
+  return plan;
+}
+
+// Timers the test runs itself.
+function manualTimers() {
+  const waiting = new Set();
+  return {
+    schedule: (fn, ms) => { const timer = { fn, ms }; waiting.add(timer); return timer; },
+    cancel: (timer) => waiting.delete(timer),
+    run() { for (const timer of [...waiting]) { waiting.delete(timer); timer.fn(); } },
+    delays: () => [...waiting].map((timer) => timer.ms),
+  };
+}
+
+const source = { kind: 'workload', repository: 'r', worktree: 'w', environment: 'windows', agent: null, process: null };
+const row = (port, fields = {}) => ({
+  time: NOW, path: 'core-local', outcome: 'ok', action: 'allow', reason: 'monitor', rule: null, mode: 'monitor', matched: null, via: null, handoff: null,
+  unresolved: false, first: false, prompt: null, protocol: 'https', host: 'example.com', port, kind: 'connect', source, result: null, bytesUp: 100, bytesDown: 200, duration: 5, ...fields,
+});
+const ports = (records) => [...records].map((record) => record.port);
+const upTo = (n, from = 1) => Array.from({ length: n - from + 1 }, (_, i) => from + i);
+
+function history(t, dir = tempDir(t), options = {}) {
+  const timers = manualTimers();
+  const it = createHistory({ dir, now: () => NOW, ...timers, ...options });
+  const add = (...list) => list.map((port) => it.add(/** @type {any} */ (row(port)))?.id);
+  return { it, dir, timers, add };
+}
+// What the next start finds, without repairing the files.
+const stored = (t, dir, options) => {
+  const copy = tempDir(t);
+  fs.cpSync(dir, copy, { recursive: true });
+  const records = [...history(t, copy, options).it.all()];
+  assert.equal(new Set(records.map((record) => record.id)).size, records.length, 'each number once');
+  return ports(records);
+};
+
+test('history: records that could not be written are written later, once and in order, also without a new one', (t) => {
+  const { it, dir, timers, add } = history(t);
+  add(1);
+  it.flush();
+  const plan = holder(t, it.file);
+  plan.held = true;
+  add(2, 3);
+  timers.run();
+  add(4);
+  timers.run();
+  assert.deepEqual(ports(it.all()), [1, 2, 3, 4]);
+  plan.held = false;
+  assert.deepEqual(stored(t, dir), [1]);
+  assert.equal(timers.delays().length, 1);
+  assert.ok(timers.delays()[0] >= 5000, 'each try can block the app');
+  timers.run();
+  assert.deepEqual(stored(t, dir), [1, 2, 3, 4]);
+  add(5);
+  assert.deepEqual(timers.delays(), [1000]);
+  timers.run();
+  assert.deepEqual(stored(t, dir), [1, 2, 3, 4, 5]);
+  assert.deepEqual(timers.delays(), []);
+});
+
+test('history: a quit writes what could not be written before', (t) => {
+  const { it, dir, timers, add } = history(t);
+  const plan = holder(t, it.file);
+  plan.held = true;
+  add(1, 2);
+  timers.run();
+  plan.held = false;
+  it.close();
+  assert.deepEqual(stored(t, dir), [1, 2]);
+  plan.held = true;
+  add(3);
+  it.close();
+  assert.deepEqual(timers.delays(), [], 'no try after the quit');
+});
+
+test('history: an append that was cut off neither doubles nor damages other records', (t) => {
+  const { it, dir, timers, add } = history(t);
+  add(1);
+  it.flush();
+  const append = fs.appendFileSync;
+  const cut = t.mock.method(fs, 'appendFileSync', (file, text) => {
+    append(file, text.slice(0, Math.floor(text.length * 0.6)));
+    throw Object.assign(new Error('ENOSPC: full'), { code: 'ENOSPC' });
+  });
+  add(2, 3);
+  it.flush();
+  cut.mock.restore();
+  assert.deepEqual(stored(t, dir), [1, 2], 'the damaged line alone is dropped');
+  add(4);
+  timers.run();
+  assert.deepEqual(stored(t, dir), [1, 2, 3, 4]);
+  assert.equal(fs.readFileSync(it.file, 'utf8').trim().split('\n').length, 4);
+});
+
+test('history: a file that is refused at the start stays, and its records come back before the new ones', async (t) => {
+  const first = history(t);
+  first.add(...upTo(5));
+  first.it.close();
+  const old = fs.readFileSync(first.it.file, 'utf8');
+  const plan = holder(t, first.it.file);
+  plan.held = true;
+  const { it, dir, timers, add } = history(t, first.dir);
+  it.load();
+  const ids = add(6, 7);
+  assert.deepEqual(ports((await it.read()).records), [6, 7]);
+  timers.run();
+  add(8);
+  it.close();
+  plan.held = false;
+  assert.equal(fs.readFileSync(it.file, 'utf8'), old);
+  it.flush();
+  assert.deepEqual(ports(it.all()), upTo(8));
+  assert.deepEqual(stored(t, dir), upTo(8));
+  assert.equal(it.get(/** @type {number} */ (ids[0]))?.port, 6, 'the page can still ask for a row it shows');
+  add(9);
+  it.flush();
+  assert.deepEqual(stored(t, dir), upTo(9));
+  assert.deepEqual(timers.delays(), []);
+});
+
+test('history: archives that cannot be listed at the start keep their numbers', (t) => {
+  const options = { rotateAt: 3 };
+  const first = history(t, undefined, options);
+  first.add(...upTo(6));
+  first.it.close();
+  const plan = holder(t, first.it.folder);
+  plan.held = true;
+  const { it, dir, timers, add } = history(t, first.dir, options);
+  it.load();
+  add(...upTo(11, 7));
+  plan.held = false;
+  timers.run();
+  assert.deepEqual(ports(it.all()), upTo(11));
+  assert.deepEqual(stored(t, dir, options), upTo(11));
+});
+
+test('history: numbers used while the file was refused give way to those in it when the clock was set back', (t) => {
+  const first = history(t);
+  first.add(...upTo(3));
+  first.it.close();
+  const plan = holder(t, first.it.file);
+  plan.held = true;
+  const { it, dir, add } = history(t, first.dir, { now: () => 2 });
+  it.load();
+  add(4, 5);
+  plan.held = false;
+  it.flush();
+  assert.deepEqual(stored(t, dir), upTo(5));
+});
+
+test('history: memory and tries stay bounded while the disk takes nothing', async (t) => {
+  for (const refusedAtStart of [false, true]) {
+    const options = { rotateAt: 10 };
+    const first = history(t, undefined, options);
+    first.add(1);
+    first.it.close();
+    const plan = holder(t, first.it.file);
+    plan.held = refusedAtStart;
+    const { it, dir, add } = history(t, first.dir, options);
+    it.load();
+    plan.held = true;
+    fs.writeFileSync(it.folder, 'in the way');
+    plan.tries = 0;
+    add(...upTo(100, 2));
+    assert.ok((await it.read()).records.length <= 21);
+    assert.ok(plan.tries < 100, `${plan.tries} tries`);
+    plan.held = false;
+    fs.rmSync(it.folder);
+    it.flush();
+    assert.equal(stored(t, dir, options).at(-1), 100);
+    t.mock.restoreAll();
+  }
+});
+
+test('history: clearing is done later when a file could not be removed', (t) => {
+  for (const refusedAtStart of [false, true]) {
+    const first = history(t);
+    first.add(1, 2);
+    first.it.close();
+    const plan = holder(t, first.it.file);
+    plan.held = refusedAtStart;
+    const { it, dir, timers, add } = history(t, first.dir);
+    it.load();
+    plan.held = true;
+    it.clear();
+    assert.deepEqual(ports(it.all()), []);
+    plan.held = false;
+    timers.run();
+    assert.deepEqual(stored(t, dir), []);
+    add(3);
+    it.close();
+    assert.deepEqual(stored(t, dir), [3]);
+    t.mock.restoreAll();
+  }
+});
+
+const HOSTS = ['a.example', 'b.example', 'c.example'];
+function hosts(t, dir = tempDir(t), rows = HOSTS) {
+  const timers = manualTimers();
+  let replays = 0;
+  const it = createNewHosts({ dir, ...timers, replay: () => { replays += 1; return rows.map((host, id) => /** @type {any} */ (row(443, { id, host }))); } });
+  const see = (host) => it.seen(/** @type {any} */ (row(443, { id: 0, host })));
+  const names = () => it.list().items.map((item) => item.host).reverse();
+  return { it, dir, timers, see, names, replays: () => replays };
+}
+const listed = (t, dir) => {
+  const next = hosts(t, dir, []);
+  next.it.load();
+  return next.names();
+};
+
+test('destinations: a failed save is tried again, and at a quit', (t) => {
+  for (const quit of [false, true]) {
+    const { it, dir, timers } = hosts(t);
+    it.load();
+    it.close();
+    const plan = holder(t, it.file);
+    plan.held = true;
+    it.check({ hosts: ['a.example', 'b.example'] });
+    timers.run();
+    assert.ok(timers.delays()[0] >= 5000, 'each try can block the app');
+    plan.held = false;
+    if (quit) it.close();
+    else timers.run();
+    assert.deepEqual(listed(t, dir), ['c.example']);
+    assert.deepEqual(timers.delays(), []);
+    t.mock.restoreAll();
+  }
+});
+
+test('destinations: a file that is refused at the start stays, and what was seen and checked meanwhile is added', (t) => {
+  const first = hosts(t);
+  first.it.load();
+  first.it.check({ host: 'a.example' });
+  first.it.close();
+  const old = fs.readFileSync(first.it.file, 'utf8');
+  const plan = holder(t, first.it.file);
+  plan.held = true;
+  const { it, dir, timers, see, names, replays } = hosts(t, first.dir);
+  it.load();
+  for (const host of ['a.example', 'b.example', 'b.example', 'c.example', 'd.example', 'e.example']) see(host);
+  it.check({ hosts: ['c.example', 'e.example'] });
+  const { last } = it.list();
+  timers.run();
+  it.close();
+  plan.held = false;
+  assert.equal(fs.readFileSync(it.file, 'utf8'), old);
+  it.check({});
+  timers.run();
+  assert.deepEqual(names(), ['b.example', 'd.example']);
+  assert.deepEqual(it.list().items.map((item) => [item.host, item.count, item.up]), [['d.example', 1, 100], ['b.example', 3, 300]]);
+  assert.equal(replays(), 0);
+  assert.deepEqual(listed(t, dir), ['b.example', 'd.example']);
+  // The page was drawn before: it has not shown what the file held.
+  it.check({ through: last });
+  assert.deepEqual(names(), ['b.example', 'd.example']);
+  assert.equal(see('a.example'), false);
+  assert.equal(see('c.example'), false);
+});
+
+test('destinations: a file that is missing or damaged once it can be read is made from the history, without what was checked', (t) => {
+  for (const damaged of [null, '{"version":1,']) {
+    const { it, dir, timers, see, names } = hosts(t);
+    fs.writeFileSync(it.file, '{}');
+    const plan = holder(t, it.file);
+    plan.held = true;
+    it.load();
+    // The history has this session's connections as well.
+    see('a.example');
+    see('b.example');
+    it.check({ host: 'a.example' });
+    if (damaged === null) fs.unlinkSync(it.file);
+    else fs.writeFileSync(it.file, damaged);
+    plan.held = false;
+    timers.run();
+    assert.deepEqual(names(), ['b.example', 'c.example']);
+    assert.deepEqual(it.list().items.map((item) => item.count), [1, 1]);
+    timers.run();
+    assert.deepEqual(listed(t, dir), ['b.example', 'c.example']);
+    t.mock.restoreAll();
+  }
+});
+
+test('destinations: clearing forgets a file that could not be read', (t) => {
+  const first = hosts(t);
+  first.it.load();
+  first.it.close();
+  const plan = holder(t, first.it.file);
+  plan.held = true;
+  const { it, dir, timers } = hosts(t, first.dir);
+  it.load();
+  it.clear();
+  plan.held = false;
+  timers.run();
+  assert.deepEqual(it.list().items, []);
+  assert.deepEqual(listed(t, dir), []);
+});
