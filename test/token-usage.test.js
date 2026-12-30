@@ -1034,6 +1034,17 @@ test('a first read that was stopped goes on after a restart without counting cop
   assert.equal(await env.calls(), 2);
 });
 
+test('a read that is stopped is not logged as a refusal', async (t) => {
+  const env = refusableLogs(t);
+  env.write('a.jsonl', assistant(now, 'msg_a', [1, 1, 1, 1]));
+  env.source.read = async () => {
+    env.usage.stop();
+    throw new DOMException('This operation was aborted', 'AbortError');
+  };
+  assert.equal(await env.calls(), 0);
+  assert.deepEqual(env.lines, []);
+});
+
 test('a log refused in the middle keeps what was read of it', async (t) => {
   const env = refusableLogs(t);
   env.write('a.jsonl', assistant(now, 'msg_1', [1, 1, 1, 1]), JSON.stringify({ type: 'user', text: 'x'.repeat(8 * 1024 * 1024) }), assistant(now, 'msg_2', [1, 1, 1, 1]));
@@ -1134,7 +1145,7 @@ test('folders and logs that cannot be listed are not taken for deleted ones', as
   }
 });
 
-test('a listing names the log folders that are missing, not a log deleted meanwhile', async (t) => {
+test('a listing names the log folders that are missing, not a folder or log deleted meanwhile', async (t) => {
   const home = tempDir(t);
   const failed = [];
   const list = () => localSource({ env: {}, home }).list(undefined, (file, error) => failed.push([path.relative(home, file), error.code]));
@@ -1144,9 +1155,53 @@ test('a listing names the log folders that are missing, not a log deleted meanwh
   failed.length = 0;
   fs.mkdirSync(path.join(home, '.claude', 'projects', 'p'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'projects', 'p', 's.jsonl'), '');
+  const readdir = fs.promises.readdir;
+  t.mock.method(fs.promises, 'readdir', async (/** @type {any[]} */ ...args) => {
+    if (path.basename(args[0]) === 'p') throw codedError('ENOENT', args[0]);
+    return readdir(.../** @type {[any]} */ (args));
+  });
+  assert.deepEqual(await list(), []);
+  assert.deepEqual(failed, codex);
+  t.mock.restoreAll();
+  failed.length = 0;
   t.mock.method(fs.promises, 'stat', async (file) => { throw codedError('ENOENT', file); });
   assert.deepEqual(await list(), []);
   assert.deepEqual(failed, codex);
+});
+
+test('a log folder that goes away while it is listed is left for later', async (t) => {
+  for (const [name, known] of /** @type {const} */ ([['projects', true], ['projects', false], ['a', true]])) {
+    const home = tempDir(t);
+    const root = path.join(home, '.claude', 'projects');
+    const file = path.join(root, 'a', 's.jsonl');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    let clock = now;
+    const logged = [];
+    const usage = new TokenUsage({ dataDir: path.join(home, 'data'), sources: () => [localSource({ env: {}, home })], now: () => clock, pause: async () => {}, log: (line) => logged.push(line) });
+    const calls = async () => {
+      await usage.refresh(0);
+      return Object.values(totals(usage)).reduce((sum, counts) => sum + counts[4], 0);
+    };
+    fs.writeFileSync(file, lines(assistant(now - 5 * day, 'msg_1', [1, 1, 1, 1])));
+    if (known) assert.equal(await calls(), 1);
+    fs.appendFileSync(file, lines(assistant(now + hour, 'msg_2', [1, 1, 1, 1])));
+    clock = now + day;
+    const readdir = fs.promises.readdir;
+    // The drive goes away right after the folder `name` was listed.
+    const away = t.mock.method(fs.promises, 'readdir', async (/** @type {any[]} */ ...args) => {
+      const entries = await readdir(.../** @type {[any]} */ (args));
+      if (path.basename(args[0]) === name) fs.renameSync(root, path.join(home, 'away'));
+      return entries;
+    });
+    const label = `${name}, ${known ? 'read before' : 'first read'}`;
+    assert.equal(await calls(), known ? 1 : 0, label);
+    away.mock.restore();
+    assert.equal(logged.length, 1, label);
+    assert.ok(logged[0].includes(root), label);
+    fs.renameSync(path.join(home, 'away'), root);
+    clock += hour;
+    assert.equal(await calls(), 2, label);
+  }
 });
 
 test('a source that cannot be listed leaves one trace, also beside a refused log', async (t) => {
@@ -1175,13 +1230,13 @@ test('copies are told for a source that was away for days, and older hashes are 
   const wsl = { ...folderSource(logs, { kinds: { 'rollout-1.jsonl': 'codex', 'rollout-2.jsonl': 'codex' } }), id: 'wsl:ubuntu' };
   let sources = [env.source, wsl];
   env.usage.sources = () => sources;
-  // Read once with a refusal, then whole, half an hour after its call.
-  fs.writeFileSync(path.join(logs, 'rollout-1.jsonl'), lines(turn(now - hour / 2), tokens(now - hour / 2, 100, [2, 1, 1])));
+  // Read once with a refusal, then whole, between its two calls (a call can be written while the read runs).
+  fs.writeFileSync(path.join(logs, 'rollout-1.jsonl'), lines(turn(now - hour / 2), tokens(now - hour / 2, 100, [2, 1, 1]), tokens(now + hour / 2, 200, [2, 1, 1])));
   const { read } = wsl;
   wsl.read = async (file) => { throw codedError('EBUSY', file); };
   assert.equal(await env.calls(), 0);
   wsl.read = read;
-  assert.equal(await env.calls(), 1);
+  assert.equal(await env.calls(), 2);
   sources = [env.source];
   for (const days of [2, 5, 8]) {
     env.clock = now + days * day;
@@ -1189,11 +1244,11 @@ test('copies are told for a source that was away for days, and older hashes are 
     await env.calls();
   }
   // Its own last hour and the last two days.
-  assert.equal(Object.keys(JSON.parse(fs.readFileSync(path.join(env.dir, FILE), 'utf8')).seen).length, 2);
+  assert.equal(Object.keys(JSON.parse(fs.readFileSync(path.join(env.dir, FILE), 'utf8')).seen).length, 3);
   env.restart();
   env.usage.sources = () => [env.source, wsl];
   fs.renameSync(path.join(logs, 'rollout-1.jsonl'), path.join(logs, 'rollout-2.jsonl'));
-  assert.equal(await env.calls(), 4);
+  assert.equal(await env.calls(), 5);
 });
 
 test('logs in a folder that is away for a while are not taken for deleted ones', async (t) => {
