@@ -22,8 +22,8 @@ Subagents may search separate areas. Check their findings against the code yours
 
 Put these limits in the brief of every subagent, whether it searches, changes or verifies. A subagent knows only what its brief says.
 
-- Write only in the folders that the brief names, and by absolute path. For a search that is a scratch folder outside every checkout. For a change it is the task worktree and a scratch folder. Do not put scripts or output in any other place, not even for a moment. Do not link a copy to the files of a checkout, because deleting the copy can delete them through the link.
-- Do not open or list the user's real data. That covers the data folder of the installed app with its logs, the logs and settings of Claude Code and Codex, and personal files. Use made-up data, and a home and data folder of its own for anything that is run.
+- Write only in the folders that the brief names, and by absolute path. For a search that is a scratch folder outside every checkout. For a change it is the task worktree and a scratch folder. Do not put scripts or output in any other place, not even for a moment. Temporary folders that the repository's own scripts and tests make for themselves are fine. Do not link a copy to the files of a checkout, because deleting the copy can delete them through the link.
+- Do not open or list the user's real data. That covers the data folder of the installed app with its logs, the logs and settings of Claude Code and Codex, and personal files. Use made-up data. Give each run of the app, of Claude Code or Codex, or of code that reads their files a home and data folder of its own.
 - Leave other worktrees, WSL distributions, hosts and running apps alone, unless the brief names one for a test. Stop only processes that it started.
 - Report a slip instead of hiding it.
 
@@ -45,9 +45,17 @@ Rate priority by the harm if nothing changes. Rate likelihood and confidence sep
 | Sometimes | It needs a documented setting, a common environment or an ordinary failure, such as a slow network |
 | Rare | It needs an unusual failure at one moment, or no real trigger is known |
 
-Give the reason for the likelihood. A failure that you planted shows what happens, not how often. Say so if nobody measured it.
+Give the reason for the likelihood. A failure that you planted shows what happens, not how often. Say so if nobody measured it. For a cost of maintenance, rate how often the change that pays it comes up, for example from `git log`.
 
-Order by priority first, with one exception: a rare P1 goes after the P2s that happen often, unless it loses work that cannot be recovered. Within each of these groups, put the larger effect on the user first. A lost record comes before a wrong count. Between similar effects, the more likely one comes first.
+Order the candidates by these groups:
+
+1. P1, except a rare one that loses no work for good
+2. P2 that happens often
+3. The remaining P1
+4. The remaining P2
+5. P3
+
+Within a group, put the larger effect on the user first. A lost record comes before a wrong count. Between similar effects, the more likely one comes first.
 
 | Confidence | Meaning |
 | --- | --- |
