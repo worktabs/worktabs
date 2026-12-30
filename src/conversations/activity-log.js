@@ -85,11 +85,8 @@ function validTrack(track) {
       && (span[2] === null || (isTime(span[2]) && span[2] >= span[1])));
 }
 
-/**
- * Adds what was observed while the file could not be read to what it holds.
- * @param {ActivityState['days']} days @param {ActivityState['days']} observed
- */
-function addDays(days, observed) {
+/** @param {ActivityState['days']} days @param {ActivityState['days']} observed added to `days` */
+function mergeDays(days, observed) {
   for (const [day, entries] of Object.entries(observed)) {
     for (const [id, entry] of Object.entries(entries)) {
       const into = entryOf(days, day, id, entry.folder);
@@ -120,9 +117,9 @@ class ActivityLog {
     this.cancel = cancel;
     /** @type {ActivityState | null} */
     this.loaded = null;
-    // Why the file could not be read. Until it can, nothing is saved (#772).
+    // Until the file can be read, nothing is saved (#772).
     /** @type {Error | null} */
-    this.unread = null;
+    this.readError = null;
     /** @type {Map<string, Live>} keyed by the hash of the family's ID */
     this.live = new Map();
     this.timer = null;
@@ -135,21 +132,22 @@ class ActivityLog {
     return /** @type {ActivityState} */ (this.loaded);
   }
 
-  // Tries again with each save until the file can be read.
+  // Adds what was observed while the file could not be read to what it holds.
   load() {
     let text;
     try {
-      text = readSavedSync(this.file, Boolean(this.unread));
+      text = readSavedSync(this.file, Boolean(this.readError));
     } catch (error) {
-      this.unread = error;
+      this.readError = error;
       this.loaded ||= emptyState();
+      // So that a save tries again even if nothing is observed.
       this.touch();
       return;
     }
     const state = this.parse(text);
-    if (this.loaded) addDays(state.days, this.loaded.days);
+    if (this.loaded) mergeDays(state.days, this.loaded.days);
     this.loaded = state;
-    this.unread = null;
+    this.readError = null;
   }
 
   // A file that does not parse, or whose parts are not what this version writes, starts empty. One
@@ -322,7 +320,7 @@ class ActivityLog {
     /** @type {Map<string, SavedTrack>} */
     const rows = new Map(Object.entries(this.state.recent));
     for (const { id, spans, completedAt } of this.timelines()) {
-      // Saved intervals of a row that shows already: it came before the file could be read.
+      // Only after a late read: a row that came before it could not recall these.
       const saved = rows.get(hash(id));
       rows.set(hash(id), {
         spans: [...(saved?.spans || []), ...spans.map(({ state, start, end }) => /** @type {[string, number, number | null]} */ ([state, start, end]))],
@@ -346,10 +344,10 @@ class ActivityLog {
   save() {
     if (this.timer) this.cancel(this.timer);
     this.timer = null;
-    if (this.unread) this.load();
+    if (this.readError) this.load();
     const now = this.now();
     const state = this.state;
-    if (this.unread) return;
+    if (this.readError) return;
     const first = this.keepFrom(now);
     for (const day of Object.keys(state.days)) if (day < first) delete state.days[day];
     const days = this.live.size ? structuredClone(state.days) : state.days;

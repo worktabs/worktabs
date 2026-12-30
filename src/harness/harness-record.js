@@ -103,7 +103,7 @@ function saveRecord(file, record) {
   replaceFileSync(file, contents);
 }
 
-// Adds counts to counts of the same shape: numbers in objects, with a type here and there.
+// Every number in a day's record is a sum. The only other value is an instruction file's type.
 function addCounts(into, counts) {
   for (const [key, value] of Object.entries(counts)) {
     if (typeof value === 'number') into[key] = (into[key] || 0) + value;
@@ -139,8 +139,8 @@ class HarnessRecord {
     this.since = now();
     // By repository ID (repoIdFor), not by path: the side bar and the tabs may spell a folder
     // differently (case, slashes), and two entries for one file would write over each other.
-    // `unread`: the file could not be read, so nothing is written until it can (#772).
-    /** @type {Map<string, { file: string, record: any, dirty: boolean, retry: boolean, unread: boolean }>} */
+    // Until an `unreadable` file can be read, nothing is written (#772).
+    /** @type {Map<string, { file: string, record: any, dirty: boolean, retry: boolean, unreadable: boolean }>} */
     this.repos = new Map();
     this.timer = null;
   }
@@ -150,7 +150,7 @@ class HarnessRecord {
     let entry = this.repos.get(id);
     if (!entry) {
       const file = path.join(this.dataDir, 'repos', id, FILE);
-      entry = { file, record: this.parse(null, repo), dirty: false, retry: false, unread: false };
+      entry = { file, record: this.parse(null, repo), dirty: false, retry: false, unreadable: false };
       this.load(entry);
       this.repos.set(id, entry);
     }
@@ -219,14 +219,13 @@ class HarnessRecord {
     if (key) bump(((day.skillFiles ||= {})[name] ||= {}), key);
   }
 
-  // Takes the saved counts, with what was counted while they could not be read. Tries again with
-  // each flush until they can.
+  // Takes the saved counts and adds what was counted while they could not be read.
   load(entry) {
     let text;
     try {
-      text = readSavedSync(entry.file, entry.unread);
+      text = readSavedSync(entry.file, entry.unreadable);
     } catch {
-      entry.unread = true;
+      entry.unreadable = true;
       this.scheduleFlush();
       return;
     }
@@ -235,7 +234,7 @@ class HarnessRecord {
     for (const { daysKey } of harnessAgents()) if (counted[daysKey]) addCounts((record[daysKey] ||= {}), counted[daysKey]);
     for (const name of COUNTERS) if (counted.counting[name] < record.counting[name]) record.counting[name] = counted.counting[name];
     entry.record = record;
-    entry.unread = false;
+    entry.unreadable = false;
   }
 
   /** @param {string | null} text @param {string} repo */
@@ -461,8 +460,8 @@ class HarnessRecord {
     const now = new Date(this.now());
     const oldest = dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (KEEP_DAYS - 1)).getTime());
     for (const entry of this.repos.values()) {
-      if (entry.unread) this.load(entry);
-      if (entry.unread || !entry.dirty) continue;
+      if (entry.unreadable) this.load(entry);
+      if (entry.unreadable || !entry.dirty) continue;
       for (const { daysKey } of harnessAgents()) {
         const days = entry.record[daysKey] || {};
         for (const day of Object.keys(days)) if (day < oldest) delete days[day];

@@ -360,11 +360,11 @@ async function usageData(usage, { known, active, runGit, now = usage?.now() ?? D
   const { places, changed } = await placeFolders([...folders], {
     known, saved, misses: usage?.misses, gitPlace: runGit && ((folder) => gitPlace(folder, runGit)),
   });
-  const time = activity ? { time: timeRows(entries, places, active, now), timeError: activity.unread?.message } : {};
+  const time = activity ? { time: timeRows(entries, places, active, now), timeError: activity.readError?.message } : {};
   if (!usage || usage.stopped) return { usageFromLogs: false, today: dayOf(now), ...time };
   if (changed) usage.dirty = true;
   return {
-    ...usageRows(days, places, active, now), reading: Boolean(usage.scanning), usageError: usage.unread?.message,
+    ...usageRows(days, places, active, now), reading: Boolean(usage.scanning), usageError: usage.readError?.message,
     ...time,
     ...(pulls ? { pulls: pullRows(days, places, active, pulls, { rounds: usage.rounds(), roundsSince: usage.state.roundsSince }) } : {}),
   };

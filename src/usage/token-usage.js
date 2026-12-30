@@ -214,10 +214,10 @@ class TokenUsage {
     this.pause = pause;
     /** @type {UsageState | null} */
     this.loaded = null;
-    // Why the file could not be read. Until it can, no log is read, as the counts and the read
-    // positions belong together, and nothing is saved (#772).
+    // Until the file can be read, nothing is saved (#772). No log is read either, because the counts
+    // and the read positions belong together.
     /** @type {Error | null} */
-    this.unread = null;
+    this.readError = null;
     /** What the page gets meanwhile. */
     this.blank = emptyState();
     // The hashes of the calls counted, with their times. All of them while reading, so that a copy
@@ -240,19 +240,18 @@ class TokenUsage {
 
   /** @returns {UsageState} */
   get state() {
-    if (!this.loaded && !this.unread) this.load();
+    if (!this.loaded && !this.readError) this.load();
     return this.loaded || this.blank;
   }
 
-  // Tries again with each scan until the file can be read.
   load() {
     try {
-      this.loaded = this.parse(readSavedSync(this.file, Boolean(this.unread)));
+      this.loaded = this.parse(readSavedSync(this.file, Boolean(this.readError)));
     } catch (error) {
-      this.unread = error;
+      this.readError = error;
       return;
     }
-    this.unread = null;
+    this.readError = null;
     this.seen = new Map(Object.entries(this.loaded.seen).filter(([, time]) => Number.isFinite(time)));
   }
 
@@ -400,7 +399,7 @@ class TokenUsage {
   scan() {
     this.scanning ||= this.readSources().finally(() => {
       this.scanning = null;
-      if (!this.unread) this.scannedAt = this.now();
+      if (!this.readError) this.scannedAt = this.now();
     });
     return this.scanning;
   }
@@ -421,10 +420,10 @@ class TokenUsage {
   }
 
   async readSources() {
-    // The page showed no counts until now.
-    let counted = Boolean(this.unread);
+    // Saved counts read only now are new to the page.
+    let counted = Boolean(this.readError);
     if (!this.loaded) this.load();
-    if (this.unread) return false;
+    if (this.readError) return false;
     this.findWorktree = await this.worktreeFinder();
     if (this.stopped) return false;
     for (const source of this.sources()) {

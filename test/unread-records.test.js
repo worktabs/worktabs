@@ -1,5 +1,4 @@
-// #772: a record that cannot be read for a moment is not a missing one. Each store on its own,
-// because each takes its old counts back differently.
+// #772: a record that cannot be read for a moment is not a missing one.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
