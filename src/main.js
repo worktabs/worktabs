@@ -612,7 +612,7 @@ const tabPair = createTabPair({
   worktrees: () => repositories.worktrees, present: (folder) => !removing.has(folder.toLowerCase()) && folderPresent(folder),
   rows: (tab) => sessions.displayRows(tab.id), shownIds: (tab) => seenConversations.shownIds(tab),
   open: (folder) => { openTab(folder, { activate: false }); }, start: startServer,
-  changed: () => {
+  changed: (list) => {
     const both = tabPair.shown();
     if (both) {
       divider.show();
@@ -621,6 +621,7 @@ const tabPair = createTabPair({
     }
     layout();
     showTabs();
+    immersiveChat.paired(list);
   },
 });
 // Where the helper extension in each running tab's VS Code listens: id -> { port, token }.
@@ -919,7 +920,7 @@ function tabDependencies() {
     activate: (tab) => {
       harness.tabActivated();
       tabPair.activated(tab);
-      immersiveChat.activated(tab);
+      immersiveChat.activated(tabPair.code());
       showTabs();
       seenConversations.refresh();
       // A hidden view can take keyboard focus (electron#54321), so focus this one explicitly;
@@ -1618,10 +1619,14 @@ const immersiveChat = createImmersiveChat({
   tabs, runCheck: (tab) => lifecycle.runCheck(tab), helpers, callHelper, tabAgent,
   seedWidths: panelWidths.seed, suggestWidths: panelWidths.suggest,
   layout: () => layout(), changed: pushState, messageBox,
-  chosen: tabStore.view, switchWidth: windowLayout.switchWidth, inFront: (tab) => tab.id === lifecycle.activeId, inView, count: reviewCount,
+  chosen: tabStore.view, switchWidth: windowLayout.switchWidth, inFront: tabPair.inFront, inView, count: reviewCount,
+  roleOf: tabPair.roleOf, notAlone: tabPair.notAlone, showAgentChat,
   keep: (view) => {
     tabStore.chooseView(view);
+    tabPair.update();
     panelWidths.apply();
+    // Review can have a chat width of its own.
+    layout();
   },
 });
 
@@ -1635,7 +1640,9 @@ function showView(view) {
 // extension in the tab's VS Code does the latter once it registers.
 const conversationOpening = createConversationOpening({
   tabs, helpers, sessions, activeId: () => lifecycle.activeId, runCheck: (tab) => lifecycle.runCheck(tab),
-  openTab, tabAgent, activateTab, callHelper, readTheme, startFirstConversation, showAgentChat,
+  openTab, tabAgent, activateTab, callHelper, readTheme, startFirstConversation,
+  // Beside another tab's chat, a tab starts without its own.
+  showAgentChat: async (tab) => { if (tabPair.roleOf(tab) !== 'code') await showAgentChat(tab); },
   follow: immersiveChat.follow,
   reload: (tab, needed) => lifecycle.reload(tab, needed),
   log: (record) => fs.appendFile(path.join(dataDir, 'logs', 'reveal.log'), `${JSON.stringify(record)}\n`, () => {}),

@@ -1,7 +1,7 @@
 // A VS Code as far as Review needs it: the side bar, the panel, the editor's tabs and the git
 // extension's repository. Commands that would show a notification with nothing to show fail.
 function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged = 0, unstaged = 0, untracked = 0, opensAfter = 0 } = {}) {
-  const workbench = { sidebar, panel, focus: 'editor' };
+  const workbench = { sidebar, panel, focus: 'editor', chat: true, maximized: false };
   const commands = [];
   const changes = { staged, unstaged, untracked };
   const group = { tabs: [], activeTab: undefined };
@@ -36,7 +36,10 @@ function fakeVsCode({ sidebar = 'workbench.view.explorer', panel = false, staged
     'workbench.action.closeSidebar': () => { workbench.sidebar = null; },
     'workbench.action.closePanel': () => { workbench.panel = false; },
     'workbench.action.focusPanel': () => { workbench.panel = true; workbench.focus = 'panel'; },
-    'workbench.action.focusAuxiliaryBar': () => { workbench.focus = 'chat'; },
+    'workbench.action.focusAuxiliaryBar': () => { workbench.chat = true; workbench.focus = 'chat'; },
+    'workbench.action.closeAuxiliaryBar': () => { workbench.chat = false; },
+    'workbench.action.maximizeAuxiliaryBar': () => { workbench.maximized = workbench.chat; },
+    'workbench.action.restoreAuxiliaryBar': () => { workbench.maximized = false; },
     'workbench.action.focusActiveEditorGroup': () => { workbench.focus = 'editor'; },
     'workbench.action.openEditorAtIndex': (index) => { group.activeTab = group.tabs[index]; },
     'workbench.action.keepEditor': () => { group.activeTab.isPreview = false; },

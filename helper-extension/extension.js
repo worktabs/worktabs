@@ -8,6 +8,7 @@ const path = require('path');
 const vscode = require('vscode');
 const { installSshTerminals } = require('./ssh-terminals');
 const { setChatLayout } = require('./chat-layout');
+const { setSideChat } = require('./side-chat');
 const { allDiffsInView, setReviewLayout } = require('./review-layout');
 const { applySettings } = require('./settings');
 const { themeSettings } = require('./theme-settings');
@@ -143,6 +144,7 @@ function startBridge(context) {
   if (!process.env.WORKTABS_HOOK_URL) return;
   const token = crypto.randomBytes(24).toString('hex');
   const routes = { ...ROUTES, '/chat-layout': (body) => setChatLayout(vscode, context.workspaceState, body),
+    '/side-chat': (body) => setSideChat(vscode, context.workspaceState, body),
     '/review-layout': (body) => setReviewLayout(vscode, context.workspaceState, body) };
   const server = http.createServer((req, res) => {
     const route = Object.hasOwn(routes, req.url) ? routes[req.url] : null;
