@@ -4,7 +4,7 @@ const { createTabRisks } = require('../src/tabs/tab-risks');
 
 const tabOf = (id, { unsaved = 0, server = 'running', lastUsed = 0, crashed = false, count = async () => unsaved } = {}) => ({
   id, name: id, server, lastUsed,
-  view: { webContents: { isCrashed: () => crashed, executeJavaScript: count } },
+  view: { webContents: { isCrashed: () => crashed, isDestroyed: () => false, executeJavaScript: count } },
 });
 const stuckTab = (id) => tabOf(id, { count: () => new Promise(() => {}) });
 const UNKNOWN = 'Could not check for files that are not saved, because the tab did not answer. Their changes may be lost.';
@@ -31,11 +31,11 @@ function setup(tabList, { busy = [], unread = [], answer = 0, active = null, idl
   const risks = createTabRisks({
     tabs: new Map(tabList.map((tab) => [tab.id, tab])),
     sessions: {
-      conversations: (id) => (busy.includes(id) ? [{ id: 's', agent: 'claude', state: 'working' }] : []),
+      conversations: (id) => ((typeof busy === 'function' ? busy() : busy).includes(id) ? [{ id: 's', agent: 'claude', state: 'working' }] : []),
       hasUnread: (id) => unread.includes(id),
     },
     messageBox: async (options) => { asked.push(options); return { response: answer }; },
-    activeId: () => active,
+    activeId: () => (typeof active === 'function' ? active() : active),
     idleMinutes: idle, persistent, hosted,
     suspend: (tab, options) => suspended.push([tab.id, options]),
     now: () => 60 * 60 * 1000,
@@ -181,4 +181,39 @@ test('a live page that cannot say what is unsaved is not taken for one with noth
   assert.deepEqual(await risks.riskLines(['odd', 'crashed']), [`odd: ${UNKNOWN}`]);
   await risks.suspendIdleTabs();
   assert.deepEqual(suspended.map(([id]) => id), ['crashed']);
+});
+
+test('what changes while a slow page answers counts: a turn that starts, and the user selecting the tab (#767)', async () => {
+  let busy = [];
+  let active = null;
+  const slow = (id, meanwhile) => tabOf(id, { count: async () => { meanwhile(); return 0; } });
+  const tabs = [slow('turn', () => { busy = ['turn']; }), slow('selected', () => { active = 'selected'; }), tabOf('idle')];
+  const { risks, suspended } = setup(tabs, { busy: () => busy, active: () => active });
+  await risks.suspendIdleTabs();
+  assert.deepEqual(suspended.map(([id]) => id), ['idle']);
+  busy = [];
+  assert.match((await risks.riskLines(['turn']))[0], /^turn: .* is working/);
+});
+
+test('a tab whose page crashes, closes or stops while it is asked has nothing left to save (#767)', async () => {
+  const ends = (id, end) => {
+    const tab = tabOf(id, { count: async () => { end(tab); throw new Error('Render frame was disposed'); } });
+    return tab;
+  };
+  const tabs = [
+    ends('crashed', (tab) => { tab.view.webContents.isCrashed = () => true; }),
+    ends('closed', (tab) => {
+      tab.view.webContents.isDestroyed = () => true;
+      tab.view.webContents.isCrashed = () => { throw new Error('Object has been destroyed'); };
+    }),
+    ends('stopped', (tab) => { tab.server = 'stopped'; }),
+  ];
+  const { risks } = setup(tabs);
+  assert.deepEqual(await risks.riskLines(tabs.map((tab) => tab.id)), []);
+});
+
+test('a tab reopened under the same id while the old one is asked about can be closed (#767)', async (t) => {
+  const { risks } = setup([]);
+  const { value } = await timed(t, () => Promise.all([risks.confirmStop(stuckTab('a'), 'close'), risks.confirmStop(tabOf('a'), 'close')]));
+  assert.deepEqual(value, [true, true]);
 });

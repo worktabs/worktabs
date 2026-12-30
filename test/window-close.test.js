@@ -10,9 +10,9 @@ function setup({ risks = [], response = 0, installing, fail = () => {} } = {}) {
   const guard = createCloseGuard({
     installing,
     cancelDialogs: () => { calls.push('cancel'); fail('cancelDialogs'); },
-    risks: async () => { fail('risks'); return risks; },
+    risks: () => { fail('risks'); return Promise.resolve(risks); },
     messageBox: (options) => { asked.push(options); return new Promise((resolve) => { release = () => resolve({ response }); }); },
-    beforeClose: async () => { calls.push('before'); fail('beforeClose'); },
+    beforeClose: () => { calls.push('before'); fail('beforeClose'); return Promise.resolve(); },
     log: (line) => logged.push(line),
     close: () => calls.push('close'),
     canceled: () => calls.push('canceled'),
