@@ -403,11 +403,12 @@ function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, se
     return true;
   }
 
-  // Opens the file in the worktree's tab once that has taken its view, or else where it was.
+  // Opens the file in the worktree's tab once that has taken its view, or else where it was. That tab
+  // may show whole by then: the file has left the chat's tab, so it opens all the same.
   function openLinked(code) {
     const { file, from } = files.get(code) ?? {};
     files.delete(code);
-    if (!file || roleOf(code) !== 'code') return;
+    if (!file) return;
     const open = (tab) => request(tab, () => callHelper(tab.id, '/open-file', tab === from ? { ...file, relative: false } : file), { supersede: false });
     void open(code).then((opened) => (opened ? undefined : open(from))).catch(() => {});
   }

@@ -302,6 +302,18 @@ test('a linked file waits for the worktree whose VS Code has yet to start', asyn
   assert.equal(shows(WORKTREE), `${EXPLORER}, no chat`);
 });
 
+test('a linked file still opens in a worktree whose row is clicked before its VS Code has started', async () => {
+  const { reveal, press, click, activate, shows, helpers, chat, tab, code } = setup({ view: 'chat', open: [REPO] });
+  await reveal('placed');
+  await press('chat');
+  await click();
+  await activate(WORKTREE);
+  helpers.set(WORKTREE, {});
+  await chat.follow(tab(WORKTREE), () => {});
+  await until(() => code[WORKTREE].tabs().length);
+  assert.deepEqual([code[WORKTREE].tabs(), shows(WORKTREE)], [[FILE], `${EXPLORER}, chat`]);
+});
+
 test('a linked file that cannot open in the worktree shows in the chat\'s own tab, whole', async () => {
   for (const [view, broken] of [['code', 'take'], ['chat', 'take'], ['code', 'error'], ['chat', 'error'], ['code', 'open']]) {
     const { all, reveal, press, click, shows, failing, tab, code, pair, watches } = setup({ view });
