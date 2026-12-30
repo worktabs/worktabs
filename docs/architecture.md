@@ -803,7 +803,7 @@ The app relies on internal behavior of code-server and the extensions (the `?fol
 
 VS Code Web defaults to `files.autoSave: afterDelay` (auto save after about 1 second), so edits are rarely lost. In case auto save is turned off, the app checks for unsaved editors before close, suspend, restart, reload, and exit. If there are any, it asks for confirmation, and the tab is also excluded from automatic suspend when idle.
 
-A page gets 3 seconds to answer. A tab whose page is stuck, still loading, or cannot run the check counts as one that may have unsaved files: the confirmation says that it could not be checked, and idle suspend leaves it alone. A crashed page has nothing left to save.
+A page gets 3 seconds to answer. A tab whose page is stuck, still loading, or cannot run the check counts as one that may have unsaved files: the confirmation says that it could not be checked, and idle suspend leaves it alone. A page that crashed or was closed has nothing left to save.
 
 ## Isolation of the views and the packaged app
 

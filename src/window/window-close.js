@@ -22,10 +22,13 @@ function createCloseGuard({ cancelDialogs, risks, messageBox, beforeClose, close
       // The app's dialogs do not hold the window as Windows' did, so it can be closed with one up:
       // it is answered as canceled, and the check goes on.
       cancelDialogs();
-      const details = await risks().then((lines) => [...lines], (error) => {
+      let details;
+      try {
+        details = [...await risks()];
+      } catch (error) {
         log(`Could not check what quitting would lose: ${error.message}`);
-        return [t('Could not check what quitting would lose.')];
-      });
+        details = [t('Could not check what quitting would lose.')];
+      }
       if (installing()) details.push(t('Quitting now may interrupt an extension install.'));
       if (details.length) {
         const { response } = await messageBox({
@@ -41,7 +44,11 @@ function createCloseGuard({ cancelDialogs, risks, messageBox, beforeClose, close
           return;
         }
       }
-      await beforeClose().catch((error) => log(`Could not finish saving before quitting: ${error.message}`));
+      try {
+        await beforeClose();
+      } catch (error) {
+        log(`Could not finish saving before quitting: ${error.message}`);
+      }
     } finally {
       closing = false;
     }

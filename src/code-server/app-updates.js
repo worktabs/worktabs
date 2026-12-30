@@ -7,6 +7,7 @@ const path = require('path');
 const { t, listText } = require('../i18n');
 const { waitDetail } = require('./update-wait');
 const { AGENTS } = require('../agents/agents');
+const { sessionRisks } = require('../conversations/session-risks');
 const { UpdateCoordinator } = require('./update-coordinator');
 const { applyGalleryUpdate } = require('./update-strategies');
 const { createExtensionManagement } = require('./extension-management');
@@ -221,15 +222,20 @@ function createAppUpdates({ config, saveConfig, dataDir, tabs, servers, wslServe
     const deferrable = [];
     const unobserved = [];
     const codexInstalled = config.agents.includes('codex') || localExtensions(config.resolvedExtensionsDir).some((item) => item.id === 'openai.chatgpt');
+    const checked = [];
     for (const tab of tabs.values()) {
       const running = tab.server === 'running';
       const risks = running ? await stopRisks(tab) : [];
       const codexActive = running && codexInstalled && !tab.codexObserved && !tab.codexOff
         ? ((await callHelper(tab.id, '/codex-active', {}, { result: true }))?.active ?? null)
         : false;
-      const reason = idleWaitReason(tab, { risks, codexActive });
+      checked.push({ tab, risks, codexActive });
+    }
+    // A tab checked first can have started a turn while the pages of the others took their time.
+    for (const { tab, risks, codexActive } of checked) {
+      const reason = idleWaitReason(tab, { risks: [...risks, ...sessionRisks(conversations(tab.id))], codexActive });
       if (!reason) continue;
-      if (agent && reason === 'busy' && running && !agentTurn(tab, agent)) {
+      if (agent && reason === 'busy' && tab.server === 'running' && !agentTurn(tab, agent)) {
         deferrable.push(tab);
         continue;
       }
