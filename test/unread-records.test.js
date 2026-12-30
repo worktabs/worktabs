@@ -308,6 +308,9 @@ test('tokens: while the file stays refused no log is read, and later the count g
   assert.equal(await usage.scan(), false);
   const page = await usageData(usage, { known: [], active: null });
   assert.match(page.usageError, /EBUSY/);
+  const { tries } = plan;
+  usage.days();
+  assert.equal(plan.tries, tries, 'only a scan tries again, as each try can wait');
   usage.save();
   assert.equal(text(), old);
   assert.equal(listed(), before);
@@ -359,29 +362,33 @@ test('the page is told that the times could not be read, beside the times observ
 test('pull requests: the answers in a file that is refused are kept, also those GitHub cannot be asked for again', async (t) => {
   const dir = tempDir(t);
   const url = 'https://github.com/o/app';
+  let now = NOW;
   let asked = 0;
   const open = (remote) => {
-    const usage = new PullUsage({ dataDir: dir, now: () => NOW, remote, mergedPulls: async () => { asked += 1; return new Map(); } });
+    const usage = new PullUsage({ dataDir: dir, now: () => now, remote, mergedPulls: async () => { asked += 1; return new Map(); } });
     usage.want(new Map([['gone', { folder: FOLDER, branches: new Map([['b', TODAY]]) }]]));
     return usage;
   };
   const before = open(async () => ({ url, slug: 'o/app' }));
   await before.refresh();
   // The repository's folder is gone since: only the file still knows its address.
-  const gone = async () => { throw new Error('gone'); };
+  let tried = 0;
+  const gone = async () => { tried += 1; throw new Error('gone'); };
   const { plan, disk, text } = reads(t, path.join(dir, PULLS), ['EBUSY', 'ok']);
   const old = text();
   assert.equal(open(gone).repo('gone')?.url, url, 'refused for a moment');
   plan.outcomes = ['EBUSY'];
   const usage = open(gone);
-  await usage.refresh({ force: true });
+  await usage.refresh();
   assert.equal(text(), old);
+  now += MINUTE;
+  await usage.refresh();
+  assert.equal(tried, 1, 'not asked again each minute');
   plan.outcomes = ['ENOENT', 'ok'];
   asked = 0;
   await usage.refresh({ force: true });
   assert.equal(asked, 1);
-  assert.equal(disk().repos.gone.url, url);
-  assert.equal(disk().repos.gone.status, 'ok');
+  assert.deepEqual(disk().repos.gone, { ...JSON.parse(old).repos.gone, checkedAt: now, branches: { b: { checkedAt: now, pulls: [], since: null } } });
 });
 
 test('a missing record is not waited for', (t) => {
