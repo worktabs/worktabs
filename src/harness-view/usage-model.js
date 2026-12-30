@@ -2,6 +2,8 @@
 // (src/usage/usage-view.js) for a scope, a period and a breakdown. Shared by the page and the
 // unit tests: no DOM here.
 const usageModel = (() => {
+  const { dayOf } = typeof module === 'object' ? require('../local-date') : localDate;
+
   // Bottom to top in a column: the order of the chart's colors.
   const PARTS = ['cacheRead', 'cacheWrite', 'output', 'input'];
   // The positions usageRows writes. The Time and PR views' rows have other layouts.
@@ -13,8 +15,6 @@ const usageModel = (() => {
   // has two. A provider's further models, and those of a provider without colors, join "Other".
   const SHADES = { claude: 2, codex: 2 };
 
-  const pad = (n) => String(n).padStart(2, '0');
-  const dayKey = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   const dateOf = (day) => {
     const [year, month, date] = day.split('-').map(Number);
     return new Date(year, month - 1, date || 1);
@@ -22,13 +22,13 @@ const usageModel = (() => {
   const shiftDay = (day, by) => {
     const date = dateOf(day);
     date.setDate(date.getDate() + by);
-    return dayKey(date);
+    return dayOf(date.getTime());
   };
   const monthOf = (day) => day.slice(0, 7);
   const shiftMonth = (month, by) => {
     const date = dateOf(month + '-01');
     date.setMonth(date.getMonth() + by);
-    return dayKey(date).slice(0, 7);
+    return dayOf(date.getTime()).slice(0, 7);
   };
 
   // Scope flags come from repoIndex in usage-view.js. Each view stores them in its own column.

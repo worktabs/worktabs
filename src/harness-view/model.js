@@ -2,6 +2,7 @@
 // design. Shared by the page and the unit tests.
 const harnessModel = (() => {
   const names = typeof module === 'object' ? require('../agents/agent-names').AGENT_NAMES : AGENT_NAMES;
+  const { dayOf } = typeof module === 'object' ? require('../local-date') : localDate;
   // The tool events whose hooks run once per matching tool call.
   const TOOL_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'PermissionDenied'];
   // Claude Code sometimes writes these in place of a hook's command; which hook it was is lost.
@@ -11,12 +12,6 @@ const harnessModel = (() => {
   // The tool a subagent hands its result back through: one per Agent call, not the agent's work.
   const HANDBACK = 'SubagentHandback';
 
-  const pad = (n) => String(n).padStart(2, '0');
-  // The local date of a time, as YYYY-MM-DD (dayOf in src/local-date.js).
-  const dayOf = (time) => {
-    const date = new Date(time);
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-  };
   const startOfDay = (day) => {
     const [year, month, date] = day.split('-').map(Number);
     return new Date(year, month - 1, date).getTime();

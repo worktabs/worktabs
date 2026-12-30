@@ -11,6 +11,7 @@ declare const createPageTheme: typeof import('../sidebar/page-theme.js').createP
 declare const createSessionDates: typeof import('../sidebar/session-dates.js').createSessionDates;
 declare const activityText: typeof import('../sidebar/time.js').activityText;
 declare const createIcons: typeof import('../sidebar/icons.js').createIcons;
+declare const localDate: typeof import('../local-date.js');
 declare const activityAxis: typeof import('./timeline.js');
 declare const harnessModel: typeof import('./model.js');
 declare const usageModel: typeof import('./usage-model.js');
