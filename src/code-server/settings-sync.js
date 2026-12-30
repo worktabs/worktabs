@@ -245,13 +245,11 @@ class SettingsSync {
       dirty: false,
       changedAt: 0,
       stopped: false,
-      // Whether taking its changes failed after it stopped.
-      late: false,
       unwatch: null,
     };
     try {
       await this.patiently(() => this.enqueue(state, () => this.round(state, tab)));
-      if (!resume) await this.patiently(() => mergeSettings(files, files.join(tab.dir, 'settings.json'), {}, managed));
+      if (!resume) await this.patiently(() => this.enqueue(state, () => mergeSettings(files, files.join(tab.dir, 'settings.json'), {}, managed)));
       const folders = [tab.dir, ...Object.keys(SHARED_FOLDERS).map((folder) => files.join(tab.dir, folder))];
       tab.unwatch = await files.watch(folders, (folder, name) => this.changed(state, tab, folder, name));
       tab.running = true;
@@ -318,7 +316,6 @@ class SettingsSync {
         await this.take(tab, state.due);
       } catch (error) {
         tab.dirty = true;
-        tab.late = tab.stopped;
         failure ??= error;
       }
     }
@@ -423,9 +420,8 @@ class SettingsSync {
   async take(tab, due) {
     tab.dirty = false;
     const text = await tab.files.read(tab.files.join(tab.dir, 'settings.json'));
-    // A folder without settings.json is being removed with its worktree: its files are not
-    // taken for removed ones. An empty file is taken for one being written, not for every setting
-    // removed.
+    // A folder without settings.json is being removed with its worktree. An empty file is taken
+    // for one being written, not for every setting removed.
     if (text === null) return;
     const current = text.trim() ? settingsObject(text) : undefined;
     if (current) {
@@ -437,8 +433,8 @@ class SettingsSync {
     await runAll([...names].map((rel) => async () => {
       const file = await tab.files.read(this.fileIn(tab, rel));
       if (file === (tab.texts.get(rel) ?? null)) return;
-      // Its worktree may be being removed by now, with settings.json last as it is held.
-      if (file === null && tab.late) return;
+      // The worktree of a stopped tab may be being removed.
+      if (file === null && tab.stopped) return;
       due.files.set(rel, file);
       tab.texts.set(rel, file);
     }));
