@@ -3,15 +3,19 @@
 // the widths of the chat and the side bar that the tabs share, and whether Chat, Review or Code is
 // chosen.
 const fs = require('fs');
+const { setTimeout: delay } = require('node:timers/promises');
 const { replaceFile } = require('../replace-file');
 const { VIEWS } = require('../views');
 
 // Repositories whose times are kept, for each kind; older ones sort by name like those never opened.
 const REPO_USED_LIMIT = 200;
 
+// How long to wait (ms) before each further try to read the file. The window waits too: about 1.3 s in all.
+const READ_WAITS = [10, 20, 40, 80, 160, 320, 640];
+
 // `lifecycle`: the TabLifecycle whose snapshot is kept. `panelWidths`: createPanelWidths().
 // `present`: whether a saved tab's folder is still there.
-function createTabStore({ file, lifecycle, panelWidths, present, write = replaceFile, onError = console.error }) {
+function createTabStore({ file, lifecycle, panelWidths, present, write = replaceFile, onError = console.error, wait = delay }) {
   // When the user last used each repository, and last prompted in it (lowercase path -> ms): the
   // New chat picker lists the recent ones first. Kept here as conversation rows go with their tab.
   let repoUsed = new Map();
@@ -52,7 +56,7 @@ function createTabStore({ file, lifecycle, panelWidths, present, write = replace
   let pending = Promise.resolve();
   function save() {
     // Direct saves from conversation timers and quit bypass lifecycle notifications.
-    if (lifecycle.restoreIncomplete) return pending;
+    if (lifecycle.restoreIncomplete || unreadable) return pending;
     const data = {
       ...lifecycle.snapshot(),
       repoUsed: latest(repoUsed),
@@ -68,9 +72,32 @@ function createTabStore({ file, lifecycle, panelWidths, present, write = replace
   // The window needs its starting width before it is shown. Opening tabs still
   // waits until the window's pages are attached and the first agent is chosen.
   let session;
-  function readSession() {
+  // The file could not be read, but may hold saved tabs. Nothing is saved then, so that the next
+  // start can still find them (#771).
+  let unreadable = false;
+
+  // null: there is no file, as on the first start, or it stayed refused (`unreadable`).
+  async function readText() {
+    unreadable = false;
+    for (const ms of [0, ...READ_WAITS]) {
+      if (ms) await wait(ms);
+      try {
+        const text = fs.readFileSync(file, 'utf8');
+        unreadable = false;
+        return text;
+      } catch (error) {
+        // A file that was refused before may be missing because it is being replaced.
+        if (error.code === 'ENOENT' && !unreadable) return null;
+        unreadable = true;
+      }
+    }
+    return null;
+  }
+
+  async function readSession() {
+    const text = await readText();
     try {
-      session = JSON.parse(fs.readFileSync(file, 'utf8'));
+      session = JSON.parse(text);
     } catch {
       session = null;
     }
@@ -78,7 +105,8 @@ function createTabStore({ file, lifecycle, panelWidths, present, write = replace
   }
 
   function restore() {
-    if (session === undefined) readSession();
+    // Starting empty would let the next save replace the list.
+    if (session === undefined) throw new Error('tabs.json has not been read yet');
     const saved = session;
     session = undefined;
     if (!saved) return;
@@ -90,6 +118,7 @@ function createTabStore({ file, lifecycle, panelWidths, present, write = replace
 
   return {
     save, readSession, restore, markTabUsed, markTabPrompted, chooseView, view: () => view,
+    unreadable: () => unreadable,
     repoUsed: () => Object.fromEntries(repoUsed), repoPrompted: () => Object.fromEntries(repoPrompted),
   };
 }

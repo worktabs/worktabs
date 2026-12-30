@@ -948,6 +948,7 @@ function restoreFixture(t, { count = 60, failAt = 0, present = () => true } = {}
 
 test('restoring 60 tabs publishes one complete session before normal saves resume', async (t) => {
   const { lifecycle, store, saved, writes } = restoreFixture(t);
+  await store.readSession();
   store.restore();
   await flush();
   assert.equal(writes.length, 1);
@@ -969,6 +970,7 @@ test('restoring 60 tabs publishes one complete session before normal saves resum
 
 test('a failure on tab four keeps the previous session through cleanup and quit', async (t) => {
   const { lifecycle, store, saved, writes, disk } = restoreFixture(t, { failAt: 4 });
+  await store.readSession();
   assert.throws(() => store.restore(), /metadata failed/);
   await flush();
   assert.equal(lifecycle.order.length, 4);
@@ -983,6 +985,7 @@ test('a failure on tab four keeps the previous session through cleanup and quit'
 test('empty sessions and missing folders publish only the surviving tabs', async (t) => {
   for (const count of [0, 2]) {
     const { store, writes } = restoreFixture(t, { count, present: (dir) => dir !== folder('1') });
+    await store.readSession();
     store.restore();
     await flush();
     assert.equal(writes.length, 1);
