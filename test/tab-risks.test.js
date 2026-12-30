@@ -2,10 +2,30 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createTabRisks } = require('../src/tabs/tab-risks');
 
-const tabOf = (id, { unsaved = 0, server = 'running', lastUsed = 0 } = {}) => ({
+const tabOf = (id, { unsaved = 0, server = 'running', lastUsed = 0, crashed = false, count = async () => unsaved } = {}) => ({
   id, name: id, server, lastUsed,
-  view: { webContents: { executeJavaScript: async () => unsaved } },
+  view: { webContents: { isCrashed: () => crashed, executeJavaScript: count } },
 });
+// A page whose main thread is stuck, or whose load never ends.
+const stuckTab = (id) => tabOf(id, { count: () => new Promise(() => {}) });
+const UNKNOWN = 'Could not check for files that are not saved, because the tab did not answer. Their changes may be lost.';
+
+// What `promise` resolves and how long that took on the mocked clock; fails when it is still
+// waiting after 10 seconds.
+async function timed(t, start) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let done = false;
+  const promise = start().finally(() => { done = true; });
+  for (let passed = 0; ; passed += 500) {
+    await new Promise(setImmediate);
+    if (done) {
+      t.mock.timers.reset();
+      return { value: await promise, passed };
+    }
+    assert.ok(passed < 10000, 'still waiting for the stuck tab');
+    t.mock.timers.tick(500);
+  }
+}
 
 function setup(tabList, { busy = [], unread = [], answer = 0, active = null, idle = () => 10, persistent, hosted } = {}) {
   const asked = [];
@@ -110,4 +130,58 @@ test('stopping a hosted SSH editor warns without querying the viewer for unsaved
   assert.equal(asked.length, 4);
   assert.equal(await risks.confirmStop(tab, 'close'), false);
   assert.match(asked.at(-1).detail, /Unsaved changes/);
+});
+
+for (const [place, at] of [['first', 0], ['in the middle', 1], ['last', 2]]) {
+  const row = () => {
+    const tabs = [tabOf('a', { unsaved: 1 }), tabOf('b', { unsaved: 2 })];
+    tabs.splice(at, 0, stuckTab('stuck'));
+    return tabs;
+  };
+
+  test(`a stuck tab ${place} does not hold up quitting, which says that it could not be checked (#767)`, async (t) => {
+    const { risks } = setup(row());
+    const { value, passed } = await timed(t, () => risks.riskLines(row().map((tab) => tab.id)));
+    const lines = ['a: 1 file is not saved. Its changes may be lost.', 'b: 2 files are not saved. Their changes may be lost.'];
+    lines.splice(at, 0, `stuck: ${UNKNOWN}`);
+    assert.deepEqual(value, lines);
+    assert.ok(passed <= 5000, `${passed} ms`);
+  });
+
+  test(`a stuck tab ${place} is not suspended and does not keep the other idle tabs running (#767)`, async (t) => {
+    const tabs = [tabOf('a'), tabOf('b')];
+    tabs.splice(at, 0, stuckTab('stuck'));
+    const { risks, suspended } = setup(tabs);
+    await timed(t, () => risks.suspendIdleTabs());
+    assert.deepEqual(suspended.map(([id]) => id), ['a', 'b']);
+  });
+}
+
+test('closing a stuck tab, alone or with others, asks and goes ahead (#767)', async (t) => {
+  const { risks, asked } = setup([]);
+  assert.equal((await timed(t, () => risks.confirmStop(stuckTab('stuck'), 'close'))).value, true);
+  assert.equal(asked[0].detail, UNKNOWN);
+  assert.equal(asked[0].defaultId, 1);
+  const together = timed(t, () => risks.confirmCloseTogether([stuckTab('stuck'), tabOf('b')], 'repo'));
+  assert.equal((await together).value, true);
+  assert.equal(asked[1].detail, `stuck: ${UNKNOWN}`);
+});
+
+test('closing a stuck tab again before it could be checked asks once (#767)', async (t) => {
+  const tab = stuckTab('stuck');
+  const { risks, asked } = setup([tab]);
+  const both = await timed(t, () => Promise.all([risks.confirmStop(tab, 'close'), risks.confirmStop(tab, 'close')]));
+  assert.deepEqual(both.value, [true, true]);
+  assert.equal(asked.length, 1);
+  // The answer holds for that question only.
+  await timed(t, () => risks.confirmStop(tab, 'close'));
+  assert.equal(asked.length, 2);
+});
+
+test('a live page that cannot say what is unsaved is not taken for one with nothing unsaved, a crashed one is (#767)', async () => {
+  const fails = async () => { throw new Error('Script failed to execute'); };
+  const { risks, suspended } = setup([tabOf('odd', { count: fails }), tabOf('crashed', { crashed: true, count: fails })]);
+  assert.deepEqual(await risks.riskLines(['odd', 'crashed']), [`odd: ${UNKNOWN}`]);
+  await risks.suspendIdleTabs();
+  assert.deepEqual(suspended.map(([id]) => id), ['crashed']);
 });
