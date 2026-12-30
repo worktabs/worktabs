@@ -66,18 +66,22 @@ test('a project keeps its latest times after its tab is gone and across a restar
   store.markTabPrompted({ folder: '/src/pending' }, 9);
   await store.save();
   const restarted = setup(t, { file }).store;
+  await restarted.readSession();
   restarted.restore();
   assert.deepEqual(restarted.repoUsed(), { '/src/app': 20 });
   assert.deepEqual(restarted.repoPrompted(), { '/src/app': 30, '/notes': 8, '/src/wsl': 7 });
 });
 
-test('restoring takes back what was saved, and a missing or broken file changes nothing', (t) => {
+test('restoring takes back what was saved, and a missing or broken file changes nothing', async (t) => {
   const { store, file, restored, panelWidths } = setup(t);
+  await store.readSession();
   store.restore();
   fs.writeFileSync(file, '{ broken');
+  await store.readSession();
   store.restore();
   assert.equal(restored.length, 0);
   fs.writeFileSync(file, JSON.stringify({ tabs: [], repoUsed: { '/src/app': 5, '/bad': 'x' }, repoPrompted: { '/src/app': 4, '/bad': null }, panelWidths: { code: { chat: 300, sidebar: 250 } }, chatWidths: { '/src/app': 500 } }));
+  await store.readSession();
   store.restore();
   assert.equal(restored.length, 1);
   assert.deepEqual(store.repoUsed(), { '/src/app': 5 });
@@ -111,6 +115,7 @@ test('the last save waits for a slow write, survives a failed save and restores 
   await closing;
   assert.deepEqual(errors, ['disk full']);
   const restarted = setup(t, { file }).store;
+  await restarted.readSession();
   restarted.restore();
   assert.deepEqual(restarted.repoUsed(), { '/one': 1, '/two': 2, '/three': 3 });
 });
@@ -135,7 +140,7 @@ test('the chosen view is saved, and read before the tabs are restored', async (t
   let atRestore;
   const next = createTabStore({ file, lifecycle: { restore: () => { atRestore = next.view(); } },
     panelWidths: { load() {}, toJSON: () => ({}) }, present: () => true });
-  next.readSession();
+  await next.readSession();
   assert.equal(next.view(), 'review');
   assert.equal(atRestore, undefined, 'the window can choose a width without starting any tabs');
   next.restore();
@@ -143,7 +148,84 @@ test('the chosen view is saved, and read before the tabs are restored', async (t
   assert.equal(restored.length, 0);
   for (const view of ['chat', 'code', 'nonsense', 3, undefined]) {
     fs.writeFileSync(file, JSON.stringify({ view }));
+    await next.readSession();
     next.restore();
     assert.equal(next.view(), view === 'chat' ? 'chat' : 'code', String(view));
+  }
+});
+
+// tabs.json whose reads end as `outcomes` says, the last one from then on: an error code, or
+// 'ok' to read it. `waits`: how long the store waited before each further try.
+function refusing(t, outcomes) {
+  const waits = [];
+  const made = setup(t, { wait: async (ms) => { waits.push(ms); } });
+  const text = JSON.stringify({ tabs: [{ folder: '/src/saved' }], view: 'chat' });
+  fs.writeFileSync(made.file, text);
+  const read = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (name, ...rest) => {
+    if (name !== made.file) return read(name, ...rest);
+    const outcome = outcomes.length > 1 ? outcomes.shift() : outcomes[0];
+    if (outcome === 'ok') return read(name, ...rest);
+    throw Object.assign(new Error(outcome), { code: outcome });
+  });
+  return { ...made, waits, text, saved: () => read(made.file, 'utf8') };
+}
+
+test('tabs that another program holds for a moment come back (#771)', async (t) => {
+  for (const code of ['EBUSY', 'EPERM', 'EACCES', 'EIO']) {
+    const { store, restored, saved } = refusing(t, [code, code, code, 'ok']);
+    await store.readSession();
+    assert.equal(store.view(), 'chat');
+    store.restore();
+    assert.deepEqual(restored[0].saved.tabs, [{ folder: '/src/saved' }]);
+    await store.save();
+    assert.deepEqual(JSON.parse(saved()).tabs, [{ folder: '/src/app' }]);
+    assert.equal(store.unreadable(), false);
+  }
+});
+
+test('tabs that cannot be read are kept, and the start waits for them only briefly (#771)', async (t) => {
+  const { store, restored, waits, text, saved } = refusing(t, ['EBUSY']);
+  await store.readSession();
+  store.restore();
+  assert.equal(restored.length, 0);
+  await store.save();
+  await store.chooseView('review');
+  assert.equal(store.view(), 'review');
+  assert.equal(saved(), text);
+  assert.equal(store.unreadable(), true);
+  assert.ok(waits.length > 3);
+  assert.ok(waits.reduce((sum, ms) => sum + ms, 0) <= 1500, String(waits));
+});
+
+test('a list that goes missing after it was refused does not count as a first start (#771)', async (t) => {
+  const gone = refusing(t, ['EBUSY', 'ENOENT']);
+  await gone.store.readSession();
+  await gone.store.save();
+  assert.equal(gone.saved(), gone.text);
+  assert.equal(gone.store.unreadable(), true);
+  const back = refusing(t, ['EBUSY', 'ENOENT', 'ENOENT', 'ok']);
+  await back.store.readSession();
+  back.store.restore();
+  assert.deepEqual(back.restored[0].saved.tabs, [{ folder: '/src/saved' }]);
+});
+
+test('a missing or damaged list is not waited for, and the next save writes a new one (#771)', async (t) => {
+  const missing = refusing(t, ['ENOENT']);
+  await missing.store.readSession();
+  await missing.store.save();
+  assert.deepEqual(JSON.parse(missing.saved()).tabs, [{ folder: '/src/app' }]);
+  assert.deepEqual(missing.waits, []);
+  assert.equal(missing.store.unreadable(), false);
+  for (const damaged of ['', '{ "tabs": [', 'null']) {
+    const { store, file, waits, restored, saved } = refusing(t, ['ok']);
+    fs.writeFileSync(file, damaged);
+    await store.readSession();
+    store.restore();
+    assert.deepEqual(waits, []);
+    assert.equal(restored.length, 0);
+    await store.save();
+    assert.deepEqual(JSON.parse(saved()).tabs, [{ folder: '/src/app' }]);
+    assert.equal(store.unreadable(), false);
   }
 });
