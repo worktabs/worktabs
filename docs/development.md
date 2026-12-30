@@ -138,7 +138,7 @@ npm run smoke                           # -- --offline leaves out the clone; -- 
 
 ## Disposable copy of the app
 
-`scripts/app-copy.js` runs a copy of a worktree's app in the real Electron, with its own home, data folder, settings, git configuration and sample repository. The worktree is only read, and the folder is removed at the end. Use it to try a change, a stand-in or a planted mistake where the pages and `main.js` run together, without a build, code-server or a sign-in.
+`scripts/app-copy.js` runs a copy of a worktree's app in the real Electron, with its own home, data folder, settings, git configuration and sample repository. Its files stay as they are, and `stop` removes the folder. A script that is killed leaves a `wt-copy-*` folder in the temporary folder. Use it to try a change, a stand-in or a planted mistake where the pages and `main.js` run together, without a build, code-server or a sign-in.
 
 ```sh
 node scripts/app-copy.js                                  # start a copy of this worktree, open a tab, check it, stop

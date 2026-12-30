@@ -150,7 +150,12 @@ async function startCopy({ root = ROOT, patches = [], worktrees = 1, config = {}
     Object.assign(process.env, control);
     const { call, sleep, until } = require('./dev-lib');
     // An app that hangs takes the request and never answers it.
-    const within = (ms, answer) => Promise.race([answer, sleep(ms)]);
+    const ask = (action, body, seconds = 30) => {
+      let timer;
+      return Promise.race([call(action, body), new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`${action}: no answer in ${seconds} s`)), seconds * 1000);
+      })]).finally(() => clearTimeout(timer));
+    };
 
     const log = fs.openSync(logFile, 'w');
     child = spawn(require(require.resolve('electron', { paths: [root] })), [app], { env, stdio: ['ignore', log, log] });
@@ -160,7 +165,7 @@ async function startCopy({ root = ROOT, patches = [], worktrees = 1, config = {}
     // Asks the app to quit, and ends only the process started here if it does not.
     const stop = async () => {
       const exit = async () => { for (let n = 0; n < 40 && !ended; n++) await sleep(250); };
-      await within(5000, call('quit').catch(() => {}));
+      await ask('quit', {}, 5).catch(() => {});
       await exit();
       if (!ended) {
         child.kill();
@@ -168,7 +173,7 @@ async function startCopy({ root = ROOT, patches = [], worktrees = 1, config = {}
       }
       removeWork();
     };
-    const ready = async () => ended || await within(3000, call('state').then(() => true));
+    const ready = async () => ended || await ask('state', {}, 3).then(() => true);
     try {
       await until('the app', ready, 30000, 200);
       if (ended) throw new Error('the app ended at start');
@@ -178,9 +183,9 @@ async function startCopy({ root = ROOT, patches = [], worktrees = 1, config = {}
       throw new Error(`${error.message}\n${text}`, { cause: error });
     }
     return {
-      call, until, stop, work, folders, data: env.WORKTABS_DATA_DIR,
-      evaluate: (id, js) => call('eval', { id, js }),
-      shot: async (id, to) => fs.copyFileSync(await call('shot', { id }), to),
+      call: ask, until, stop, work, folders, data: env.WORKTABS_DATA_DIR,
+      evaluate: (id, js) => ask('eval', { id, js }),
+      shot: async (id, to) => fs.copyFileSync(await ask('shot', { id }), to),
       log: () => fs.readFileSync(logFile, 'utf8'),
     };
   } catch (error) {
