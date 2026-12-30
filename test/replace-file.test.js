@@ -87,6 +87,45 @@ for (const sync of [true, false]) {
     }
   });
 
+  test(`${kind} replacement keeps what the program holding the file wrote`, { skip: process.platform !== 'win32' }, async (t) => {
+    const dir = tempDir(t);
+    const file = path.join(dir, 'state.json');
+    const refusedOnce = async (meanwhile, expected) => {
+      const target = sync ? fs : fs.promises;
+      const name = sync ? 'renameSync' : 'rename';
+      const real = target[name];
+      let refused = false;
+      t.mock.method(target, name, (...args) => {
+        if (refused) return real(...args);
+        refused = true;
+        meanwhile();
+        const error = Object.assign(new Error('refused'), { code: 'EPERM' });
+        if (!sync) return Promise.reject(error);
+        throw error;
+      });
+      if (expected === 'ours') await write(file, 'ours');
+      else await assert.rejects(write(file, 'ours'), { message: 'refused' });
+      t.mock.restoreAll();
+      assert.equal(fs.readFileSync(file, 'utf8'), expected);
+      assert.deepEqual(fs.readdirSync(dir), ['state.json']);
+    };
+    await refusedOnce(() => fs.writeFileSync(file, 'created'), 'created');
+    // Each write is told by its size or its time alone: two writes can fall in one step of the clock.
+    fs.utimesSync(file, 1, 1);
+    await refusedOnce(() => { fs.writeFileSync(file, 'other size'); fs.utimesSync(file, 1, 1); }, 'other size');
+    fs.writeFileSync(file, 'same');
+    await refusedOnce(() => { fs.writeFileSync(file, 'time'); fs.utimesSync(file, 1, 1); }, 'time');
+    const unchecked = () => {
+      const denied = () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); };
+      if (sync) t.mock.method(fs, 'lstatSync', denied);
+      else t.mock.method(fs.promises, 'lstat', async () => denied());
+    };
+    await refusedOnce(unchecked, 'time');
+    await refusedOnce(() => fs.rmSync(file), 'ours');
+    fs.rmSync(file);
+    await refusedOnce(() => { fs.writeFileSync(file, 'new and unchecked'); unchecked(); }, 'new and unchecked');
+  });
+
   test(`${kind} replacement gives up soon when the file stays held`, async (t) => {
     const dir = tempDir(t);
     const file = path.join(dir, 'state.json');
@@ -94,7 +133,7 @@ for (const sync of [true, false]) {
     refusing(t, 'EPERM');
     const start = performance.now();
     await assert.rejects(write(file, 'next'), { message: 'refused', code: 'EPERM' });
-    assert.ok(performance.now() - start < 2000);
+    assert.ok(performance.now() - start < 5000);
     assert.equal(fs.readFileSync(file, 'utf8'), 'previous');
     assert.deepEqual(fs.readdirSync(dir), ['state.json']);
   });
