@@ -1,5 +1,4 @@
-// JSON.stringify leaves U+2028 and U+2029 as they are, and readline ends a line at each. The two
-// ends of every channel that carries one JSON message per line, with text that holds both (#768).
+// #768: readline ends a line at U+2028 and U+2029, which JSON.stringify leaves as they are.
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const http = require('node:http');
@@ -13,7 +12,6 @@ const { tempDir } = require('./support');
 const TEXT = 'one\u2028two\u2029three \u0085 \r\n \\u2028 "日本語"';
 const options = { timeout: 15000 };
 
-// A path that a server can listen on, on every system.
 let sockets = 0;
 const socketPath = (t) => (process.platform === 'win32' ? `\\\\.\\pipe\\worktabs-test-${process.pid}-${++sockets}` : path.join(tempDir(t), 's'));
 
@@ -37,6 +35,15 @@ test('text with line separators passes between the app and its agent in WSL, bot
   const echo = ['-e', 'process.stdin.pipe(process.stdout)'];
   const answer = await distro.request({ op: 'exec', command: process.execPath, args: echo, input: TEXT }, 5000);
   assert.equal(answer.stdout, TEXT);
+
+  // A Team reader takes its requests as lines too.
+  const output = [];
+  distro.on('output', (_name, text) => output.push(text));
+  const reader = "require('readline').createInterface({ input: process.stdin }).on('line', (line) => console.log(JSON.stringify(JSON.parse(line).key.length)))";
+  await distro.request({ op: 'start', name: 'reader', reader: true, command: process.execPath, args: ['-e', reader] }, 5000);
+  await distro.request({ op: 'readerInput', name: 'reader', request: { id: 1, key: TEXT } }, 5000);
+  await until(() => output.length);
+  assert.equal(output.join('').trim(), String(TEXT.length));
 
   const post = (route, body) => fetch(`http://127.0.0.1:${port}${route}`, {
     method: 'POST', body, signal: AbortSignal.timeout(5000),
