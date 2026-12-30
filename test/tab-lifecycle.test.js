@@ -1328,6 +1328,146 @@ test('a group close stops nothing else when a persistent stop fails or its tab r
   }
 });
 
+// Running SSH tabs, each with a stop of its own to answer, and what the user is told when a stop fails.
+async function setupGroup(names, overrides) {
+  const reports = [];
+  const f = setup({ groupStopFailed: (report) => reports.push(report), ...overrides });
+  const stops = [];
+  Object.assign(f.manager, { persistent: true, stopPersistentTab: (id) => {
+    const stop = { id, ...deferred() };
+    stops.push(stop);
+    return stop.promise;
+  } });
+  const tabs = names.map((name) => f.open(name));
+  for (const tab of tabs) await f.lifecycle.start(tab);
+  const runs = tabs.map((tab) => f.lifecycle.runs.get(tab.id));
+  // The host reports the editor's exit, before or after it acknowledges the stop.
+  const exit = (i) => f.lifecycle.exited(tabs[i].id, 0, runs[i]);
+  const answer = async (i, error) => {
+    const stop = stops.findLast(({ id }) => id === tabs[i].id);
+    if (error) stop.reject(error); else stop.resolve();
+    await flush();
+  };
+  return { ...f, tabs, ids: tabs.map((tab) => tab.id), reports, exit, answer, stopped: () => stops.map(({ id }) => id),
+    open: () => [...f.lifecycle.tabs.values()].map((tab) => tab.name) };
+}
+
+for (const failing of [0, 1, 2]) {
+  test(`a group close whose stop ${failing + 1} of 3 fails closes only the tabs that stopped, and a retry takes the rest`, async () => {
+    const f = await setupGroup(['a', 'b', 'c']);
+    const offline = new Error('offline');
+    const pending = f.lifecycle.closeTogether(f.ids, 'repo');
+    await flush();
+    for (let i = 0; i < failing; i++) { f.exit(i); await f.answer(i); }
+    await f.answer(failing, offline);
+    assert.equal(await pending, false);
+    assert.deepEqual(f.stopped(), f.ids.slice(0, failing + 1));
+    assert.deepEqual(f.open(), ['a', 'b', 'c'].slice(failing));
+    assert.deepEqual(f.reports, [{ failed: f.tabs[failing], error: offline, closed: f.tabs.slice(0, failing), restarted: [], untouched: f.tabs.slice(failing + 1) }]);
+    assert.ok(f.tabs.slice(failing).every((tab) => tab.server === 'running'));
+    const again = f.lifecycle.closeTogether(f.ids, 'repo');
+    await flush();
+    for (let i = failing; i < 3; i++) { f.exit(i); await f.answer(i); }
+    assert.equal(await again, true);
+    assert.deepEqual(f.stopped().slice(failing + 1), f.ids.slice(failing));
+    assert.deepEqual(f.open(), []);
+    assert.equal(f.reports.length, 1);
+    assert.equal(f.starts.length, 3, 'no editor starts again');
+  });
+}
+
+test('a group close leaves the local tabs open when a persistent stop fails', async () => {
+  const f = await setupGroup(['local', 'a', 'b']);
+  f.deps.managerFor = (tab) => (tab.name === 'local' ? { ...f.manager, persistent: false } : f.manager);
+  const pending = f.lifecycle.closeTogether(f.ids, 'repo');
+  await flush();
+  await f.answer(1);
+  await f.answer(2, new Error('offline'));
+  assert.equal(await pending, false);
+  assert.deepEqual(f.open(), ['local', 'b']);
+  assert.equal(f.tabs[0].server, 'running');
+  assert.deepEqual(f.reports[0].untouched, [f.tabs[0]]);
+});
+
+test('a group close takes a tab whose exit arrives after its stop was acknowledged', async () => {
+  const f = await setupGroup(['a', 'b']);
+  const pending = f.lifecycle.closeTogether(f.ids, 'repo');
+  await flush();
+  await f.answer(0);
+  f.exit(0);
+  await f.answer(1);
+  assert.equal(await pending, true);
+  assert.deepEqual(f.open(), []);
+});
+
+for (const startsAgain of [true, false]) {
+  for (const fails of [true, false]) {
+    test(`a group close leaves a stopped tab that was selected again meanwhile${startsAgain ? '' : ', even if it could not start'}${fails ? ', when a later stop fails' : ''}`, async () => {
+      const f = await setupGroup(['a', 'b']);
+      const pending = f.lifecycle.closeTogether(f.ids, 'repo');
+      await flush();
+      f.exit(0);
+      await f.answer(0);
+      const { start } = f.manager;
+      if (!startsAgain) f.manager.start = async () => { throw new Error('offline'); };
+      f.lifecycle.activate(f.ids[0]);
+      await f.lifecycle.starts.get(f.ids[0]);
+      f.manager.start = start;
+      await f.answer(1, fails && new Error('offline'));
+      assert.equal(await pending, !fails);
+      assert.deepEqual(f.open(), fails ? ['a', 'b'] : ['a']);
+      assert.equal(f.tabs[0].server, startsAgain ? 'running' : 'error');
+      if (fails) assert.deepEqual([f.reports[0].closed, f.reports[0].restarted], [[], [f.tabs[0]]]);
+      else assert.deepEqual(f.reports, []);
+    });
+  }
+}
+
+test('a group close leaves a tab that was reopened after its editor stopped', async () => {
+  const f = await setupGroup(['a', 'b']);
+  const pending = f.lifecycle.closeTogether(f.ids, 'repo');
+  await flush();
+  await f.answer(0);
+  f.lifecycle.closeNow([f.tabs[0]]);
+  const reopened = f.lifecycle.tabs.get(f.lifecycle.open(folder('a'), { activate: false, start: false }));
+  await f.answer(1);
+  assert.equal(await pending, true);
+  assert.deepEqual([...f.lifecycle.tabs.values()], [reopened]);
+});
+
+test('a group close goes on when a tab was closed on its own during its stop', async () => {
+  const f = await setupGroup(['a', 'b']);
+  const pending = f.lifecycle.closeTogether(f.ids, 'repo');
+  await flush();
+  f.lifecycle.closeNow([f.tabs[0]]);
+  await f.answer(0);
+  await f.answer(1);
+  assert.equal(await pending, true);
+  assert.deepEqual(f.open(), []);
+  assert.deepEqual(f.reports, []);
+});
+
+test('a group close that fails does not bring a stopped tab of the group to the front, which would start its editor', async () => {
+  for (const outside of [true, false]) {
+    const f = await setupGroup(['a', 'b', 'c']);
+    f.lifecycle.stop(f.tabs[2]);
+    const other = outside && f.lifecycle.open(folder('other'), { activate: false, start: false });
+    f.lifecycle.activate(f.ids[0]);
+    const before = f.starts.length;
+    const pending = f.lifecycle.closeTogether(f.ids, 'repo');
+    await flush();
+    f.exit(0);
+    await f.answer(0);
+    // The editor stopped, but the answer was lost.
+    f.exit(1);
+    await f.answer(1, new Error('offline'));
+    assert.equal(await pending, false);
+    assert.deepEqual(f.tabs.slice(1).map((tab) => tab.server), ['stopped', 'stopped']);
+    assert.equal(f.lifecycle.activeId, outside ? other : null);
+    assert.deepEqual(f.starts.slice(before).map(({ id }) => id), outside ? [other] : []);
+  }
+});
+
 test('a lost persistent SSH connection replaces the stale view and selecting the tab reconnects', async () => {
   const { lifecycle, events, manager, open, starts } = setup();
   manager.persistent = true;
