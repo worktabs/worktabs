@@ -20,24 +20,41 @@ function logFolders(homes, join = path.join) {
   return logAgents().flatMap(({ id, logs }) => logs.folders.map((folder) => ({ dir: join(homes[id], folder), kind: id, isLog: logs.isLog })));
 }
 
-/** @param {string} dir @param {LogFolder} folder the log folder `dir` is in @param {LogFile[]} out @param {AbortSignal} [signal] */
-async function walk(dir, folder, out, signal) {
+// A folder or log that is not there any more was deleted meanwhile, unless the whole log folder is
+// gone too: its drive may have gone away.
+/** @param {string} file @param {any} error @param {LogFolder} folder @param {(file: string, error: Error) => void} [failed] */
+async function leftOut(file, error, folder, failed) {
+  if (error.code !== 'ENOENT' || file === folder.dir) {
+    failed?.(file, error);
+    return;
+  }
+  await fs.promises.access(folder.dir).catch(() => failed?.(folder.dir, new Error('went away while it was listed')));
+}
+
+/**
+ * @param {string} dir @param {LogFolder} folder the log folder `dir` is in @param {LogFile[]} out
+ * @param {AbortSignal} [signal] @param {(file: string, error: Error) => void} [failed]
+ */
+async function walk(dir, folder, out, signal, failed) {
   signal?.throwIfAborted();
   let entries;
   try {
     entries = await fs.promises.readdir(dir, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    await leftOut(dir, error, folder, failed);
     return;
   }
   for (const entry of entries) {
     signal?.throwIfAborted();
     const file = path.join(dir, entry.name);
-    if (entry.isDirectory()) await walk(file, folder, out, signal);
+    if (entry.isDirectory()) await walk(file, folder, out, signal, failed);
     else if (entry.isFile() && folder.isLog(entry.name)) {
       try {
         const { size, mtimeMs } = await fs.promises.stat(file);
         out.push({ file, size, mtimeMs, kind: folder.kind });
-      } catch {}
+      } catch (error) {
+        await leftOut(file, error, folder, failed);
+      }
     }
   }
 }
@@ -54,9 +71,9 @@ function localSource({ env = process.env, home = os.homedir() } = {}) {
     id: 'local',
     dirs: folders.map(({ dir }) => dir),
     label: process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux',
-    async list(signal) {
+    async list(signal, failed) {
       const out = [];
-      for (const folder of folders) await walk(folder.dir, folder, out, signal);
+      for (const folder of folders) await walk(folder.dir, folder, out, signal, failed);
       return out;
     },
     async read(file, start, end, signal) {
@@ -83,8 +100,11 @@ function mountedPath(dir) {
 // One spelling of a Windows folder for comparisons.
 const windowsKey = (dir) => (dir ? path.win32.normalize(dir).replace(/\\+$/, '').toLowerCase() : '');
 
-// Lists the logs under the folders given as arguments, one "<size> <mtime> <path>" per line.
-const LIST_SCRIPT = 'for d; do [ -d "$d" ] && find "$d" -type f -name "*.jsonl" -printf "%s %T@ %p\\n"; done; true';
+// Lists the logs under the folders given as arguments, one "<size> <mtime> <path>" per line, and
+// "! <folder><tab><reason>" for one that find could not list in full, or "? <folder>" for a missing one.
+const LIST_SCRIPT = 'exec 3>&1; for d; do if [ -d "$d" ]; then '
+  + 'e=$(find "$d" -type f -name "*.jsonl" -printf "%s %T@ %p\\n" 2>&1 >&3) || printf "! %s\\t%s\\n" "$d" "$e"; '
+  + 'else echo "? $d"; fi; done; true';
 
 /**
  * A WSL distribution's logs, through the agent Worktabs already runs there. A log folder under
@@ -101,7 +121,7 @@ function wslSource(manager, { runtime = viewerRuntime, local = localSource().dir
   return {
     id: `wsl:${distro.toLowerCase()}`,
     label: `WSL · ${distro}`,
-    async list(signal) {
+    async list(signal, failed) {
       const homes = await runtime(manager);
       signal?.throwIfAborted();
       const folders = logFolders(homes, path.posix.join).filter(({ dir }) => !localKeys.has(windowsKey(mountedPath(dir))));
@@ -110,6 +130,9 @@ function wslSource(manager, { runtime = viewerRuntime, local = localSource().dir
       /** @type {LogFile[]} */
       const files = [];
       for (const line of out.split('\n')) {
+        const [dir, reason] = line.slice(2).split('\t');
+        if (line.startsWith('! ')) failed?.(dir, new Error(reason || 'find failed'));
+        if (line.startsWith('? ')) failed?.(dir, Object.assign(new Error('no such folder'), { code: 'ENOENT' }));
         const match = /^(\d+) ([\d.]+) (\/.+)$/.exec(line);
         if (!match) continue;
         const file = match[3];
