@@ -899,7 +899,7 @@ const OPS = {
     if (editors.get(tabId)?.name === name) terminals.get(tabId)?.send({ announce: true });
     return {};
   },
-  findEditor: async params => ({ terminalProfile: true, hostedSupported: true, browserInstaller: true, ...await findEditor(params) }),
+  findEditor: async params => ({ terminalProfile: true, hostedSupported: true, browserInstaller: true, hostedInteractions: true, ...await findEditor(params) }),
   // The user service can have a different PATH from an SSH login.
   hostedBrowser: () => require('./ssh-browser').browserStatus(process.env.PATH || ''),
   hosted,

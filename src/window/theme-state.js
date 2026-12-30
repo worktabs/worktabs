@@ -7,7 +7,7 @@ const { THEME_SCRIPT, savedTheme, sidebarTheme, windowBackground } = require('./
 // `views()`: { win, dialogView, harnessView, githubView }. `tabs`: the open tabs by id;
 // `activeId()`: the tab in front. `changed()`: the side bar is to be sent the new colors.
 // `sent(colors)`: the other pages that take them (the Harness view) are to be sent them.
-function createThemeState({ file, views, tabs, activeId, changed, systemDark = () => false, sent = (_colors) => {} }) {
+function createThemeState({ file, views, tabs, activeId, changed, remoteTheme = (_tab) => null, systemDark = () => false, sent = (_colors) => {} }) {
   // null until a tab's theme has been read, when the pages are light or dark as the system is.
   let theme = load();
 
@@ -50,7 +50,7 @@ function createThemeState({ file, views, tabs, activeId, changed, systemDark = (
   // front or not, so switching to it shows its theme at once.
   async function read(tab) {
     if (tab.server !== 'running') return;
-    const result = await tab.view.webContents.executeJavaScript(THEME_SCRIPT).catch(() => null);
+    const result = await (remoteTheme(tab) ?? tab.view.webContents.executeJavaScript(THEME_SCRIPT)).catch(() => null);
     const colors = sidebarTheme(result);
     if (!colors || tabs.get(tab.id) !== tab) return;
     tab.theme = colors;

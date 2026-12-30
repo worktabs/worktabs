@@ -5,8 +5,10 @@ function hostedPage(win) {
   const screen = doc.querySelector('img');
   const input = doc.querySelector('textarea');
   const error = doc.querySelector('output');
+  const enhanced = new URLSearchParams(win.location?.search).has('enhanced');
   const keys = new Map();
   const view = win.crypto.randomUUID();
+  let composing = null;
   let width, height, failed = false, pending = 0, move = null, pressed = null;
 
   function fail(reason) {
@@ -33,12 +35,36 @@ function hostedPage(win) {
     } catch (reason) { fail(reason); }
   }
 
+  // Keep the paste ahead of subsequent typing and focus changes while a PNG
+  // is being read. A late copy must never write after the viewer lost focus.
+  let transfer, focus = 0;
+  function notify(selector) {
+    const notice = doc.querySelector(selector);
+    notice.hidden = false;
+    win.setTimeout(() => { notice.hidden = true; }, 4000);
+  }
+
+  function clipboard(task) {
+    if (failed || !width) return;
+    // A paste event during a copy still contains the previous clipboard.
+    if (transfer) return notify('#clipboard-busy');
+    transfer = task(focus).catch(() => notify('#clipboard-error')).finally(() => { transfer = null; });
+  }
+
   function send(message) {
     // A stalled connection must not build an unbounded queue of keystrokes.
     if (failed || !width) return;
     if (pending >= 64) return fail(null);
     pending++;
-    win.hosted.request(message).catch(fail).finally(() => pending--);
+    const deliver = () => win.hosted.request(message);
+    return (transfer ? transfer.then(deliver) : deliver()).catch(fail).finally(() => pending--);
+  }
+
+  // The operating system positions the candidate window relative to this
+  // local field. Its coordinates are viewer pixels, even for a scaled image.
+  function anchor(x, y) {
+    input.style.left = Math.max(0, Math.min(x, win.innerWidth - 16)) + 'px';
+    input.style.top = Math.max(0, Math.min(y, win.innerHeight - 20)) + 'px';
   }
 
   const modifiers = e => Number(e.altKey) | (e.ctrlKey << 1) | (e.metaKey << 2) | (e.shiftKey << 3);
@@ -58,6 +84,9 @@ function hostedPage(win) {
     }
     move = null;
     if (event === 'mousePressed') {
+      // Finish conversion before the click changes the remote selection.
+      if (composing) input.blur();
+      anchor(e.clientX, e.clientY);
       input.focus();
       pressed = msg;
     } else if (event === 'mouseReleased') pressed = null;
@@ -83,7 +112,22 @@ function hostedPage(win) {
       send({ type: 'text', text: e.key });
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyV') return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      if (e.code === 'KeyV') {
+        if (enhanced) input.focus();
+        return;
+      }
+      if (enhanced && e.code === 'KeyC' && e.isTrusted) {
+        e.preventDefault();
+        if (!e.repeat) clipboard(async start => {
+          const text = await win.hosted.request({ type: 'copy', shift: e.shiftKey });
+          if (typeof text === 'string' && text && text.length <= 1024 * 1024 && start === focus && doc.hasFocus()) {
+            await win.navigator.clipboard.writeText(text);
+          }
+        });
+        return;
+      }
+    }
     e.preventDefault();
     const msg = { type: 'key', event: 'keyDown', key: e.key, code: e.code, keyCode: e.keyCode,
       modifiers: modifiers(e), repeat: e.repeat };
@@ -96,21 +140,50 @@ function hostedPage(win) {
     keys.delete(e.code);
   });
   win.addEventListener('blur', () => {
+    focus++;
     for (const msg of keys.values()) send({ ...msg, event: 'keyUp', modifiers: 0, repeat: false });
     keys.clear();
+    if (composing) send({ type: 'composition', text: '' });
+    composing = null;
     if (pressed) send({ ...pressed, event: 'mouseReleased', buttons: 0, modifiers: 0 });
     pressed = move = null;
   });
 
-  // The local IME owns composition. Send only its committed text, once.
+  // Keep the OS conversion UI local and mirror its uncommitted text in
+  // Chromium. Only compositionend commits the result.
+  input.addEventListener('compositionupdate', e => {
+    if (!enhanced || !e.data) return;
+    const first = !composing;
+    const active = composing ??= {};
+    const reply = send({ type: 'composition', text: e.data });
+    if (first) reply?.then(point => {
+      if (point && composing === active) anchor(point.x * win.innerWidth / width, point.y * win.innerHeight / height);
+    });
+  });
   input.addEventListener('compositionend', e => {
     if (e.data) send({ type: 'text', text: e.data });
+    else if (composing) send({ type: 'composition', text: '' });
+    composing = null;
   });
   input.addEventListener('input', e => { if (!e.isComposing) input.value = ''; });
   input.addEventListener('paste', e => {
     e.preventDefault();
     const text = e.clipboardData.getData('text/plain');
-    if (text) send({ type: 'text', text });
+    if (!enhanced) {
+      if (text) send({ type: 'text', text });
+      return;
+    }
+    const image = Array.from(e.clipboardData.files).find(file => file.type === 'image/png');
+    clipboard(async start => {
+      if (image) {
+        if (image.size > 8 * 1024 * 1024) throw new Error();
+        const png = new win.Uint8Array(await image.arrayBuffer()).toBase64();
+        if (start === focus) await win.hosted.request({ type: 'paste', png });
+      } else if (text) {
+        if (text.length > 1024 * 1024) throw new Error();
+        await win.hosted.request({ type: 'paste', text });
+      }
+    });
   });
   refresh();
 }

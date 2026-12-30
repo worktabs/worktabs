@@ -427,6 +427,11 @@ class WslCodeServerManager extends InstanceManager {
         await this.wsl.writeDirect(`${this.base}/bin/${file}`, await fs.promises.readFile(source));
       }
     }
+    if (this.hosted) {
+      const { hostedChatScripts } = require('../conversations/immersive-chat');
+      const { THEME_SCRIPT } = require('../window/theme');
+      await this.wsl.writeDirect(`${this.base}/bin/ssh-chat.json`, JSON.stringify({ ...hostedChatScripts, theme: THEME_SCRIPT }));
+    }
     const hookPort = await this.wsl.startAgent(node, agentFile, this.hooks.token, this.persistent ? this.sshOwner() : undefined);
     if (this.persistent) this.hooks.token = this.wsl.agent.hookToken;
     await this.wsl.writeFile(`${this.base}/bin/claude-wrap`, await fs.promises.readFile(WRAP_SOURCE), 0o755);
@@ -720,7 +725,8 @@ class WslCodeServerManager extends InstanceManager {
         managed, shareSettings, sshTerminal: this.host ? terminals : undefined,
         wrapperOptions: { node: this.nodeExe, platform: 'linux', arch: this.arch === 'amd64' ? 'x64' : 'arm64', deliveryKey: this.deliveryKey?.(tabId) },
       });
-      instance = { key, port, tunnel: null, started: false, stopping: false, output: '', shared, owner };
+      instance = { key, port, tunnel: null, started: false, stopping: false, output: '', shared, owner,
+        hostedInteractions: this.hosted && remote?.hostedInteractions === true };
       this.instances.set(tabId, instance);
       const { sessionKey, cookie } = existing ? launchAuthentication(tabId, existing.sessionKey) : this.runtime.authentication(tabId);
       await fs.promises.mkdir(path.dirname(this.logFile(tabId)), { recursive: true });
