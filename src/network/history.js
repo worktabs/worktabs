@@ -47,8 +47,6 @@ const MAX_UNPACKED = 128 * 1024 * 1024;
 const FLUSH_DELAY = 1000;
 // After a failure. A try can block the app for a moment.
 const RETRY_DELAY = 10_000;
-// How Windows refuses to replace a file that another program holds. It can still allow an append.
-const HELD = ['EPERM', 'EACCES', 'EBUSY'];
 
 const OUTCOMES = ['ok', 'closed', 'rejected', 'error', 'handoff'];
 const SOURCE_KINDS = ['app', 'workload', 'unknown'];
@@ -263,8 +261,9 @@ function createHistory({ dir, analyze, limit = LIMIT, rotateAt = ROTATE, maxAge 
       added = 0;
     } catch (error) {
       failed(error);
-      // Not on a full disk: each try would add another part of the records.
-      if (HELD.includes(error.code)) append();
+      // The file may still take an append, as a held one can on Windows. On a full disk, each try
+      // would add another part of the records.
+      if (!['ENOSPC', 'EDQUOT'].includes(error.code)) append();
       retry();
     }
   }
