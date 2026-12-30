@@ -3,6 +3,9 @@ const { EventEmitter } = require('node:events');
 const path = require('node:path');
 const test = require('node:test');
 const { createWindow, loadPages, followWindow } = require('../src/window/window-startup');
+const { createCloseGuard } = require('../src/window/window-close');
+const { createWindowLayout } = require('../src/window/window-layout');
+const { tempDir } = require('./support');
 
 function setup(hidden = false) {
   const events = [];
@@ -84,14 +87,60 @@ test('page recovery refreshes the header without restoring the session twice', (
     'load harness-view', 'reset', 'sync', 'header:counts']);
 });
 
-test('closing saves the layout before the guard and detaches display and theme listeners on closed', () => {
+test('closing asks the guard, saves the layout, and detaches display and theme listeners on closed', () => {
   const { win, nativeTheme, windowLayout, events } = setup();
   events.length = 0;
   followWindow(win, windowLayout, { onClose: () => events.push('guard') });
   win.emit('move');
   win.emit('close');
-  assert.deepEqual(events, ['save', 'guard']);
+  assert.deepEqual(events, ['guard', 'save']);
   win.emit('closed');
   assert.equal(events.at(-1), 'unfollow');
   assert.equal(nativeTheme.listenerCount('updated'), 0);
+});
+
+// A window with unsaved work whose layout file is a folder, so every write fails. `answer`: 0
+// quits, 1 cancels.
+function unwritable(t, answer) {
+  const { win } = setup();
+  const frame = { x: 1, y: 2, width: 900, height: 700 };
+  Object.assign(win, { isMinimized: () => false, isMaximized: () => false, isFullScreen: () => false, getNormalBounds: () => frame });
+  const logged = [];
+  const layout = createWindowLayout({ file: tempDir(t), screen: {}, views: () => ({ win }), tabs: new Map(), log: (line) => logged.push(line) });
+  const asked = [];
+  let left = 0;
+  const close = () => {
+    const event = { prevented: false, preventDefault() { this.prevented = true; } };
+    win.emit('close', event);
+    if (!event.prevented) left += 1;
+    return event;
+  };
+  followWindow(win, { ...layout, follow: () => () => {} }, createCloseGuard({
+    cancelDialogs() {}, risks: async () => ['1 file is not saved.'], beforeClose: async () => {}, close,
+    messageBox: async (options) => { asked.push(options.detail); return { response: answer }; },
+  }));
+  return { win, close, asked, logged, left: () => left };
+}
+
+test('a layout that cannot be saved does not keep the question about unsaved work from coming (#766)', async (t) => {
+  const kept = unwritable(t, 1);
+  assert.equal(kept.close().prevented, true);
+  await new Promise(setImmediate);
+  assert.deepEqual(kept.asked, ['1 file is not saved.']);
+  assert.equal(kept.left(), 0);
+  assert.equal(kept.logged.length, 1);
+  assert.match(kept.logged[0], /window\.json|EISDIR|EPERM|EACCES/);
+  const quit = unwritable(t, 0);
+  quit.close();
+  await new Promise(setImmediate);
+  assert.equal(quit.left(), 1);
+});
+
+test('a layout that cannot be saved after moving or resizing is logged, not thrown from the timer (#766)', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { win, logged } = unwritable(t, 1);
+  win.emit('resize');
+  win.emit('move');
+  t.mock.timers.tick(500);
+  assert.equal(logged.length, 1);
 });

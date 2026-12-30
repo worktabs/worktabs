@@ -58,7 +58,8 @@ function restoredWindowState(saved, screen, platform = process.platform) {
 }
 
 // `views()`: { win, sidebar, dialogView, harnessView }, once the window is made.
-function createWindowLayout({ file, screen, views, tabs, view = () => 'code', header = () => ({ mode: 'code', open: false, empty: null, startup: null, reveal: null }) }) {
+function createWindowLayout({ file, screen, views, tabs, view = () => 'code', header = () => ({ mode: 'code', open: false, empty: null, startup: null, reveal: null }),
+  log = (line) => console.error(line) }) {
   // Whether the window was maximized the last time it was saved; a minimized window cannot tell.
   let maximized = false;
   // The width the side bar's edge was dragged to, or null for the default one, which a double
@@ -156,13 +157,18 @@ function createWindowLayout({ file, screen, views, tabs, view = () => 'code', he
     };
   }
 
+  // Writes window.json. A failed write is logged, not thrown.
   function save() {
     const { win } = views();
     if (!win || win.isDestroyed()) return;
     if (!win.isMinimized()) maximized = win.isMaximized();
     const { x, y, width, height } = measure(win);
     const state = { x, y, width, height, maximized, ...widths, ...(sidebarWidth === null ? {} : { sidebarWidth }) };
-    fs.writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`);
+    try {
+      fs.writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`);
+    } catch (error) {
+      log(`Could not save the window layout: ${error.message}`);
+    }
   }
 
   function shownWidth(windowWidth) {

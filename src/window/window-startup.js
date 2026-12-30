@@ -95,8 +95,9 @@ function followWindow(win, windowLayout, closeGuard) {
   win.on('unmaximize', saveSoon);
   win.on('close', (event) => {
     clearTimeout(saveTimer);
-    windowLayout.save();
+    // Ask before saving: an error in the save would skip the question about unsaved work.
     closeGuard.onClose(event);
+    windowLayout.save();
   });
   win.on('closed', unfollow);
 }

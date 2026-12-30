@@ -105,6 +105,19 @@ test('the first switch inherits the live width, then each choice keeps its own a
   assert.equal(win.getNormalBounds().width, 1260);
 });
 
+test('a save that fails once is logged, and the next one writes the layout (#766)', (t) => {
+  const { layout, saved } = changingWindow(t);
+  const log = t.mock.method(console, 'error', () => {});
+  const write = t.mock.method(fs, 'writeFileSync', () => { throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); });
+  layout.save();
+  assert.equal(layout.resetWidth() > 0, true);
+  assert.equal(log.mock.callCount(), 2);
+  write.mock.restore();
+  assert.equal(saved().maximized, undefined);
+  layout.save();
+  assert.equal(saved().maximized, false);
+});
+
 test('fractional display scaling never accumulates a size change across switches', (t) => {
   const { win, layout, frame, press, saved } = changingWindow(t, { chatWidth: 780, codeWidth: 1340 });
   win.setBounds = ({ x, y, width, height }) => Object.assign(frame, { x, y, width: width + 1, height: height + 1 });
