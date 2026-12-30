@@ -58,6 +58,20 @@ test('content staged without touching the file shows, and staging the file as it
   assert.deepEqual(await read(), { ...reviewed, staged: [`${blob} README.md`] });
 });
 
+test('background reads leave the index alone, so a git command of the user can lock it (#776)', async (t) => {
+  const repo = makeRepo(tempDir(t));
+  // A file with a new time and the same content makes git status write the index, if it may.
+  const later = new Date(Date.now() + 60 * 1000);
+  fs.utimesSync(path.join(repo, 'README.md'), later, later);
+  fs.writeFileSync(path.join(repo, 'new.txt'), 'new\n');
+  const index = path.join(repo, '.git', 'index');
+  const before = fs.readFileSync(index);
+  assert.deepEqual((await readChanges(repo, { git: runGit, stat })).files, ['new.txt']);
+  assert.equal((await readWorktreeFacts(repo, { git: runGit, stat })).uncommitted, 1);
+  assert.equal((await readWorktreeCounts(repo, runGit)).uncommitted, 1);
+  assert.deepEqual(fs.readFileSync(index), before);
+});
+
 test('a worktree\'s facts come from git and the times of its changed files', async (t) => {
   const dir = tempDir(t);
   const repo = makeRepo(dir);
