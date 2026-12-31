@@ -105,7 +105,7 @@ All 12 reports of [round 6](https://github.com/worktabs/worktabs/issues/764) nee
    **Concerns, as before.** Limits of the old code that stay. Say how you know that the old code has them.
    ```
 
-2. Run `node scripts/evidence.js check <folder> <report.md> <PR number>` in the task worktree and fix what it names. It compares the table, the head, the headings, failed checks and the runs on macOS. It cannot judge the sentences.
+2. Run `node scripts/evidence.js check <folder> <report.md> <PR number>` in the task worktree and fix what it names. It compares the table, the head, the headings, failed checks and the runs on macOS. It cannot judge the sentences, or whether they were filled in at all.
 3. Give the draft, the evidence folder, the log, the verdicts and the diff to a fresh subagent. Ask for three lists: sentences that the evidence does not support as written, findings and limits in the log or a verdict that the draft leaves out, and concerns under the wrong one of the two headings. Words such as "all", "each", "same", "never" and "no effect" need a run or a reading that covers that much. Correct the draft and run step 2 again.
 4. Post the report as a comment on the PR before the merge, and give the same content in chat. A chat message alone can be lost when the session is summarized.
 

@@ -4,7 +4,7 @@ Reference for the [round](../../.agents/playbooks/refactoring-round.md) and [dis
 
 ## Choose by the change
 
-Except for a change to tests only, first compare the old and new code on the same inputs and count the differences. Load both versions from Git. Cover boundaries, missing and empty values, and random input. For async code, vary the order, cancellation and retries, and compare the order and number of side effects. Compare public APIs, saved data and messages too. For a fix, list the inputs that should differ before you run the comparison.
+Except for a change to tests only, first compare the old and new code on the same inputs and count the differences. Load the old version from Git and the new one from the worktree, so that the [evidence](#keep-the-evidence) names what ran. Cover boundaries, missing and empty values, and random input. For async code, vary the order, cancellation and retries, and compare the order and number of side effects. Compare public APIs, saved data and messages too. For a fix, list the inputs that should differ before you run the comparison.
 
 Then prove that the comparison can fail. Run it against a copy with a planted mistake, as in [V2](#v2-prove-that-the-tests-can-fail). Print the settings that the comparison depends on, such as the time zone, and confirm that they took effect. This applies to every comparison. The V2 entries in the table below ask for the same proof of the tests that stay in the repository.
 
@@ -75,9 +75,9 @@ node scripts/evidence.js add <folder> "Comment review" HEAD "2 findings, both fi
 node scripts/evidence.js table <folder>
 ```
 
-- `run` and `fails` keep the whole output and take the counts of `node --test` from it. `fails` is for a check that should fail. Read its output, because it can also fail for another reason. `add` is for a check without a command, such as a review or a verdict. Name the commit that the check saw, not the one you are on now. Add the result of `mac.yml` as `macOS`, starting with `success` or `failure`. A verdict that failed starts with `FAIL`. A second result under the same name replaces the first in the table.
+- `run` and `fails` keep the whole output and take the counts of `node --test` from it. `fails` is for a check that should fail. Read its output, because it can also fail for another reason. `add` is for a check without a command, such as a review or a verdict. Name the commit that the check saw, not the one you are on now. Add the result of `mac.yml` as `macOS`, starting with its conclusion, such as `success` or `cancelled`. A verdict that failed starts with `FAIL`. A second result under the same name replaces the first in the table.
 - The column **Files changed since** compares the content that the check saw with the current commit. Repeat `npm test` and the static checks if it names any file. For another check, repeat it if it runs or reads one of these files, or if you cannot tell. Otherwise give the reason in the report. Files outside the worktree and ignored files, such as `node_modules` and `native/worktabs-core`, are not tracked. Repeat a check if you change its script or one of those.
-- The script records what is in the worktree, not what a command loads. Let a comparison load the new version from the worktree, and print the commit of the old one.
+- The script records what is in the worktree, not what a command loads. So print the commit of the old version that a comparison loads.
 - The script looks in new test lines for common calls such as `spawn`, `kill`, `chmod` and `process.platform`, and then asks for `mac.yml`. It does not find every case. A test like that from [#782](https://github.com/worktabs/worktabs/pull/782) passed on Windows and Ubuntu and never ended on macOS.
 
 ## Traps in this repository

@@ -76,13 +76,12 @@ async function run(folder, name, command, shouldFail) {
   const output = `${name.replace(/[^\w.-]+/g, '-')}-${tree.slice(0, 7)}-${Date.now()}.txt`;
   let text = '';
   // npm is a script on Windows, which only a shell starts.
-  const child = process.platform === 'win32' && /^np[mx]$/.test(command[0])
-    ? spawn(command.join(' '), { shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
-    : spawn(command[0], command.slice(1), { stdio: ['ignore', 'pipe', 'pipe'] });
-  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (part) => { text += part; });
-  const code = await new Promise((resolve) => {
-    child.on('error', (error) => { text += error.message; resolve(null); }).on('close', (status) => resolve(status ?? 1));
-  });
+  const shell = process.platform === 'win32' && /^np[mx]$/.test(command[0]);
+  const code = await new Promise((resolve, reject) => {
+    const child = spawn(shell ? command.join(' ') : command[0], shell ? [] : command.slice(1), { shell, stdio: ['ignore', 'pipe', 'pipe'] });
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (part) => { text += part; });
+    child.on('error', reject).on('close', (status) => resolve(status ?? 1));
+  }).catch((error) => { text += error.message; return null; });
   fs.writeFileSync(path.join(folder, output), text);
   /** @type {Entry} */
   const entry = { name, result: outcome(text, code), ok: (code === 0) !== shouldFail, commit, tree, clean: tree === git(['rev-parse', `${commit}^{tree}`]), command, output };
@@ -105,7 +104,7 @@ function changed(from) {
 
 /** The changed tests with new lines that can behave differently on macOS. @param {string} base */
 function systemTests(base) {
-  return git(['diff', '-U0', '--no-prefix', '--no-ext-diff', `${base}...HEAD`, '--', ':/test/']).split(/^diff --git .*$/m)
+  return git(['diff', '-U0', '--no-prefix', '--no-ext-diff', '--no-color', `${base}...HEAD`, '--', ':/test/']).split(/^diff --git .*$/m)
     .filter((part) => part.split('\n').some((line) => /^\+(?!\+\+)/.test(line) && SYSTEM.test(line)))
     .map((part) => (/^\+\+\+ (.+?)\t?$/m.exec(part) || [])[1]);
 }
@@ -157,7 +156,9 @@ async function main([action, folder, ...rest]) {
     if (!entry.ok) process.exitCode = 1;
   } else if (action === 'add' && rest.length === 3) {
     const [name, commit, result] = rest;
-    append(folder, { name, result, ok: !/^fail(ure)?\b/i.test(result), commit: git(['rev-parse', '--verify', `${commit}^{commit}`]), tree: git(['rev-parse', `${commit}^{tree}`]), clean: true });
+    // A macOS run that never ends is `cancelled`, not a failure.
+    const ok = name === 'macOS' ? /^success\b/i.test(result) : !/^fail(ed|ure)?\b/i.test(result);
+    append(folder, { name, result, ok, commit: git(['rev-parse', '--verify', `${commit}^{commit}`]), tree: git(['rev-parse', `${commit}^{tree}`]), clean: true });
   } else if ((action === 'table' && folder) || (action === 'check' && rest.length === 2)) {
     const [file, pr] = action === 'check' ? rest : [];
     const { table, problems, older } = file
