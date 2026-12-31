@@ -61,25 +61,13 @@ function createUsagePanel(request, send) {
       });
     }
   }
-  // The view is a per-viewer convenience, like Activity's period; storage may be unavailable.
-  function storedView() {
-    try {
-      const value = JSON.parse(localStorage.getItem('usageView'));
-      return typeof value === 'string' && Object.hasOwn(VIEWS, value) ? value : 'usage';
-    } catch {
-      return 'usage';
-    }
-  }
   byId('usage-settings').addEventListener('click', () => send({ type: 'usage-settings' }));
-  press(views, storedView());
+  const storedView = loadStored('usageView', 'usage');
+  press(views, Object.hasOwn(VIEWS, storedView) ? storedView : 'usage');
   for (const button of views.querySelectorAll('button')) {
     button.addEventListener('click', () => {
       press(views, button.value);
-      try {
-        localStorage.setItem('usageView', JSON.stringify(button.value));
-      } catch {
-        // Not remembered; the column still follows the choice.
-      }
+      store('usageView', button.value);
       draw();
     });
   }

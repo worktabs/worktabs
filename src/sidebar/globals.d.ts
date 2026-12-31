@@ -5,6 +5,8 @@
 declare const translator: typeof import('../i18n/translate.js').translator;
 declare const AGENT_NAMES: typeof import('../agents/agent-names.js').AGENT_NAMES;
 declare const textElementFor: typeof import('../text-element.js').textElementFor;
+declare const loadStored: typeof import('../stored-choice.js').loadStored;
+declare const store: typeof import('../stored-choice.js').store;
 declare const runPending: typeof import('../button-feedback.js').runPending;
 declare const showKeyPresses: typeof import('../button-feedback.js').showKeyPresses;
 declare const createSessionDates: typeof import('./session-dates.js').createSessionDates;

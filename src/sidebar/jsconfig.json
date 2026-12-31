@@ -14,6 +14,7 @@
     "../agents/agent-names.js",
     "../button-feedback.js",
     "../text-element.js",
+    "../stored-choice.js",
     "time.js",
     "session-dates.js",
     "checks.js",

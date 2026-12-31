@@ -7,6 +7,8 @@ declare const translator: typeof import('../i18n/translate.js').translator;
 declare const AGENT_NAMES: typeof import('../agents/agent-names.js').AGENT_NAMES;
 declare const runPending: typeof import('../button-feedback.js').runPending;
 declare const showKeyPresses: typeof import('../button-feedback.js').showKeyPresses;
+declare const loadStored: typeof import('../stored-choice.js').loadStored;
+declare const store: typeof import('../stored-choice.js').store;
 declare const createPageTheme: typeof import('../sidebar/page-theme.js').createPageTheme;
 declare const createSessionDates: typeof import('../sidebar/session-dates.js').createSessionDates;
 declare const activityText: typeof import('../sidebar/time.js').activityText;

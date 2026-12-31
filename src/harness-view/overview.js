@@ -57,19 +57,10 @@ function createSessionList(reveal, dismiss) {
   let watching = false;
   let hovering = false;
   let origin = 0;
-  let period = storedPeriod();
+  const storedPeriod = loadStored('activityPeriod', activityAxis.defaultPeriod);
+  let period = Object.hasOwn(activityAxis.periods, storedPeriod) ? storedPeriod : activityAxis.defaultPeriod;
   // Percent of the track for the narrowest visible interval, measured with the ticks.
   let minWidth = 0;
-
-  // The period is a per-viewer convenience, like the sidebar's folds; storage may be unavailable.
-  function storedPeriod() {
-    try {
-      const value = JSON.parse(localStorage.getItem('activityPeriod'));
-      return typeof value === 'string' && Object.hasOwn(activityAxis.periods, value) ? value : activityAxis.defaultPeriod;
-    } catch {
-      return activityAxis.defaultPeriod;
-    }
-  }
 
   const LEGENDS = {
     '30m': () => t('Last 30 minutes · Solid bars show work, stripes show waits. Blank time has no observed interval.'),
@@ -197,11 +188,7 @@ function createSessionList(reveal, dismiss) {
   for (const button of periods) {
     button.addEventListener('click', () => {
       choosePeriod(button.value);
-      try {
-        localStorage.setItem('activityPeriod', JSON.stringify(period));
-      } catch {
-        // Not remembered; the view still follows the choice.
-      }
+      store('activityPeriod', period);
       draw(true);
     });
   }

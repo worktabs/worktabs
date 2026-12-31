@@ -161,25 +161,6 @@ function visibleChecks(checks, now) {
 const { approvedOf, hasBranchPage, madeFrom, pullBranches, pullOf, pullChecks, headChecks, checksRunning } =
   createPullSelectors({ state, model: sidebarModel, checks: { recentChecks: visibleChecks, ownChecks } });
 
-// What is expanded or folded is a per-viewer convenience; storage may be unavailable. A value
-// missing or of another type than the fallback gives the fallback.
-function loadStored(key, fallback) {
-  try {
-    const value = JSON.parse(localStorage.getItem(key));
-    return typeof value === typeof fallback && Array.isArray(value) === Array.isArray(fallback) ? value : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function store(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Not persisted; the tree still works for this session.
-  }
-}
-
 function saveExpanded() {
   store('expanded', [...state.expanded]);
 }

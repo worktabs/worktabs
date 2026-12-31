@@ -21,26 +21,13 @@ function createStalledCard(request, send) {
   let data = null;
   let watching = false;
   let clock;
-  let collapsed = storedCollapsed();
-
-  // Folded or not is a per-viewer convenience, like Activity's period; storage may be unavailable.
-  function storedCollapsed() {
-    try {
-      return localStorage.getItem('stalledCollapsed') === 'true';
-    } catch {
-      return false;
-    }
-  }
+  let collapsed = loadStored('stalledCollapsed', false);
 
   function setCollapsed(value) {
     collapsed = value;
     toggle.setAttribute('aria-expanded', String(!collapsed));
     list.hidden = collapsed;
-    try {
-      localStorage.setItem('stalledCollapsed', String(collapsed));
-    } catch {
-      // Not remembered; the card still follows the choice.
-    }
+    store('stalledCollapsed', collapsed);
   }
 
   function element(tag, className, text = '') {

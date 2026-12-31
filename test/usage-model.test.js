@@ -297,7 +297,7 @@ function panel({ storage = new Map(), names = {} } = {}) {
     localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
     setInterval: (fn) => { clock = fn; return 1; }, clearInterval: () => { clock = null; },
   });
-  for (const file of ['../local-date.js', 'usage-model.js', 'time-model.js', 'pull-model.js', 'usage.js']) {
+  for (const file of ['../stored-choice.js', '../local-date.js', 'usage-model.js', 'time-model.js', 'pull-model.js', 'usage.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/harness-view', file), 'utf8'), context, { filename: file });
   }
   const view = context.createUsagePanel(() => requests++, (message) => sent.push({ ...message }));
