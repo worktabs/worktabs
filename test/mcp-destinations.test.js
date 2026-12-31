@@ -6,8 +6,9 @@ const http = require('node:http');
 const { once } = require('node:events');
 const path = require('node:path');
 const test = require('node:test');
-const { tempDir } = require('./support');
+const { git, makeRepo, tempDir } = require('./support');
 const { ConversationStore } = require('../src/conversations/conversation-store');
+const { destinations } = require('../src/mcp/destinations');
 const { startLocalMcp } = require('../src/mcp/server');
 const { excludedFolders } = require('../src/mcp/excluded-folders');
 const { LocalMcpSettings } = require('../src/mcp/settings');
@@ -126,6 +127,60 @@ test('no destination is listed while an excluded path cannot be looked up', asyn
   grants.clients[0].access.exclude = [stuck];
   fs.writeFileSync(file, JSON.stringify(grants));
   assert.equal((await use('list_new_destinations')).total, 0);
+});
+
+test('an excluded worktree stays hidden once its tab is closed, however the tab was opened', async (t) => {
+  const dir = fs.realpathSync.native(tempDir(t));
+  const repo = makeRepo(dir);
+  const [kept, out] = ['kept', 'out'].map((name) => {
+    const folder = path.join(dir, name);
+    git(repo, 'worktree', 'add', '-q', '-b', name, folder);
+    fs.mkdirSync(path.join(folder, 'src'));
+    return folder;
+  });
+  const link = path.join(dir, 'link');
+  fs.symlinkSync(out, link, 'junction');
+  const hosts = createNewHosts({ dir, schedule: () => 1, cancel: () => {} });
+  hosts.load();
+  /** @type {Map<string, any>} */
+  const tabs = new Map();
+  const opened = { own: out, link, subfolder: path.join(out, 'src'), 'kept-own': kept, 'kept-subfolder': path.join(kept, 'src') };
+  for (const [name, folder] of Object.entries(opened)) {
+    const root = name.startsWith('kept') ? kept : out;
+    tabs.set(name, { id: name, folder, repo, root });
+    hosts.seen({ ...row(`${name}.example`, tab(folder, repo)), root });
+    // As an earlier version saved it.
+    hosts.seen(row(`${name}-old.example`, tab(folder, repo)));
+  }
+  const listed = async (/** @type {string[]} */ exclude, from = hosts) => {
+    await excludedFolders.settle(exclude, tabs.values(), 30000);
+    const [list] = destinations({ tabs, hosts: from, recording: () => true }).tools({ id: 'closed', access: { preset: 'send', exclude }, workspaces: [] });
+    return list.run({}).destinations.map((/** @type {any} */ item) => item.host.replace('.example', '')).sort();
+  };
+  const keptHosts = ['kept-own', 'kept-own-old', 'kept-subfolder', 'kept-subfolder-old'];
+  const all = Object.keys(opened).flatMap((name) => [name, `${name}-old`]).sort();
+  assert.deepEqual(await listed([out]), keptHosts);
+  tabs.clear();
+  // Of a closed tab, an old entry does not tell which worktree it was.
+  assert.deepEqual(await listed([out]), ['kept-own', 'kept-subfolder']);
+  assert.deepEqual(await listed([]), all);
+  assert.deepEqual(await listed([repo]), []);
+  // A whole repository is told by what an old entry has too.
+  const other = makeRepo(dir, 'other');
+  assert.deepEqual(await listed([other]), all);
+  assert.deepEqual(await listed([other, out]), ['kept-own', 'kept-subfolder']);
+
+  // A link that leads elsewhere now, a worktree that is gone, and a new start change nothing.
+  fs.rmSync(link);
+  fs.symlinkSync(kept, link, 'junction');
+  tabs.set('link', { id: 'link', folder: link, repo, root: kept });
+  assert.deepEqual(await listed([out]), ['kept-own', 'kept-subfolder', 'link-old']);
+  tabs.clear();
+  git(repo, 'worktree', 'remove', '--force', out);
+  hosts.close();
+  const again = createNewHosts({ dir, schedule: () => 1, cancel: () => {} });
+  again.load();
+  assert.deepEqual(await listed([out], again), ['kept-own', 'kept-subfolder']);
 });
 
 test('View only lists them without marking, and a grant made by hand gets neither', async (t) => {
