@@ -169,6 +169,16 @@ test('an excluded worktree stays hidden once its tab is closed, however the tab 
   const other = makeRepo(dir, 'other');
   assert.deepEqual(await listed([other]), all);
   assert.deepEqual(await listed([other, out]), ['kept-own', 'kept-subfolder']);
+  // A folder in WSL cannot be a worktree here.
+  assert.deepEqual(await listed(['\\\\wsl.localhost\\Ubuntu\\home\\me\\notes']), all);
+
+  // Its repository was not known yet when the tab reached the host.
+  hosts.seen({ ...row('early.example', tab(kept, null)), root: kept });
+  assert.deepEqual(await listed([out]), ['kept-own', 'kept-subfolder']);
+  tabs.set('early', { id: 'early', folder: kept, repo, root: kept });
+  assert.deepEqual(await listed([out]), ['early', 'kept-own', 'kept-own-old', 'kept-subfolder']);
+  tabs.clear();
+  hosts.check({ host: 'early.example' });
 
   // A link that leads elsewhere now, a worktree that is gone, and a new start change nothing.
   fs.rmSync(link);
