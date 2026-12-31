@@ -710,7 +710,7 @@ async fn protocol_over_stdio() {
     ] {
         replies.push(core.ask(line).await);
     }
-    assert_eq!(replies[0]["version"], 4);
+    assert_eq!(replies[0]["version"], 5);
     assert!(
         replies[0]["capabilities"]
             .as_array()
@@ -1178,11 +1178,6 @@ async fn rules_the_core_cannot_read_apply_no_policy_and_queries_decide_without_c
         .handle_line(r#"{"id":4,"op":"query","kind":"handoff","source":{"kind":"unknown"}}"#)
         .await;
     assert_eq!(handoff["decision"]["reason"], "unknown-source", "{handoff}");
-    let coverage = core
-        .handle_line(r#"{"id":5,"op":"query","kind":"coverage","mode":"strict","capabilities":[{"path":"core-local","environment":"tabs","level":"observe","state":"active"}]}"#)
-        .await;
-    assert_eq!(coverage["start"], false, "{coverage}");
-    assert_eq!(coverage["report"]["paths"][0]["reason"], "monitor-only");
 }
 
 #[tokio::test]

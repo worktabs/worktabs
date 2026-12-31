@@ -1,5 +1,5 @@
 {
-  "about": "Cases for the outbound rules, which the Rust core (native/core/src/policy) decides. src/network reads the same rules files and must agree on addresses, hosts, problems, coverage and what Monitor records. See docs/outbound.md.",
+  "about": "Cases for the outbound rules, which the Rust core (native/core/src/policy) decides. src/network reads the same rules files and must agree on addresses, hosts, problems and what Monitor records. Only src/network works out the coverage. See docs/outbound.md.",
   "addresses": [
     {"ip":"93.184.216.34","formatted":"93.184.216.34","class":"public"},
     {"ip":"0.0.0.0","formatted":"0.0.0.0","class":"unspecified"},

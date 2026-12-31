@@ -205,23 +205,10 @@ impl Core {
                 kind,
                 request,
                 source,
-                mode,
-                capabilities,
-                local_services,
-            } => {
-                let query = crate::gate::Query {
-                    kind: &kind,
-                    request: &request,
-                    source: source.as_ref(),
-                    mode: &mode,
-                    capabilities: &capabilities,
-                    local_services: &local_services,
-                };
-                match self.query(query) {
-                    Ok(fields) => reply_ok(&id, fields),
-                    Err(message) => reply_err(&id, "bad-request", &message),
-                }
-            }
+            } => match self.query(&kind, &request, source.as_ref()) {
+                Ok(decision) => reply_ok(&id, json!({ "decision": decision })),
+                Err(message) => reply_err(&id, "bad-request", &message),
+            },
         }
     }
 

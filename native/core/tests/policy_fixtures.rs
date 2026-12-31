@@ -6,10 +6,9 @@ use std::net::IpAddr;
 use serde_json::{Value, json};
 use worktabs_core::policy::addresses::{address_class, format_ip, parse_ip};
 use worktabs_core::policy::approvals::Approvals;
-use worktabs_core::policy::coverage::{Capability, coverage_report, launch_check};
 use worktabs_core::policy::destinations::{destination_from, normalize_host};
 use worktabs_core::policy::{
-    Context, Decision, LocalService, Mode, Policy, Request, Source, Verdict, deny_before_lookup,
+    Context, Decision, LocalService, Policy, Request, Source, Verdict, deny_before_lookup,
     evaluate, evaluate_handoff, parse_policy, should_close,
 };
 
@@ -147,26 +146,13 @@ fn decisions() {
 }
 
 #[test]
-fn handoffs_coverage_and_closing() {
+fn handoffs_and_closing() {
     let all = fixtures();
     for case in all["handoffs"].as_array().unwrap() {
         let source: Option<Source> = serde_json::from_value(case["source"].clone()).ok();
         let result = evaluate_handoff(policy_of(&case["policy"]).as_ref(), source.as_ref());
         assert_eq!(
             serde_json::to_value(result).unwrap(),
-            case["expect"],
-            "{}",
-            case["name"]
-        );
-    }
-    for case in all["coverage"].as_array().unwrap() {
-        let mode: Mode = serde_json::from_value(case["mode"].clone()).unwrap();
-        let capabilities: Vec<Capability> =
-            serde_json::from_value(case["capabilities"].clone()).unwrap();
-        let report = coverage_report(mode, &capabilities);
-        let start = launch_check(&report);
-        assert_eq!(
-            json!({ "report": report, "start": start }),
             case["expect"],
             "{}",
             case["name"]
