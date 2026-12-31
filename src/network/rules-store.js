@@ -45,12 +45,18 @@ function readText(file) {
  * The trusted copy: the digest and the text of the version Worktabs applied last. Anything else
  * there (a damaged or foreign file) counts as nothing trusted.
  * @param {string} file
- * @returns {{ digest: string, text: string } | null}
+ * @returns {{ digest: string, text: string } | null | undefined} undefined when it cannot be read
  */
 function readTrusted(file) {
+  let json;
+  try {
+    json = readText(file);
+  } catch {
+    return undefined;
+  }
   let value;
   try {
-    value = JSON.parse(readText(file) || 'null');
+    value = JSON.parse(json || 'null');
   } catch {
     return null;
   }
@@ -68,9 +74,23 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
   let appliedText = null;
   /** @type {RulesState} */
   let state = { status: 'default', policy: defaultPolicy(), text: DEFAULT_TEXT, pending: null };
+  /** @type {string | null} the text of `state.pending`, null for a removed file */
+  let pendingText = null;
+  /** @type {ReturnType<typeof readTrusted>} the trusted copy as last read or saved */
+  let trusted;
   /** The pending version the user was asked about, so a declined one is not asked again. */
   let asked = '';
   let asking = false;
+
+  /**
+   * The trusted copy. Another program can hold it for a while, also right after it was saved or
+   * removed: then what is known of it stands.
+   */
+  function trustedCopy() {
+    const copy = readTrusted(trustedFile);
+    if (copy !== undefined) trusted = copy;
+    return trusted;
+  }
 
   /** Reads the file and decides what to apply. */
   function load() {
@@ -82,8 +102,9 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
       log(`outbound rules: ${/** @type {Error} */ (error).message}`);
       text = '\u0000unreadable';
     }
-    const trusted = readTrusted(trustedFile);
-    const result = loadPolicy(text, trusted ? trusted.digest : null);
+    const copy = trustedCopy();
+    // A copy never read yet matches no version. As none, it would let a removed file apply the defaults unasked.
+    const result = loadPolicy(text, copy === undefined ? 'unreadable' : copy && copy.digest);
     if (result.status === 'default' || result.status === 'trusted') {
       applied = result.policy;
       appliedText = result.status === 'default' ? DEFAULT_TEXT : text;
@@ -93,9 +114,10 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
     } else {
       // Keep what was applied last; after a restart that is the trusted copy, if there is one.
       if (applied === undefined) {
-        applied = trusted ? parsePolicy(trusted.text).policy : null;
-        appliedText = applied ? /** @type {{ text: string }} */ (trusted).text : null;
+        applied = copy ? parsePolicy(copy.text).policy : null;
+        appliedText = applied ? /** @type {{ text: string }} */ (copy).text : null;
       }
+      pendingText = text;
       state = { status: result.status, policy: applied, text: appliedText, pending: { status: result.status, digest: result.digest, errors: result.errors } };
     }
     changed(state);
@@ -111,6 +133,19 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
   const pendingKey = () => state.pending ? `${state.pending.status}:${state.pending.digest || 'removed'}` : '';
 
   /**
+   * Saves a version as the trusted copy, and makes it the one applied.
+   * @param {string | null} text null for the defaults
+   */
+  function trust(text) {
+    const copy = text === null ? null : { digest: sha256(text), text };
+    if (copy) replaceFileSync(trustedFile, `${JSON.stringify({ version: TRUSTED_VERSION, ...copy })}\n`);
+    else fs.rmSync(trustedFile, { force: true });
+    trusted = copy;
+    applied = text === null ? defaultPolicy() : parsePolicy(text).policy;
+    appliedText = text ?? DEFAULT_TEXT;
+  }
+
+  /**
    * Applies the pending version, if the file still is that version: it may have changed again
    * while the user read the dialog.
    * @param {string} key
@@ -118,15 +153,42 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
   function confirm(key) {
     load();
     if (!state.pending || state.pending.status !== 'changed' || pendingKey() !== key) return false;
-    const text = readText(file);
-    if (text === null) {
-      fs.rmSync(trustedFile, { force: true });
-    } else {
-      replaceFileSync(trustedFile, `${JSON.stringify({ version: TRUSTED_VERSION, digest: sha256(text), text })}\n`);
-    }
-    applied = undefined;
+    trust(pendingText);
     load();
     return true;
+  }
+
+  /** What applies while the pending version does not, for the dialogs. */
+  const untilThen = () => state.policy === null
+    ? t('Until then, Worktabs blocks connections other than the tabs’ own local services.')
+    : t('Until then, Worktabs keeps the outbound rules it applied last.');
+
+  /**
+   * Applies the version the user confirmed. A failure to save it is shown with the choice to try
+   * again. Not doing so counts as declining the version.
+   * @param {string} key
+   * @param {boolean} removed
+   */
+  async function apply(key, removed) {
+    for (;;) {
+      try {
+        if (!confirm(key)) log('outbound rules: the file changed again before it was confirmed');
+        return;
+      } catch (error) {
+        const { message } = /** @type {Error} */ (error);
+        log(`outbound rules: ${message}`);
+        const { response } = await ask({
+          type: 'warning',
+          message: removed ? t('The default outbound rules were not applied') : t('The changed outbound rules were not applied'),
+          detail: `${removed
+            ? t('Worktabs could not remove its copy of the rules applied before, so the defaults do not apply yet.')
+            : t('Worktabs could not save its copy of the rules, so the change does not apply yet.')} ${untilThen()}\n\n${message}`,
+          buttons: [t('Try again'), t('Not now')],
+          defaultId: 0, cancelId: 1,
+        });
+        if (response !== 0) return;
+      }
+    }
   }
 
   /**
@@ -140,13 +202,10 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
     asking = true;
     try {
       const pending = /** @type {NonNullable<RulesState['pending']>} */ (state.pending);
-      const blocked = state.policy === null
-        ? t('Until then, Worktabs blocks connections other than the tabs’ own local services.')
-        : t('Until then, Worktabs keeps the outbound rules it applied last.');
       if (pending.status === 'invalid') {
         const problems = pending.errors.slice(0, MAX_ERRORS_SHOWN).map(error => `${error.path}: ${error.message}`);
         if (pending.errors.length > MAX_ERRORS_SHOWN) problems.push(t('And {count} more.', { count: pending.errors.length - MAX_ERRORS_SHOWN }));
-        await ask({ type: 'warning', message: t('The outbound rules file has problems'), detail: `${problems.join('\n')}\n\n${t('Worktabs did not apply any of it.')} ${blocked}`, buttons: [t('OK')] });
+        await ask({ type: 'warning', message: t('The outbound rules file has problems'), detail: `${problems.join('\n')}\n\n${t('Worktabs did not apply any of it.')} ${untilThen()}`, buttons: [t('OK')] });
       } else {
         const removed = pending.digest === null;
         const { response } = await ask({
@@ -154,11 +213,11 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
           message: removed ? t('Use the default outbound rules?') : t('Apply the changed outbound rules?'),
           detail: `${removed
             ? t('The outbound rules file was removed outside Worktabs. Programs running as you can change it, so Worktabs asks before it returns to the defaults.')
-            : t('The outbound rules file changed outside Worktabs. Programs running as you can change it, so Worktabs asks before it applies the change.')} ${blocked}`,
+            : t('The outbound rules file changed outside Worktabs. Programs running as you can change it, so Worktabs asks before it applies the change.')} ${untilThen()}`,
           buttons: [removed ? t('Use the defaults') : t('Apply'), t('Not now')],
           defaultId: 1, cancelId: 1,
         });
-        if (response === 0 && !confirm(key)) log('outbound rules: the file changed again before it was confirmed');
+        if (response === 0) await apply(key, removed);
       }
     } finally {
       asking = false;
@@ -193,9 +252,7 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
    * @returns {string | null}
    */
   function text() {
-    if (state.status === 'default') return null;
-    const trusted = readTrusted(trustedFile);
-    return trusted ? trusted.text : null;
+    return state.status === 'default' ? null : trustedCopy()?.text ?? null;
   }
 
   /**
@@ -214,12 +271,11 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
       // The file first: if the trusted copy then fails, the file waits for the user's review, as
       // a change from outside does, rather than a trusted copy naming a file that never came.
       replaceFileSync(file, next);
-      replaceFileSync(trustedFile, `${JSON.stringify({ version: TRUSTED_VERSION, digest: sha256(next), text: next })}\n`);
+      trust(next);
     } catch (error) {
       log(`outbound rules: ${/** @type {Error} */ (error).message}`);
       return { error: t('Could not save the rules file: {message}', { message: /** @type {Error} */ (error).message }) };
     }
-    applied = undefined;
     load();
     return true;
   }
