@@ -9,7 +9,7 @@
 // Marking changes what the user is shown, so a client with View only has just the list.
 // Testable without Electron.
 
-const { excludedFolders } = require('./excluded-folders');
+const { excludedFolders, folderKey } = require('./excluded-folders');
 
 /** @typedef {import('../network/new-hosts').NewHost} NewHost */
 /** @typedef {import('./excluded-folders').Tab} Tab */
@@ -51,12 +51,20 @@ function destinations({ tabs, hosts, recording }) {
    */
   function visible(client) {
     const { exclude } = client.access;
-    const out = excludedFolders.excludes(client.id, exclude, tabs.values());
-    return hosts.list(Infinity).items.filter(({ source }) => {
+    // For no client: what is asked about an old worktree must not count as a tab the client saw.
+    const out = excludedFolders.excludes(null, exclude, tabs.values());
+    const repositoriesOnly = excludedFolders.repositoriesOnly(exclude);
+    return hosts.list(Infinity).items.filter(({ source, root }) => {
       if (!exclude.length) return true;
       if (!source.worktree) return false;
       const open = [...tabs.values()].find((tab) => tab.folder === source.worktree);
-      return !out(open ?? { folder: source.worktree, repo: source.repository });
+      if (open && out(open)) return false;
+      // Without its top folder, only a tab open on that folder itself tells which worktree it was:
+      // a link can have led to another one then.
+      const top = root ?? (open?.root && folderKey(open.root) === folderKey(open.folder) ? open.root : null);
+      if (top) return !out({ folder: source.worktree, root: top, repo: source.repository ?? open?.repo });
+      if (open?.outsideGit && !source.repository) return true;
+      return repositoriesOnly(source.worktree) && !out({ folder: source.worktree, repo: source.repository });
     });
   }
 

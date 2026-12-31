@@ -333,7 +333,9 @@ const outboundRules = createRulesStore({
   ask: (options) => messageBox(options), log: (line) => console.error(line), changed: () => outboundRulesChanged(),
 });
 outboundRules.load();
-const outboundActivity = createActivity({ first: (event, connection) => outboundHosts.seen(feedRecord(event, environmentOf), connection) });
+/** @param {import('./network/activity').ActivityEvent['source']} source */
+const rootOf = (source) => source.kind === 'workload' ? [...tabs.values()].find((tab) => tab.folder === source.worktree)?.root ?? null : null;
+const outboundActivity = createActivity({ first: (event, connection) => outboundHosts.seen({ ...feedRecord(event, environmentOf), root: rootOf(event.source) }, connection) });
 // Every decision, kept on this machine for the Security view's Report (docs/outbound.md#history).
 const outboundHistory = createHistory({ dir: dataDir, analyze: analysis.analyze, log: (line) => console.error(line) });
 outboundHistory.load();
@@ -345,7 +347,7 @@ const hostsReady = outboundHosts.load();
 outboundActivity.subscribe((event) => outboundHistory.add(feedRecord(event, environmentOf)));
 // The connections the core relays that have not ended yet, for the Security view.
 const outboundConnections = createConnections();
-outboundConnections.subscribe(() => outboundHosts.opened(outboundConnections.list().map((item) => ({ ...item, source: feedSource(item.source, environmentOf) }))));
+outboundConnections.subscribe(() => outboundHosts.opened(outboundConnections.list().map((item) => ({ ...item, source: feedSource(item.source, environmentOf), root: rootOf(item.source) }))));
 // What the Security view reads (set up with the harness view below).
 let securityFeed = null;
 // The port of the code-server serving each folder in the workbench sessions (connectInstance):

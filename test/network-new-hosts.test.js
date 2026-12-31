@@ -315,6 +315,25 @@ test('with no file, or a damaged one, the list is made from the history; clearin
   assert.equal(damaged.seen(row('api.github.com')), true);
 });
 
+test('a host keeps the top folder of the tab that reached it first, where one is known', (t) => {
+  const dir = tempDir(t);
+  const hosts = open(dir);
+  hosts.load();
+  hosts.seen({ ...row('a.example'), root: 'C:/repos/api-fix' });
+  hosts.seen({ ...row('a.example'), root: 'C:/repos/other' });
+  hosts.opened([{ ...row('open.example'), key: 'k', since: 5, root: 'C:/repos/api-fix' }]);
+  hosts.seen(row('none.example'));
+  hosts.close();
+  const file = path.join(dir, 'outbound-hosts.json');
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  saved.new.push({ ...saved.new[0], host: 'edited.example', root: { folder: 'x' } });
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const again = open(dir);
+  again.load();
+  assert.deepEqual(again.list().items.map(({ host, root }) => [host, root]).reverse(),
+    [['a.example', 'C:/repos/api-fix'], ['open.example', 'C:/repos/api-fix'], ['none.example', null], ['edited.example', null]]);
+});
+
 test('an edited file adds no fields and no host that is not one', (t) => {
   const dir = tempDir(t);
   const entry = { number: 1, time: 5, path: 'core-local', protocol: 'https', host: 'ok.example', port: 443, source: { ...source, password: 'SYNTHETIC' }, count: 1, up: 1, reason: 'monitor', matched: null, unresolved: false, cookie: 'SYNTHETIC' };

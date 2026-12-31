@@ -115,7 +115,7 @@ async function mainRepository(folder) {
 function createExcludedFolders({ real = realFolder, repository = mainRepository, now = Date.now } = {}) {
   /** @type {Map<string, Entry>} */
   const entries = new Map();
-  /** @type {Map<string, Set<string>>} the tabs each client was last decided to see */
+  /** @type {Map<string | null, Set<string>>} the tabs each client was last decided to see */
   const views = new Map();
 
   /** @param {string} folder @param {Entry} entry */
@@ -170,8 +170,8 @@ function createExcludedFolders({ real = realFolder, repository = mainRepository,
    * hide a worktree of an excluded repository). Every tab on this machine, or in the distribution,
    * of an excluded path that is not known yet is undecided: it stays out. With `inProgress`, for
    * the work that a client has there already, it does not if the client saw it (UNDECIDED).
-   * @param {string} client @param {string[]} exclude @param {Iterable<Tab>} tabs the open ones
-   * @param {boolean} [inProgress]
+   * @param {string | null} client null for an answer that is not about what a client saw
+   * @param {string[]} exclude @param {Iterable<Tab>} tabs the open ones @param {boolean} [inProgress]
    * @returns {(tab: Tab) => boolean}
    */
   function excludes(client, exclude, tabs, inProgress = false) {
@@ -214,10 +214,20 @@ function createExcludedFolders({ real = realFolder, repository = mainRepository,
     await within(Promise.all(recent.map((entry) => entry.pending)), ms);
   }
 
+  /**
+   * Whether each excluded path in the place of a folder is known to be a whole repository. Any
+   * other can be a worktree of one, or a folder that is gone.
+   * @param {string[]} exclude @returns {(folder: string) => boolean}
+   */
+  function repositoriesOnly(exclude) {
+    const others = new Set(exclude.filter((excluded) => !entries.get(excluded)?.repo).map(placeOf));
+    return (folder) => !others.size || !others.has(placeOf(folder));
+  }
+
   /** Every name known for an excluded path. @param {string} folder */
   const keysOf = (folder) => entries.get(folder)?.keys ?? new Set([folderKey(folder)]);
 
-  return { excludes, keysOf, settle };
+  return { excludes, keysOf, repositoriesOnly, settle };
 }
 
 module.exports = { createExcludedFolders, excludedFolders: createExcludedFolders(), folderKey, realFolder };
