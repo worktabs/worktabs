@@ -253,3 +253,164 @@ test('a rule saved from the Security view applies as Worktabs’ own change, nev
   assert.ok(fresh.write('{"version":1,"mode":"loud"}').error);
   assert.equal(fs.existsSync(other.file), false);
 });
+
+// Fails one call of `fs` for one file. ENOSPC, because replaceFileSync waits and tries again
+// after EPERM, EACCES or EBUSY on Windows.
+function refuse(t, name, file) {
+  const real = fs[name];
+  return t.mock.method(fs, name, (...args) => {
+    if (args.includes(file)) throw Object.assign(new Error('ENOSPC: no space left'), { code: 'ENOSPC' });
+    return real(...args);
+  });
+}
+
+// Answers each dialog in turn. One dialog too many throws, so a store that never stops asking fails
+// the test rather than hang it.
+function answering(answers) {
+  const asked = [];
+  return { asked, ask: async (options) => { asked.push(options); return { response: answers[asked.length - 1]() }; } };
+}
+
+// A store that applied STRICT.
+function confirmedStrict(t, answers) {
+  const { file, trustedFile, make, asked: askedAtNextStart } = setup(t);
+  fs.writeFileSync(file, STRICT);
+  const { ask, asked } = answering(answers);
+  const store = createRulesStore({ file, trustedFile, ask });
+  store.load();
+  store.confirm();
+  const strictStillApplies = () => {
+    assert.equal(store.current().status, 'changed');
+    assert.equal(store.current().policy.mode, 'strict');
+    assert.equal(store.current().text, STRICT);
+    assert.equal(JSON.parse(fs.readFileSync(trustedFile, 'utf8')).text, STRICT);
+  };
+  return { file, trustedFile, store, asked, strictStillApplies, nextStart: make, askedAtNextStart };
+}
+
+test('a confirmed change that cannot be saved is reported each time, and applies once it is saved', async (t) => {
+  const answers = [];
+  const { file, trustedFile, store, asked, strictStillApplies, nextStart } = confirmedStrict(t, answers);
+  fs.writeFileSync(file, OFFLINE);
+  store.load();
+  const refused = refuse(t, 'renameSync', trustedFile);
+  const tryAgain = () => { strictStillApplies(); return 0; };
+  answers.push(() => 0, tryAgain, tryAgain, () => { refused.mock.restore(); return tryAgain(); });
+  await store.review();
+  assert.equal(asked.length, 4);
+  for (const failure of asked.slice(1)) {
+    assert.equal(failure.message, 'The changed outbound rules were not applied');
+    assert.match(failure.detail, /keeps the outbound rules it applied last/);
+    assert.match(failure.detail, /ENOSPC: no space left/);
+    assert.deepEqual(failure.buttons, ['Try again', 'Not now']);
+    assert.equal(failure.cancelId, 1);
+  }
+  assert.equal(store.current().status, 'trusted');
+  assert.equal(store.current().policy.mode, 'offline');
+  assert.equal(store.current().text, OFFLINE);
+  assert.equal(nextStart().load().status, 'trusted');
+});
+
+test('a change left after its save failed is asked about when the file changes and at the next start', async (t) => {
+  const { file, trustedFile, store, asked, strictStillApplies, nextStart, askedAtNextStart } = confirmedStrict(t, [() => 0, () => 1, () => 0]);
+  fs.writeFileSync(file, OFFLINE);
+  store.load();
+  const refused = refuse(t, 'renameSync', trustedFile);
+  await store.review();
+  refused.mock.restore();
+  store.load();
+  await store.review();
+  assert.equal(asked.length, 2);
+  strictStillApplies();
+
+  const restarted = nextStart();
+  assert.equal(restarted.load().policy.mode, 'strict');
+  await restarted.review();
+  assert.deepEqual(askedAtNextStart.map(options => options.message), ['Apply the changed outbound rules?']);
+
+  fs.writeFileSync(file, `${OFFLINE}\n`);
+  store.load();
+  await store.review();
+  assert.equal(asked.length, 3);
+  assert.equal(asked[2].message, 'Apply the changed outbound rules?');
+  assert.equal(store.current().status, 'trusted');
+  assert.equal(store.current().policy.mode, 'offline');
+});
+
+test('the first rules stay blocked while they cannot be saved', async (t) => {
+  const { file, trustedFile } = setup(t);
+  fs.writeFileSync(file, STRICT);
+  const { ask, asked } = answering([() => 0, () => 1]);
+  const store = createRulesStore({ file, trustedFile, ask });
+  store.load();
+  refuse(t, 'renameSync', trustedFile);
+  await store.review();
+  assert.equal(asked.length, 2);
+  assert.match(asked[1].detail, /blocks connections other than the tabs’ own local services/);
+  assert.equal(store.current().status, 'changed');
+  assert.equal(store.current().policy, null);
+  assert.equal(store.current().text, null);
+  assert.equal(fs.existsSync(trustedFile), false);
+});
+
+test('a confirmed removal that fails is reported, and the rules applied last stay', async (t) => {
+  const answers = [];
+  const { file, trustedFile, store, asked, strictStillApplies, nextStart, askedAtNextStart } = confirmedStrict(t, answers);
+  fs.rmSync(file);
+  store.load();
+  const refused = refuse(t, 'rmSync', trustedFile);
+  const tryAgain = () => { strictStillApplies(); return 0; };
+  answers.push(() => 0, tryAgain, () => 1);
+  await store.review();
+  assert.equal(asked.length, 3);
+  assert.equal(asked[2].message, 'The default outbound rules were not applied');
+  assert.match(asked[2].detail, /keeps the outbound rules it applied last/);
+  assert.match(asked[2].detail, /ENOSPC: no space left/);
+  assert.deepEqual(asked[2].buttons, ['Try again', 'Not now']);
+  store.load();
+  await store.review();
+  assert.equal(asked.length, 3);
+  strictStillApplies();
+
+  const restarted = nextStart();
+  assert.equal(restarted.load().policy.mode, 'strict');
+  await restarted.review();
+  assert.deepEqual(askedAtNextStart.map(options => options.message), ['Use the default outbound rules?']);
+
+  // Removed once more after it came back, it is a new change.
+  fs.writeFileSync(file, STRICT);
+  store.load();
+  fs.rmSync(file);
+  store.load();
+  answers.push(() => 0, () => { refused.mock.restore(); return tryAgain(); });
+  await store.review();
+  assert.equal(asked.length, 5);
+  assert.equal(store.current().status, 'default');
+  assert.equal(store.current().policy.mode, 'monitor');
+  assert.equal(fs.existsSync(trustedFile), false);
+});
+
+// The watcher may or may not see the change while the dialog is open.
+for (const [name, response, watched] of [['trying again', 0, false], ['trying again once the watcher saw it', 0, true], ['leaving it', 1, true]]) {
+  test(`a file that changes after its save failed is not applied by ${name}, but asked about in its turn`, async (t) => {
+    const answers = [];
+    const { file, trustedFile, store, asked, strictStillApplies } = confirmedStrict(t, answers);
+    fs.writeFileSync(file, OFFLINE);
+    store.load();
+    const refused = refuse(t, 'renameSync', trustedFile);
+    answers.push(() => 0, () => {
+      refused.mock.restore();
+      fs.writeFileSync(file, JSON.stringify({ version: 1, mode: 'standard' }));
+      if (watched) {
+        store.load();
+        void store.review();
+      }
+      return response;
+    }, () => { strictStillApplies(); return 1; });
+    await store.review();
+    assert.deepEqual(asked.map(options => options.message), [
+      'Apply the changed outbound rules?', 'The changed outbound rules were not applied', 'Apply the changed outbound rules?',
+    ]);
+    strictStillApplies();
+  });
+}
