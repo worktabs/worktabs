@@ -5,7 +5,7 @@
 // from Settings or from a hand-edited file, while a tab has its repository as Git spells it. The
 // two differ for the same repository when a path goes through a link, spells its letters another
 // way or keeps its Git folder elsewhere (a submodule, --separate-git-dir). So each excluded path
-// is looked up once as a tab's folder is, and compared by every name found.
+// is looked up on disk and in Git, and compared by every name found.
 // Testable without Electron.
 
 const fs = require('node:fs');
@@ -15,14 +15,14 @@ const { repositoryAt } = require('../repos/worktrees');
 const { mapLimit, within } = require('../util');
 const { normalizeFolder, parseLinuxPath, parseWslPath, windowsPath, wslDistro } = require('../wsl/wsl');
 
-/** @typedef {{ folder: string, root?: string | null, repo?: string | null, outsideGit?: boolean }} Tab */
+/** @typedef {{ folder: string, root?: string | null, repo?: string | null, outsideGit?: boolean, server?: string }} Tab */
 /**
  * `keys` has every name found for the path. `known` says a lookup finished, and `asked` that Git
  * was asked while the folder was there.
  * @typedef {{ keys: Set<string>, place: string, known: boolean, asked: boolean, at: number, pending: Promise<void> | null }} Entry
  */
 
-// A link can be pointed elsewhere while Worktabs runs.
+// A link on this machine can be pointed elsewhere while Worktabs runs.
 const REFRESH = 60 * 1000;
 const RETRY = 10 * 1000;
 
@@ -41,8 +41,20 @@ function folderKey(folder, platform = process.platform) {
 /** The distribution of a folder in WSL, or '' for one on this machine. @param {string} folder */
 const placeOf = (folder) => parseWslPath(normalizeFolder(folder))?.distro.toLowerCase() ?? '';
 
-/** The distributions Git answered in for an open tab: looking up a path there starts none. @param {Iterable<Tab>} tabs */
-const awakeIn = (tabs) => new Set([...tabs].filter((tab) => tab.repo || tab.outsideGit).map((tab) => placeOf(tab.folder)));
+/**
+ * The distributions Git answered in for an open tab, where a first lookup starts none, and whether
+ * a server runs there, which also allows later ones.
+ * @param {Iterable<Tab>} tabs @returns {Map<string, boolean>}
+ */
+function awakeIn(tabs) {
+  const awake = new Map();
+  for (const tab of tabs) {
+    if (!tab.repo && !tab.outsideGit) continue;
+    const place = placeOf(tab.folder);
+    awake.set(place, awake.get(place) || tab.server === 'running');
+  }
+  return awake;
+}
 
 /** The folder without its links, or null when nothing is there. @param {string} folder @returns {Promise<string | null>} */
 async function realFolder(folder) {
@@ -89,13 +101,12 @@ function createExcludedFolders({ real = realFolder, repository = mainRepository,
     try {
       const normal = normalizeFolder(folder);
       const found = await real(normal);
-      // Git is asked once, when there is a folder to ask about.
       const repo = found && !entry.asked ? await repository(normal) : null;
       // Names found before stay: a link that is gone still says what the user excluded.
       for (const name of [found, repo]) if (name) entry.keys.add(folderKey(name));
       entry.asked ||= Boolean(found);
       entry.known = true;
-    } catch { /* Not known: tabs beside it stay out until a later try finds it. */ }
+    } catch { /* Tried again later. */ }
     entry.at = now();
     entry.pending = null;
   }
@@ -103,26 +114,26 @@ function createExcludedFolders({ real = realFolder, repository = mainRepository,
   /**
    * What is known of the paths now. Starts the lookups that are due, but none that would start a
    * distribution.
-   * @param {string[]} folders @param {Set<string>} awake
+   * @param {string[]} folders @param {Map<string, boolean>} awake
    */
   function look(folders, awake) {
     /** @type {(() => Promise<void>)[]} */
     const due = [];
     const found = folders.map((folder) => {
-      let entry = entries.get(folder);
-      if (!entry) {
-        entry = { keys: new Set([folderKey(folder)]), place: placeOf(folder), known: false, asked: false, at: -Infinity, pending: null };
-        entries.set(folder, entry);
-      }
+      /** @type {Entry} */
+      const entry = entries.get(folder) ??
+        { keys: new Set([folderKey(folder)]), place: placeOf(folder), known: false, asked: false, at: -Infinity, pending: null };
+      entries.set(folder, entry);
       const { place } = entry;
-      const wait = !entry.known ? RETRY : place ? Infinity : REFRESH;
-      if (!entry.pending && now() - entry.at >= wait && (!place || awake.has(place))) {
-        const started = entry;
-        started.pending = new Promise((resolve) => { due.push(() => lookUp(folder, started).then(resolve)); });
+      // In WSL, a path that was found is not looked up again, and one that was not only while the
+      // distribution runs anyway.
+      const allowed = !place || (entry.known ? !entry.asked && awake.get(place) : awake.has(place));
+      if (allowed && !entry.pending && now() - entry.at >= (entry.known ? REFRESH : RETRY)) {
+        entry.pending = new Promise((resolve) => { due.push(() => lookUp(folder, entry).then(resolve)); });
       }
       return entry;
     });
-    if (due.length) mapLimit(due, 4, (run) => run());
+    mapLimit(due, 4, (run) => run());
     return found;
   }
 
@@ -144,7 +155,7 @@ function createExcludedFolders({ real = realFolder, repository = mainRepository,
     return (tab) => {
       if (!tab.repo && tab.outsideGit !== true) return true;
       if (unknown.has(placeOf(tab.folder))) return true;
-      // Git gives a repository and a top folder without links. Outside Git, the folder itself is
+      // Git gives a repository and its top folder without links. Outside Git, the folder itself is
       // looked up as an excluded path is.
       if (tab.repo) return [tab.folder, tab.root, tab.repo].some((name) => name && keys.has(folderKey(name)));
       const [own] = look([tab.folder], awake);
@@ -153,12 +164,15 @@ function createExcludedFolders({ real = realFolder, repository = mainRepository,
   }
 
   /**
-   * Waits for the lookups of `folders`, up to `ms`. A change saved after it hides no other tab
-   * for the moment they take.
-   * @param {string[]} folders @param {Iterable<Tab>} tabs @param {number} [ms]
+   * Waits up to `ms` for the lookups that `excludes` needs, so that saving `exclude` does not hide
+   * other tabs for a moment.
+   * @param {string[]} exclude @param {Iterable<Tab>} tabs the open ones @param {number} [ms]
    */
-  async function settle(folders, tabs, ms = 3000) {
-    await within(Promise.all(look(folders, awakeIn(tabs)).map((entry) => entry.pending)), ms);
+  async function settle(exclude, tabs, ms = 3000) {
+    if (!exclude.length) return;
+    const open = [...tabs];
+    const plain = open.filter((tab) => !tab.repo && tab.outsideGit).map((tab) => tab.folder);
+    await within(Promise.all(look([...exclude, ...plain], awakeIn(open)).map((entry) => entry.pending)), ms);
   }
 
   /** Every name known for an excluded path. @param {string} folder */

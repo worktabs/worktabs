@@ -61,7 +61,7 @@ Choose one of these for each client:
 - **View only**: `list_workspaces`, `list_conversations` and `list_new_destinations`.
 - **View and send**: also `send_message` and `mark_destinations_checked`. Sending can start work with the recipient's tools and access. See [Send to an existing conversation](#send-to-an-existing-conversation).
 
-A client sees every open repository, worktree and folder, including ones you open or clone later, and all their conversations. Choose **Edit** to exclude repositories or folders. Excluding a repository excludes all its worktrees, whichever path you open them by. While the client has any exclusion, a tab stays hidden until Worktabs knows its repository, and a folder outside Git shows only once Git has said so. A folder whose Git lookup failed stays hidden. If Worktabs cannot look up an excluded path, for example because its drive does not answer, every tab on this computer stays hidden from the client until it can. For an excluded path in WSL, this applies to the tabs of that distribution. Worktabs makes the aliases from the folder names. Two open folders with the same name get a short suffix from their paths.
+A client sees every open repository, worktree and folder, including ones you open or clone later, and all their conversations. Choose **Edit** to exclude repositories or folders. Excluding a repository excludes all its worktrees, whichever path you open them by. While the client has any exclusion, a tab stays hidden until Worktabs knows its repository, and a folder outside Git shows only once Git has said so. A folder whose Git lookup failed stays hidden. If Worktabs cannot look up an excluded path, for example because a network share does not answer, every tab outside WSL stays hidden from the client until it can. For an excluded path in WSL, this applies to the tabs of that distribution. Worktabs makes the aliases from the folder names. Two open folders with the same name get a short suffix from their paths.
 
 ### Choose what a client can read
 
@@ -126,7 +126,7 @@ Once Settings has been closed, the test checks that the listener answers and ref
 }
 ```
 
-`enabled` is optional. A file without it is on, as files from before the Settings page were. `preset` is `view` or `send`, and an agent switch can also have `delegate`. The agent switches are saved as `"agents": { "claude": { "enabled": true, "access": { "preset": "view", "exclude": [] } } }`, with the same `access`. They hold no token. Each entry in `exclude` is the absolute path of a repository or a plain folder. Links in the path make no difference, and neither does letter case on Windows and macOS.
+`enabled` is optional. A file without it is on, as files from before the Settings page were. `preset` is `view` or `send`, and an agent switch can also have `delegate`. The agent switches are saved as `"agents": { "claude": { "enabled": true, "access": { "preset": "view", "exclude": [] } } }`, with the same `access`. They hold no token. Each entry in `exclude` is the absolute path of a repository or a plain folder. Links in the path of a repository, a worktree or a plain folder outside Git make no difference. Neither does letter case on Windows and macOS, except in WSL.
 
 Set `read` on the client or agent next to `access` or `workspaces`. Use `status`, `overview` or `recent` for the [three read levels](#choose-what-a-client-can-read). Omitting `read` keeps `status`. The level applies only to conversations granted through `list_conversations`.
 

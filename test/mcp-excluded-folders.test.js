@@ -19,7 +19,7 @@ async function tabAt(folder) {
 /** The folders a client sees of the open `tabs` with these exclusions. */
 async function shown(exclude, tabs, excluded = createExcludedFolders()) {
   const open = new Map(tabs.map(tab => [tab.id, tab]));
-  await excluded.settle([...exclude, ...tabs.map(tab => tab.folder)], tabs, 30000);
+  await excluded.settle(exclude, tabs, 30000);
   return expandGrants({ clients: [{ access: { preset: 'view', exclude } }] }, open, excluded).clients[0].workspaces.map(scope => scope.folder);
 }
 
@@ -90,9 +90,11 @@ test('an excluded folder outside Git stays out when it is opened through a link'
   assert.deepEqual(await shown([alias], tabs), [plain]);
   // Nor is it shown before it is looked up, or when Git failed to say that it is outside Git.
   const excluded = createExcludedFolders();
-  await excluded.settle([notes], tabs);
+  await excluded.settle([notes], []);
   assert.equal(excluded.excludes([notes], tabs)(tabs[0]), true);
-  assert.deepEqual(await shown([notes], tabs.map(tab => ({ ...tab, outsideGit: false }))), []);
+  await excluded.settle([notes], tabs);
+  const failed = { ...tabs[2], outsideGit: false };
+  assert.deepEqual([tabs[2], failed].map(excluded.excludes([notes], tabs)), [false, true]);
 });
 
 test('a link that is gone, or not there yet, still names the excluded repository', async t => {
@@ -183,6 +185,29 @@ test('a path in WSL is looked up only while Git has answered in its distribution
   // Folders in Linux whose names differ in case alone are two folders.
   assert.deepEqual(seen(open), ['l', 'd', 'o']);
   assert.deepEqual(asked, [alias]);
+});
+
+test('a path missing in WSL is looked up again only while the distribution runs anyway', async () => {
+  let time = 0;
+  let found = null;
+  let calls = 0;
+  const real = async () => {
+    calls++;
+    return found;
+  };
+  const excluded = createExcludedFolders({ real, repository: async () => null, now: () => time });
+  const alias = wsl('Ubuntu', '/home/me/alias');
+  const tab = { id: 'a', folder: wsl('Ubuntu', '/data/app'), repo: wsl('Ubuntu', '/data/app'), server: 'sleeping' };
+  assert.deepEqual(await shown([alias], [tab], excluded), [tab.folder]);
+  found = tab.folder;
+  time += 60 * 1000;
+  assert.deepEqual(await shown([alias], [tab], excluded), [tab.folder]);
+  assert.equal(calls, 1);
+  tab.server = 'running';
+  assert.deepEqual(await shown([alias], [tab], excluded), []);
+  time += 60 * 60 * 1000;
+  assert.deepEqual(await shown([alias], [tab], excluded), []);
+  assert.equal(calls, 2);
 });
 
 test('names on macOS are compared without case and with either spelling of an accent', () => {

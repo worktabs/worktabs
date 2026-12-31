@@ -705,6 +705,29 @@ test('a Codex conversation in WSL delegates to this machine and gets its report 
   assert.equal(sent[0].content.message, 'Worktabs assignment ' + assignment + ' result: done');
 });
 
+test('excluding a first folder leaves a report on its way to a parent outside Git', async t => {
+  const { dir, folders, tabs, sessions, delivery, router, opened, sent, me } = delegating(t, 'codex');
+  tabs.set(folders.kid, { id: folders.kid, folder: folders.kid, server: 'running' });
+  for (const tab of tabs.values()) Object.assign(tab, { repo: null, outsideGit: true });
+  delivery.policy = async () => 'hold';
+  const kid = [...router.discover.workspaces(me(), 'start_conversation')].find(item => item.scope.folder === folders.kid).scope.alias;
+  const { assignment } = await router.tools(me()).find(tool => tool.name === 'start_conversation')
+    .run({ workspace: kid, provider: 'claude', message: 'Private prompt', requestId: 'job' });
+  const event = fields => sessions.handle(folders.kid, { cwd: folders.kid, session_id: 'kid', prompt_id: 'k1', ...fields }, '52');
+  event({ hook_event_name: 'UserPromptSubmit', prompt: opened[0].prompt });
+  event({ hook_event_name: 'Stop', last_assistant_message: 'Worktabs ' + assignment + ' result: exported' });
+  // What Settings does with the change (localMcpAccess in main.js).
+  const file = path.join(dir, 'local-mcp.json');
+  const grants = JSON.parse(fs.readFileSync(file, 'utf8'));
+  grants.agents.codex.access.exclude = [path.join(dir, 'secret')];
+  await excludedFolders.settle(grants.agents.codex.access.exclude, tabs.values());
+  fs.writeFileSync(file, JSON.stringify(grants));
+  sessions.handleCodex('b', { threadId: 'boss', turnId: 'turn-1', state: 'done', outcome: 'completed', cwd: folders.boss }, '100');
+  router.replies.schedule();
+  for (let i = 0; i < 100 && !sent.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(sent.length, 1);
+});
+
 test('a delegating Claude Code creates the branch it names next to a granted repository, opens its tab and starts a child there', async t => {
   const { dir, tabs, discover, router, opened, me } = delegating(t);
   const repo = makeRepo(dir, 'api');
@@ -715,7 +738,7 @@ test('a delegating Claude Code creates the branch it names next to a granted rep
   fs.writeFileSync(file, JSON.stringify(grants));
   tabs.get('b').outsideGit = true;
   tabs.set('r', { id: 'r', folder: repo, repo, server: 'running' });
-  await excludedFolders.settle([...grants.agents.claude.access.exclude, tabs.get('b').folder], tabs.values());
+  await excludedFolders.settle(grants.agents.claude.access.exclude, tabs.values());
   router.runtime.add = async folder => {
     const tab = { id: folder, folder, server: 'running' };
     tabs.set(folder, tab);

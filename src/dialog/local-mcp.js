@@ -51,6 +51,8 @@ const localMcp = {
   /** @type {string | null} */
   error: null,
   run: 0,
+  /** Changes whose reply has not come yet. */
+  changes: 0,
 };
 
 function resetLocalMcp() {
@@ -83,7 +85,9 @@ async function showLocalMcp() {
  */
 async function changeLocalMcp(change) {
   const run = localMcp.run;
+  localMcp.changes++;
   const reply = await change().catch((error) => ({ error: error.message }));
+  localMcp.changes--;
   if (run !== localMcp.run) return reply;
   localMcp.error = reply?.error || null;
   if (reply?.state) localMcp.state = reply.state;
@@ -92,7 +96,9 @@ async function changeLocalMcp(change) {
     localMcp.setupOpen.add(reply.issued.id);
     localMcp.results.delete(reply.issued.id);
   }
-  renderLocalMcp();
+  // This state lacks a change still on its way. Drawn now, a box would lose its check, and the
+  // next change to the list would leave it out.
+  if (!localMcp.changes) renderLocalMcp();
   return reply;
 }
 

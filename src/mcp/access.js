@@ -65,7 +65,7 @@ function expandGrants(config, tabs, excluded = excludedFolders) {
 /**
  * What Settings offers to exclude: known repositories, open folders that are
  * not in one, and anything already excluded, even if it is gone now. `paths`
- * has every spelling of an item, so that one repository is one item.
+ * has every spelling known for an item.
  * @param {{ path: string, git?: boolean }[]} known
  * @param {Map<string, import('./excluded-folders').Tab>} tabs
  * @param {string[]} exclude
@@ -85,8 +85,8 @@ async function exclusionTargets(known, tabs, exclude, excluded = excludedFolders
   };
   const repositories = known.filter(item => item.git && path.isAbsolute(item.path)).map(item => item.path);
   await excluded.settle(exclude, tabs.values());
-  // A folder on a drive that does not answer keeps the spelling it has. Looking into WSL would
-  // start the distribution.
+  // A drive that does not answer leaves the spelling as it is. Folders in WSL and on SSH hosts are
+  // not looked up, which could start a distribution or a connection.
   const real = await mapLimit(repositories, 16, folder =>
     parseLinuxPath(folder) ? null : within(realFolder(folder).catch(() => null), 2000, null));
   repositories.forEach((folder, i) => add(folder, 'repository', [...excluded.keysOf(folder), ...(real[i] ? [folderKey(real[i])] : [])]));

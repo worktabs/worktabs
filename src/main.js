@@ -900,7 +900,7 @@ function tabDependencies() {
     restoredWslRepo: (folder, saved) => repositories.restoredWslRepo(folder, saved),
     lookupRepo: async (tab) => {
       const [{ repo, outside }, root] = await Promise.all([repositoryOf(tab.folder), repoRoot(tab.folder)]);
-      // Local MCP exclusions show a tab without a repository only when Git said so (access.js).
+      // Local MCP exclusions show a tab without a repository only when Git said so (excluded-folders.js).
       return { repo, root, linkedWorktree: isOtherWorktree(root, repo), outsideGit: outside };
     },
     lookupBranch: (tab) => currentBranch(tab.folder),
@@ -1416,17 +1416,19 @@ async function localMcpState() {
   const { clients, agents } = localMcp.status();
   const exclude = [...clients, ...Object.values(agents)].flatMap((holder) => holder.exclude);
   const targets = await exclusionTargets(repositories.list || [], tabs, exclude);
-  // Read again: what a client sees is known once its excluded paths are.
+  // Read again: the lookups above can change what each client sees.
   const state = localMcp.status();
   return { ...state, agentWords: localMcp.agentWords(state), targets };
 }
-// Saves access once its excluded paths are known, one change after the other: until then, every
-// tab would be kept out, which ends the reports still on their way.
-let lastAccessChange = Promise.resolve();
+// Looks up new exclusions before it saves them, for up to 3 seconds: a path not known yet hides
+// every tab, which ends the reports still on their way. One after the other, because the page sends
+// the whole list and an older one must not land last.
+let lastExclusion = Promise.resolve();
 /** @param {(id: string, changes: any) => any} save */
 const localMcpAccess = (save) => localMcpAction((id, changes) => {
-  const saved = lastAccessChange.then(() => excludedFolders.settle(changes.exclude ?? [], tabs.values())).then(() => save(id, changes));
-  lastAccessChange = saved.catch(() => {});
+  if (!changes.exclude) return save(id, changes);
+  const saved = lastExclusion.then(() => excludedFolders.settle(changes.exclude, tabs.values())).then(() => save(id, changes));
+  lastExclusion = saved.catch(() => {});
   return saved;
 });
 
