@@ -21,7 +21,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   sendRepos, refreshRepos, cloned, log, pickFolder, windowOpen, hasGhq, gitProtocol, cloneRepo, placeFolder,
   listDistros = async () => ({ names: [] }), platform = process.platform, exists = fs.existsSync, homedir = os.homedir,
   ghqRootsAt = readRootsAt, runAt = runCommandAt, makeFolder = (folder) => fs.promises.mkdir(folder, { recursive: true }),
-  isFolder = undefined, sshHostname = async (_folder, _host) => null, githubHosts = () => [] }) {
+  isFolder = undefined, sshHostname = async (_folder, _host) => null }) {
   // The repository of the accounts at `url` (an entry of ownedList), or null: the side bar names
   // it by its address, and only those GitHub listed are cloned.
   function ownedRepo(url) {
@@ -66,7 +66,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   // into a distribution not chosen chooses it (addClonedRepo).
   // [{ label, distro }], distro null for here.
   function clonePlaces() {
-    const here = { label: platform === 'win32' ? 'Windows' : '', distro: null };
+    const here = { label: placeLabel(null), distro: null };
     if (platform !== 'win32') return [here];
     const distros = new Map(repositories.ghqDistros);
     for (const name of installed) if (!distros.has(name.toLowerCase())) distros.set(name.toLowerCase(), name);
@@ -75,7 +75,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
       if (wsl && !distros.has(wsl.distro.toLowerCase())) distros.set(wsl.distro.toLowerCase(), wsl.distro);
     }
     const wsl = [...distros.values()].sort((a, b) => a.localeCompare(b));
-    return [here, ...wsl.map((distro) => ({ label: `WSL: ${distro}`, distro }))];
+    return [here, ...wsl.map((distro) => ({ label: placeLabel(distro), distro }))];
   }
 
   // Leaves the owner's repositories out of the section (hiddenGithubOwners in config.json, where it
@@ -251,8 +251,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   // primary root there (~/ghq when none is chosen, ghq's default); and the roots the listed
   // repositories there are in.
   function rootStart(distro, read) {
-    const place = distro ? distro.toLowerCase() : '';
-    const listed = cloneRoots(reposAt(place));
+    const listed = cloneRoots(reposAt(placeKey(distro)));
     return {
       root: read.configured ? read.forUrl : read.primary,
       choices: rootChoices(listed, read.primary).slice(0, 10),
@@ -319,10 +318,9 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
 
   // The root dialog's check of the root written (checkRootFor), for the repository of the accounts
   // it was opened for.
-  function checkCloneRoot(text) {
-    const front = cloneDialogInFront();
-    const repo = front && ownedRepo(front.dialog.url);
-    if (!repo || front.opened.mode !== 'root') return { root: '', dest: '', distro: null, linux: null, rootLinux: null, error: t('This repository is no longer in the list') };
+  function checkCloneRoot(front, text) {
+    const repo = ownedRepo(front.dialog.url);
+    if (!repo) return { root: '', dest: '', distro: null, linux: null, rootLinux: null, error: t('This repository is no longer in the list') };
     return checkRootFor(typeof text === 'string' ? text : '', repo, front.opened.distro);
   }
 
@@ -350,7 +348,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   // The hosts GitHub is on besides those its names tell: githubHosts in config.json, and the hosts
   // of the accounts' repositories.
   function knownGithubHosts() {
-    const hosts = [...(githubHosts() || []), ...(repositories.owned || []).map((repo) => repo.host)];
+    const hosts = [...config.githubHosts, ...(repositories.owned || []).map((repo) => repo.host)];
     return [...new Set(hosts.filter((host) => typeof host === 'string').map((host) => host.trim().toLowerCase()))];
   }
 
@@ -439,9 +437,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   }
 
   // clone:check for the URL dialog: what its form comes to (urlForm).
-  async function checkUrlForm(form) {
-    const front = cloneDialogInFront();
-    if (!front || front.opened.mode !== 'url') return notCloning();
+  async function checkUrlForm(front, form) {
     return (await urlForm(front.opened, form)).view;
   }
 
@@ -450,9 +446,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   // under the root, which is first made and saved as ghq.root when the form asked for it. Resolves
   // once the clone has ended: {} when it is in the list, { failed: true } when it could not be
   // cloned (a message says why, behind the dialog), { error } when it did not start.
-  async function startUrlForm(form) {
-    const front = cloneDialogInFront();
-    if (!front || front.opened.mode !== 'url') return notCloning();
+  async function startUrlForm(front, form) {
     const found = await urlForm(front.opened, form);
     const { view, repo, distro } = found;
     if (view.empty) return { error: t('Enter the URL of the repository') };
@@ -517,9 +511,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
 
   // "Browse…" in the dialog: picks the root: { root }, null when none was picked. The root dialog
   // sends the root written; the URL dialog its form (readForm), whose place it is for.
-  async function browseCloneRoot(sent) {
-    const front = cloneDialogInFront();
-    if (!front) return { root: null };
+  async function browseCloneRoot(front, sent) {
     let current = sent;
     let distro;
     if (front.opened.mode === 'url') {
@@ -545,12 +537,11 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   // "Save and clone" in the root dialog: makes the root and adds it to ghq.root (saveRoot), then
   // clones into it. Resolves { error } when it cannot, with nothing cloned; the page closes once
   // the clone has started, and the row says it is being cloned.
-  async function cloneFromDialog(text) {
-    const front = cloneDialogInFront();
-    const repo = front && ownedRepo(front.dialog.url);
+  async function cloneFromDialog(front, text) {
+    const repo = ownedRepo(front.dialog.url);
     if (!repo) return { error: t('This repository is no longer in the list') };
     if (isCloning(repo)) return { error: t('This repository is being cloned') };
-    const checked = checkCloneRoot(text);
+    const checked = checkCloneRoot(front, text);
     if (checked.error) return checked;
     markCloning(repo);
     const error = await saveRoot(checked);
@@ -563,15 +554,12 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
   }
 
   // What the dialog's page asks (clone:check, clone:browse, clone:start), done only while it is in
-  // front, for the dialog it is (the root dialog sends the root written, the URL dialog its form).
-  // Each resolves { error } when it cannot be done.
-  function notCloning() {
-    return { error: t('The dialog that asks where to clone is closed') };
-  }
+  // front (cloneDialogInFront), for the dialog it is (the root dialog sends the root written, the
+  // URL dialog its form). Each resolves { error } when it cannot be done.
   const byMode = (root, url) => (sent) => {
     const front = cloneDialogInFront();
-    if (!front) return notCloning();
-    return front.opened.mode === 'url' ? url(sent) : root(sent);
+    if (!front) return { error: t('The dialog that asks where to clone is closed') };
+    return front.opened.mode === 'url' ? url(front, sent) : root(front, sent);
   };
   const dialogRequests = {
     check: byMode(checkCloneRoot, checkUrlForm),

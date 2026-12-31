@@ -1509,7 +1509,6 @@ const { ownedRepo, isCloning, clonePlaces, refreshDistros, hideOwner, startClone
   // A URL over SSH may name a Host of ~/.ssh/config; the listed remotes are read by the host it
   // stands for.
   sshHostname: (folder, host) => githubLookup.sshHostname(folder, host),
-  githubHosts: () => (Array.isArray(config.githubHosts) ? config.githubHosts : []),
 });
 
 // ---- GitHub and menus ----------------------------------------------------------------------
