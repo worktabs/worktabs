@@ -1,5 +1,5 @@
 // The repositories the side bar lists (ghq, ghq in WSL, and the configured ones), and the lists
-// kept for the next start (repos.json). worktrees.js exports these too.
+// kept for the next start (repos.json).
 const { replaceFileSync } = require('../replace-file');
 const fs = require('fs');
 const path = require('path');
@@ -201,7 +201,7 @@ const isOwnedEntry = (repo) =>
 // by lowercase repository path the worktrees as gitWorktrees gives them and where the
 // repository's remote is ({ provider, url, owner, visibility, current }, see readVisibility in
 // repository-service.js; without `owner` when a version before kept it); and the repositories of
-// the accounts gh is signed in to (readOwnedRepos in github.js), of which the side bar shows those
+// the accounts gh is signed in to (readOwnedRepos in github-queries.js), of which the side bar shows those
 // not cloned. null when there is none, or it cannot be read; entries of another shape are left out. What versions before kept as `github`
 // is not read: those went by the remote's host alone, which takes an SSH host for itself (a Host
 // github.com-work in ~/.ssh/config for a host of GitHub of its own).

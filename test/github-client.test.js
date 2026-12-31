@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createGithubClient } = require('../src/repos/github-client');
+const { pullsQuery } = require('../src/repos/github-queries');
 
 function client(runAt, remote = 'git@work-host:owner/repo.git') {
   return createGithubClient({
@@ -14,7 +15,7 @@ test('pull queries preserve host, cwd, timeout, variables, and WSL shell environ
   const github = client(async (...args) => { calls.push(args); return '{}'; });
   const repo = { url: 'https://github.example.com/owner/repo', slug: 'owner/repo' };
   await github.branchPulls(repo, ['task'], { folder: '\\\\wsl.localhost\\Ubuntu\\repo', timeout: 321 });
-  const { query, variables } = github.pullsQuery(repo, ['task']);
+  const { query, variables } = pullsQuery(repo, ['task']);
   assert.deepEqual(calls, [[
     '\\\\wsl.localhost\\Ubuntu\\repo', 'gh',
     ['api', 'graphql', '--hostname', 'github.example.com', '-f', `query=${query}`,
@@ -96,18 +97,6 @@ test('a remote git fails to read rejects readGithubRepo, which githubRepo reads 
   assert.equal(await github.readGithubRepo('C:\\repo'), null);
   remote = null;
   assert.equal(await github.readGithubRepo('C:\\repo'), null);
-});
-
-test('the client\'s API includes the remote and query readers, which need no commands', () => {
-  const remote = require('../src/repos/github-remote');
-  const queries = require('../src/repos/github-queries');
-  const github = client(async () => { throw new Error('no commands'); });
-  for (const name of ['parseRemote', 'providerOf', 'hostnameIn', 'jsonHosts', 'statusHosts']) assert.equal(github[name], remote[name], name);
-  for (const name of ['pullsQuery', 'readPulls', 'readChecks', 'readHeads', 'mergedAtHead', 'checksUrl', 'startsChecks', 'visibilityGroups',
-    'visibilityQuery', 'readVisibility', 'isApproved', 'readApproved', 'readOwnedRepos']) assert.equal(github[name], queries[name], name);
-  assert.deepEqual(remote.parseRemote('git@github.com:owner/repo.git'), { url: 'https://github.com/owner/repo', slug: 'owner/repo' });
-  assert.equal(remote.providerOf('https://gitlab.example/group/sub/project.git'), 'gitlab');
-  assert.equal(queries.checksUrl({ url: 'https://github.com/o/r' }, 'a'.repeat(40)), `https://github.com/o/r/commit/${'a'.repeat(40)}/checks`);
 });
 
 test('pull requests of several repositories are read in one call, also when gh fails for some', async () => {

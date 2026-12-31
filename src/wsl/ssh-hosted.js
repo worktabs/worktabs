@@ -319,4 +319,4 @@ class HostedEditor {
   }
 }
 
-module.exports = { HostedEditor, inputCommand, browserPath };
+module.exports = { HostedEditor, inputCommand };

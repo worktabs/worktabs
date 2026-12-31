@@ -8,7 +8,8 @@ const test = require('node:test');
 const AdmZip = require('adm-zip');
 const { language, setLanguage, messages } = require('../src/i18n');
 const { ExtensionImports, applyImportBatch, discoverDesktop, identity, installedExtensions, readFolder, readVsix, validateBatch, idleWaitReason } = require('../src/code-server/extension-imports');
-const { CodeServerManager, localFiles } = require('../src/code-server/code-server');
+const { CodeServerManager } = require('../src/code-server/code-server');
+const { localFiles } = require('../src/code-server/code-server-launch');
 const { prepareCodex } = require('../src/codex/codex-launch');
 const { WslCodeServerManager } = require('../src/code-server/code-server-wsl');
 

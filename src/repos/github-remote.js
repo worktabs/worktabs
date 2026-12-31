@@ -85,16 +85,6 @@ function remoteKey(parts, hostname = null) {
   return parts ? `${hostOf(parts, hostname)}/${parts.path}`.toLowerCase() : null;
 }
 
-// The web address and owner/name of a remote's repository on GitHub, or null (see githubOf).
-function parseRemote(remote, options = {}) {
-  return githubOf(remoteParts(remote), options);
-}
-
-// Where a remote's repository is (remoteOf).
-function providerOf(remote, options = {}) {
-  return remoteOf(remoteParts(remote), options).provider;
-}
-
 // The host in what `ssh -G` printed (its hostname line), or null.
 function hostnameIn(output) {
   const match = /^hostname\s+(\S+)\s*$/im.exec(String(output));
@@ -118,4 +108,4 @@ function statusHosts(output) {
   return [...String(output).matchAll(/\blog(?:ged)? in to (\S+)/gi)].map((match) => match[1].toLowerCase());
 }
 
-module.exports = { hostOf, hostnameIn, isGithubHost, jsonHosts, ownerOf, parseRemote, providerOf, remoteKey, remoteOf, remoteParts, serviceOf, statusHosts };
+module.exports = { hostOf, hostnameIn, isGithubHost, jsonHosts, ownerOf, remoteKey, remoteOf, remoteParts, serviceOf, statusHosts };

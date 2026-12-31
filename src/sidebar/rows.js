@@ -234,7 +234,7 @@ function createSidebarRows({ state, host, dom, select, actions, text, t, clock =
     // Only on a closed worktree, at the right end where an open one has its ×: closing the tab and
     // then removing the worktree is one click after another in the same place. It only asks, so
     // clicking × twice removes nothing. Beside the × of an open one, closing could remove it.
-    // On a worktree whose pull request was merged at its HEAD (mergedAtHead in github.js), it shows
+    // On a worktree whose pull request was merged at its HEAD (mergedAtHead in github-queries.js), it shows
     // without hovering: its branch has nothing left that was not merged, so it is likely done with.
     if (!tab && folder.repo && !folder.main && !folder.locked) {
       const merged = Boolean(pull) && pull.state === 'merged' && Boolean(folder.head) && pull.head === folder.head;

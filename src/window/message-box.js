@@ -152,8 +152,8 @@ function capped(lines, max = 20) {
   return [...lines.slice(0, max), ...(lines.length > max ? [t('and {count} more', { count: lines.length - max })] : [])];
 }
 
-// What the confirmation says of the branch's pull request (readPulls in github.js). `held`: it
-// was merged at the branch's tip (mergedAtHead in github.js).
+// What the confirmation says of the branch's pull request (readPulls in github-queries.js). `held`: it
+// was merged at the branch's tip (mergedAtHead in github-queries.js).
 function pullLine(pull, held) {
   const { number } = pull;
   if (pull.state === 'merged') {

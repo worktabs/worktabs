@@ -2,7 +2,7 @@
 // the scripts each agent chat frame gets as it loads. The view and the frames are injected, so
 // fakes test it.
 const { t } = require('../i18n');
-const { unproxiedUrl } = require('../code-server/code-server');
+const { unproxiedUrl } = require('../code-server/code-server-launch');
 const { providerOf } = require('../agents/providers');
 const { CHAT_FOCUS_GUARD, chatAgent, pageFocusScript } = require('../conversations/chat-frames');
 const { CHAT_FILE_LINKS, followPageLinks } = require('../conversations/chat-file-links');

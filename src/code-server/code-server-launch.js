@@ -1,5 +1,5 @@
 // Shared instance policy and neutral helpers; transport and platform preparation stay in
-// the local and WSL managers. Legacy exports in code-server.js remain for callers.
+// the local and WSL managers.
 const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
@@ -444,6 +444,6 @@ async function waitReady({ port, error, current, runtime }) {
   }
   throw new Error(t('code-server did not start within 60 seconds'));
 }
-module.exports = { INSTALL_TIMEOUT, cleanEnv, firstErrorLine, sanitizedError, SYSTEM_CA_ENV, DEFAULT_SETTINGS, folderUrl, folderFromUrl, httpStatus, localFiles, pickPort,
+module.exports = { INSTALL_TIMEOUT, cleanEnv, firstErrorLine, sanitizedError, SYSTEM_CA_ENV, DEFAULT_SETTINGS, folderUrl, folderFromUrl, localFiles, pickPort,
   serverFolderFromUrl, serverFolderUrl, unproxiedUrl, writeLanguagePacks, writeSettings, gallerySettings,
   launchAuthentication, launchArgs, launchStorage, prepareLaunch, launchRuntime, stopSettings, waitReady };

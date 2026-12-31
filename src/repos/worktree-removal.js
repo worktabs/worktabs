@@ -64,7 +64,7 @@ function createWorktreeRemoval({ tabs, removing, tabIdFor, stopRisks, conversati
   // it would without one.
   const REMOVAL_PULL_TIMEOUT = 5000;
 
-  // The pull request of `branch` of the repository at `folder` (readPulls in github.js), as its
+  // The pull request of `branch` of the repository at `folder` (readPulls in github-queries.js), as its
   // worktree's row picks it: the one a branch made from a pull request was made from, else by the
   // branch's name. Asked of the repository, as the worktree's folder may be gone. Null outside
   // GitHub, on the default branch, or when the branch has none; rejects without gh or without an

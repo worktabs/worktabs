@@ -4,8 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { t } = require('../i18n');
 const { checkedAccountEnv } = require('../agents/account-env');
-const { INSTALL_TIMEOUT, cleanEnv, firstErrorLine, DEFAULT_SETTINGS, folderUrl, folderFromUrl, httpStatus, localFiles, pickPort,
-  serverFolderFromUrl, serverFolderUrl, unproxiedUrl, writeLanguagePacks, writeSettings,
+const { INSTALL_TIMEOUT, cleanEnv, firstErrorLine, folderUrl, folderFromUrl, localFiles,
   launchArgs, launchRuntime, launchStorage, stopSettings, waitReady } = require('./code-server-launch');
 const { InstanceManager } = require('./code-server-instances');
 const { matchesManifest, installWithRepair } = require('./obsolete');
@@ -288,17 +287,4 @@ class CodeServerManager extends InstanceManager {
   }
 }
 
-module.exports = {
-  CodeServerManager,
-  DEFAULT_SETTINGS,
-  folderUrl,
-  httpStatus,
-  localFiles,
-  pickPort,
-  serverFolderFromUrl,
-  serverFolderUrl,
-  serverNode,
-  unproxiedUrl,
-  writeLanguagePacks,
-  writeSettings,
-};
+module.exports = { CodeServerManager, serverNode };

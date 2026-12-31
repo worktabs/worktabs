@@ -1,16 +1,13 @@
 // Repositories and worktrees shown in the side bar. The repository list and its cache are in
-// repo-catalog.js, and the files a new worktree gets in worktree-include.js; this module exports
-// them too.
+// repo-catalog.js, and the files a new worktree gets in worktree-include.js.
 const fs = require('fs');
 const path = require('path');
 const { t } = require('../i18n');
 const { parseSshPath } = require('../wsl/ssh');
 const { parseLinuxPath } = require('../wsl/wsl');
-const { run, runAt, runGit, hostPath, localPath, gitMessage } = require('../commands');
+const { runAt, runGit, hostPath, localPath, gitMessage } = require('../commands');
 const { samePath, sleep } = require('../util');
-const {
-  addToCatalog, isGitFolder, isIssue, readRepoCache, repoCatalog, usableSources, writeRepoCache, wslGhqRepos,
-} = require('./repo-catalog');
+const { isIssue } = require('./repo-catalog');
 const { copyFiles, includedFiles } = require('./worktree-include');
 
 // Worktrees of one repository, from `git worktree list --porcelain`.
@@ -559,39 +556,25 @@ async function deleteBranch(repo, branch) {
 }
 
 module.exports = {
-  addToCatalog,
   addWorktree,
   branchLinks,
   currentBranch,
   defaultBranch,
   deleteBranch,
-  gitMessage,
   gitWorktrees,
-  hostPath,
   ignoredOnlyHere,
-  includedFiles,
-  isGitFolder,
   listWorktrees,
-  localPath,
   mainRemote,
   mainWorktree,
   planCheckout,
   repositoryAt,
   repositoryOf,
   planWorktree,
-  readRepoCache,
   recentBranches,
   removableWorktree,
   removeWorktree,
-  repoCatalog,
   repoRoot,
-  run,
-  runAt,
-  runGit,
   setBranchLink,
   unsharedCommits,
-  usableSources,
   worktreeChanges,
-  writeRepoCache,
-  wslGhqRepos,
 };

@@ -1,8 +1,8 @@
 // Repository cache and refresh scheduling do not depend on Electron. Readers are injected
 // so deferred and failed source reads can be tested independently of the sidebar.
-const { addToCatalog } = require('./worktrees');
+const { addToCatalog } = require('./repo-catalog');
 const { clonedKeys, mergeOwned, repoKey, unclonedGroups } = require('./clone');
-const { visibilityGroups } = require('./github');
+const { visibilityGroups } = require('./github-queries');
 const { ownerOf, remoteParts } = require('./github-remote');
 const { parseWslPath } = require('../wsl/wsl');
 const { mapLimit, oneLine } = require('../util');

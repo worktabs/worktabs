@@ -5,7 +5,7 @@ const test = require('node:test');
 const { cliFailureMessage, extensionBinary, resolveAgentCli } = require('../src/agents/agent-cli');
 const { codexSetupWarnings } = require('../src/agents/agents');
 const { prepareCodex } = require('../src/codex/codex-launch');
-const { localFiles } = require('../src/code-server/code-server');
+const { localFiles } = require('../src/code-server/code-server-launch');
 const { tempDir } = require('./support');
 
 const entry = (agent, location, target) => ({ identifier: { id: agent === 'codex' ? 'OpenAI.chatgpt' : 'Anthropic.claude-code' }, relativeLocation: location, metadata: { targetPlatform: target } });
