@@ -22,6 +22,12 @@ function page(settings, targets = []) {
   const root = document.createElement('div');
   root.setAttribute('id', 'settings-mcp');
   document.body.append(root);
+  // As a browser does with the focus of an element that leaves the page.
+  const { replaceChildren } = root;
+  root.replaceChildren = (...nodes) => {
+    if (root.contains(document.activeElement)) document.body.focus();
+    replaceChildren.call(root, ...nodes);
+  };
   // What main.js answers (localMcpState).
   const state = () => {
     const status = settings.status();
@@ -34,7 +40,7 @@ function page(settings, targets = []) {
     return { ...action(...args), state: state() };
   };
   const context = vm.createContext({
-    document, setTimeout: () => 0, clearTimeout: () => {},
+    document, setTimeout: (action, ms) => { if (!ms) setImmediate(action); return 0; }, clearTimeout: () => {},
     window: { host: { mcp: { state: async () => state(), add: issued((...args) => settings.addClient(...args)),
       agent: issued((...args) => settings.setAgent(...args)), update: issued((...args) => settings.updateClient(...args)) } } },
   });
@@ -55,7 +61,7 @@ function page(settings, targets = []) {
     access: card.querySelector('select').getAttribute('aria-label'),
     facts: card.querySelector('.facts').children.map(fact => fact.textContent),
   }));
-  return { show: () => context.showLocalMcp(), all, click, cards, hold: (wait) => { turn = wait; } };
+  return { show: () => context.showLocalMcp(), reset: () => context.resetLocalMcp(), document, all, click, cards, hold: (wait) => { turn = wait; } };
 }
 
 function setup(t, procs = () => []) {
@@ -218,4 +224,207 @@ test('a box checked between two replies keeps the changes still on their way', a
   box.dispatchEvent({ type: 'change' });
   await new Promise(setImmediate);
   assert.deepEqual(shown.all('.mcp-list input').map(item => item.checked), [true, true, true]);
+});
+
+/** The form for a new client: what it shows, and a user's changes to it. */
+function addForm(shown) {
+  const fields = () => {
+    const card = shown.all('.mcp-card').find(each => each.textContent.includes('Add and show token'));
+    assert.ok(card, 'the form is open');
+    const [access, read] = card.querySelectorAll('select');
+    return { name: card.querySelector('input'), access, read };
+  };
+  return {
+    fields,
+    values: () => Object.fromEntries(Object.entries(fields()).map(([key, field]) => [key, field.value])),
+    help: () => shown.all('.mcp-card .hint').slice(0, 2).map(hint => hint.textContent),
+    enter: (values) => {
+      for (const [key, value] of Object.entries(values)) {
+        const field = fields()[key];
+        field.value = value;
+        for (const type of ['input', 'change']) field.dispatchEvent({ type });
+      }
+    },
+  };
+}
+
+const added = settings => settings.status().clients.map(({ name, preset, read }) => ({ name, access: preset, read }));
+const DEFAULTS = { name: '', access: 'view', read: 'overview' };
+
+async function openForm(t) {
+  const { settings } = setup(t);
+  settings.setEnabled(true);
+  const shown = page(settings);
+  await shown.show();
+  await shown.click('+ Add client');
+  // The reply to another change on the page, which draws it again.
+  const redraw = async () => {
+    const [box] = shown.all('.mcp-agent input');
+    box.checked = !box.checked;
+    box.dispatchEvent({ type: 'change' });
+    await new Promise(setImmediate);
+    // A focus set from a zero timer would show by now.
+    await new Promise(setImmediate);
+    assert.equal(settings.status().agents.claude.enabled, box.checked);
+  };
+  return { settings, shown, form: addForm(shown), redraw };
+}
+
+for (const [field, value] of [['name', 'Meeting'], ['access', 'send'], ['read', 'status'], ['read', 'recent']]) {
+  test(`a new client's ${field} "${value}" is kept and saved when other changes draw the page again`, async t => {
+    const { settings, shown, form, redraw } = await openForm(t);
+    form.enter({ [field]: value });
+    const [values, help] = [form.values(), form.help()];
+    assert.deepEqual(values, { ...DEFAULTS, [field]: value });
+    await redraw();
+    await redraw();
+    assert.deepEqual(form.values(), values);
+    assert.deepEqual(form.help(), help);
+    const name = values.name || 'Helper';
+    form.enter({ name });
+    await shown.click('Add and show token');
+    assert.deepEqual(added(settings), [{ ...values, name }]);
+  });
+}
+
+test('a refused add keeps the choices for the corrected one', async t => {
+  const { settings, shown, form } = await openForm(t);
+  const scrolledTo = [];
+  t.mock.method(shown.document.body.constructor.prototype, 'scrollIntoView', function scrollIntoView() { scrolledTo.push(this.textContent); });
+  form.enter({ access: 'send', read: 'status' });
+  await shown.click('Add and show token');
+  assert.deepEqual(added(settings), []);
+  assert.equal(shown.all('.error').length, 1);
+  assert.deepEqual(form.values(), { name: '', access: 'send', read: 'status' });
+  // The error is at the top of the page, which can be out of view.
+  assert.deepEqual(scrolledTo, shown.all('.error').map(error => error.textContent));
+  form.enter({ name: 'Helper' });
+  shown.hold(async () => { throw new Error('EPERM'); });
+  await shown.click('Add and show token');
+  assert.deepEqual(added(settings), []);
+  shown.hold(async () => {});
+  await shown.click('Add and show token');
+  assert.deepEqual(added(settings), [{ name: 'Helper', access: 'send', read: 'status' }]);
+});
+
+test('the form for a new client is away while local MCP is off or its file is damaged, and comes back as it was', async t => {
+  const { settings, shown, form } = await openForm(t);
+  const chosen = { name: 'Helper', access: 'send', read: 'status' };
+  const before = form.help();
+  form.enter(chosen);
+  const help = form.help();
+  assert.ok(help.every((text, i) => text !== before[i]), 'each help text follows its choice');
+  const text = fs.readFileSync(settings.file, 'utf8');
+  const shows = async (open) => {
+    await shown.show();
+    assert.equal(shown.all('button').some(button => button.textContent === 'Add and show token'), open);
+  };
+  settings.setEnabled(false);
+  await shows(false);
+  settings.setEnabled(true);
+  await shows(true);
+  fs.writeFileSync(settings.file, '{');
+  await shows(false);
+  fs.writeFileSync(settings.file, text);
+  await shows(true);
+  assert.deepEqual(form.values(), chosen);
+  assert.deepEqual(form.help(), help);
+  await shown.click('Add and show token');
+  assert.deepEqual(added(settings), [chosen]);
+});
+
+test('the form for a new client starts from the defaults after Cancel, an add and closing Settings', async t => {
+  const { settings, shown, form } = await openForm(t);
+  const chosen = { name: 'First', access: 'send', read: 'recent' };
+  const again = {
+    Cancel: () => shown.click('Cancel'),
+    add: () => shown.click('Add and show token'),
+    close: async () => { shown.reset(); await shown.show(); },
+  };
+  for (const [how, leave] of Object.entries(again)) {
+    form.enter(chosen);
+    await leave();
+    assert.equal(shown.all('button').some(button => button.textContent === 'Add and show token'), false, how);
+    await shown.click('+ Add client');
+    assert.deepEqual(form.values(), DEFAULTS, how);
+  }
+  form.enter({ name: 'Second' });
+  await shown.click('Add and show token');
+  assert.deepEqual(added(settings), [chosen, { ...DEFAULTS, name: 'Second' }]);
+});
+
+/** Holds each change until `reply` lets the one that has waited longest go on. False when none waits. */
+function holdReplies(shown) {
+  const waiting = [];
+  shown.hold(() => new Promise((resolve, reject) => { waiting.push({ resolve, reject }); }));
+  return async (error) => {
+    if (!waiting.length) return false;
+    const { resolve, reject } = waiting.shift();
+    if (error) reject(new Error(error));
+    else resolve();
+    await new Promise(setImmediate);
+    return true;
+  };
+}
+
+test('an add on its way sends what the form showed at the click, once', async t => {
+  const { settings, shown, form } = await openForm(t);
+  const reply = holdReplies(shown);
+  const sent = { name: 'Helper', access: 'send', read: 'status' };
+  form.enter(sent);
+  const [box] = shown.all('.mcp-agent input');
+  box.checked = true;
+  box.dispatchEvent({ type: 'change' });
+  await shown.click('Add and show token');
+  await reply();
+  assert.deepEqual(form.values(), sent);
+  await shown.click('Add and show token');
+  form.enter({ access: 'view', read: 'recent' });
+  while (await reply());
+  assert.deepEqual(added(settings), [sent]);
+  shown.hold(async () => {});
+  await shown.click('+ Add client');
+  assert.deepEqual(form.values(), DEFAULTS);
+});
+
+test('changes made while an add is on its way are kept when it is refused', async t => {
+  const { settings, shown, form } = await openForm(t);
+  const reply = holdReplies(shown);
+  form.enter({ name: 'Helper', access: 'send', read: 'recent' });
+  await shown.click('Add and show token');
+  form.enter({ name: 'Meeting', read: 'status' });
+  await reply('EPERM');
+  assert.deepEqual(form.values(), { name: 'Meeting', access: 'send', read: 'status' });
+  shown.hold(async () => {});
+  await shown.click('Add and show token');
+  assert.deepEqual(added(settings), [{ name: 'Meeting', access: 'send', read: 'status' }]);
+});
+
+test('an earlier add that succeeds leaves the form opened after it alone', async t => {
+  const { settings, shown, form } = await openForm(t);
+  const reply = holdReplies(shown);
+  form.enter({ name: 'First' });
+  await shown.click('Add and show token');
+  await shown.click('Cancel');
+  await shown.click('+ Add client');
+  form.enter({ name: 'Second', read: 'status' });
+  await reply();
+  assert.deepEqual(form.values(), { name: 'Second', access: 'view', read: 'status' });
+  shown.hold(async () => {});
+  await shown.click('Add and show token');
+  assert.deepEqual(added(settings), [{ name: 'First', access: 'view', read: 'overview' }, { name: 'Second', access: 'view', read: 'status' }]);
+});
+
+test('the form for a new client takes the focus once, and keeps it only if it had it', async t => {
+  const { shown, form, redraw } = await openForm(t);
+  const { document } = shown;
+  const outside = document.createElement('button');
+  document.body.append(outside);
+  const focused = () => Object.entries({ ...form.fields(), outside }).find(([, element]) => element === document.activeElement)?.[0];
+  assert.equal(focused(), 'name');
+  for (const [key, element] of [['name', form.fields().name], ['read', form.fields().read], ['outside', outside]]) {
+    element.focus();
+    await redraw();
+    assert.equal(focused(), key);
+  }
 });

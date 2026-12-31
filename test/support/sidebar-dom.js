@@ -207,6 +207,10 @@ class Element {
     this.ownerDocument.activeElement = this;
   }
 
+  select() {
+    this.focus();
+  }
+
   click() {
     this.dispatchEvent({ type: 'click' });
   }
