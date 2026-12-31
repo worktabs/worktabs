@@ -43,14 +43,21 @@ function readText(file) {
 
 /**
  * The trusted copy: the digest and the text of the version Worktabs applied last. Anything else
- * there (a damaged or foreign file) counts as nothing trusted.
+ * there (a damaged or foreign file) counts as nothing trusted. A copy that cannot be read matches
+ * no version and has no text: with the rules file removed, null would apply the defaults unasked.
  * @param {string} file
- * @returns {{ digest: string, text: string } | null}
+ * @returns {{ digest: string, text: string | null } | null}
  */
 function readTrusted(file) {
+  let json;
+  try {
+    json = readText(file);
+  } catch {
+    return { digest: 'unreadable', text: null };
+  }
   let value;
   try {
-    value = JSON.parse(readText(file) || 'null');
+    value = JSON.parse(json || 'null');
   } catch {
     return null;
   }
@@ -93,7 +100,7 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
     } else {
       // Keep what was applied last; after a restart that is the trusted copy, if there is one.
       if (applied === undefined) {
-        applied = trusted ? parsePolicy(trusted.text).policy : null;
+        applied = trusted?.text ? parsePolicy(trusted.text).policy : null;
         appliedText = applied ? /** @type {{ text: string }} */ (trusted).text : null;
       }
       state = { status: result.status, policy: applied, text: appliedText, pending: { status: result.status, digest: result.digest, errors: result.errors } };

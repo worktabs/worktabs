@@ -144,7 +144,7 @@ The rules are in `outbound-rules.json` in the [data folder](config.md). Without 
 - A rule you save in the Security view ([Rules from a row](#rules-from-a-row)) is written to the file and applied at once, as Worktabs' own change. Anything else you write in the file yourself. Worktabs then shows a dialog: **Apply** applies it, **Not now** keeps the rules applied before. A version you decline is not asked about again until the file changes again. A file you wrote but never applied is also asked about at the next start.
 - Worktabs keeps the version you applied in `outbound-trusted.json` beside it, so the rules applied last survive a restart. If Worktabs cannot save or remove that copy, for example because another program holds it or the disk is full, the change you confirmed is not applied. A second dialog then says so, with **Try again** and **Not now**. If you never applied a file, nothing but the tabs' local services goes out until you apply or remove it.
 - An invalid file is not applied. A dialog lists the problems (the first five, and how many more).
-- If you remove the file after applying one, Worktabs asks before it returns to the defaults.
+- If you remove the file after applying one, Worktabs asks before it returns to the defaults. It also asks if `outbound-trusted.json` exists but cannot be read.
 
 ## Electron
 
