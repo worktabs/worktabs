@@ -1,5 +1,5 @@
 // The files a new worktree gets beyond what git tracks: those the repository's .worktreeinclude
-// names among the ignored ones. worktrees.js exports these too.
+// names among the ignored ones.
 const fs = require('fs');
 const path = require('path');
 const { t } = require('../i18n');

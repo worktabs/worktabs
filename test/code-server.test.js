@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const test = require('node:test');
-const { CodeServerManager, pickPort, unproxiedUrl } = require('../src/code-server/code-server');
+const { CodeServerManager } = require('../src/code-server/code-server');
+const { pickPort, unproxiedUrl } = require('../src/code-server/code-server-launch');
 const { tempDir } = require('./support');
 
 function listen(port) {

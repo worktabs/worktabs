@@ -1,34 +1,12 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
+const { branchPulls, githubRepo, hasBranchPage, lookup, pageUrl, readRemotes, setGithubHosts } = require('../src/repos/github');
 const {
-  branchPulls,
-  checksUrl,
-  githubRepo,
-  hasBranchPage,
-  hostnameIn,
-  isApproved,
-  jsonHosts,
-  lookup,
-  mergedAtHead,
-  pageUrl,
-  parseRemote,
-  providerOf,
-  pullsQuery,
-  readApproved,
-  readChecks,
-  readHeads,
-  readOwnedRepos,
-  readPulls,
-  readRemotes,
-  readVisibility,
-  setGithubHosts,
-  startsChecks,
-  statusHosts,
-  visibilityGroups,
-  visibilityQuery,
-} = require('../src/repos/github');
-const { ownerOf, remoteOf, remoteParts } = require('../src/repos/github-remote');
+  checksUrl, isApproved, mergedAtHead, pullsQuery, readApproved, readChecks, readHeads, readOwnedRepos, readPulls, readVisibility, startsChecks,
+  visibilityGroups, visibilityQuery,
+} = require('../src/repos/github-queries');
+const { hostnameIn, jsonHosts, ownerOf, remoteOf, remoteParts, statusHosts } = require('../src/repos/github-remote');
 const { git, makeRepo, tempDir } = require('./support');
 
 // The machine's own ~/.ssh/config and gh would decide otherwise: no SSH host stands for another,
@@ -36,6 +14,9 @@ const { git, makeRepo, tempDir } = require('./support');
 const { sshHostname } = lookup;
 lookup.sshHostname = async () => null;
 lookup.signedInHosts = async () => [];
+
+const parseRemote = (remote, options) => remoteOf(remoteParts(remote), options).github;
+const providerOf = (remote, options) => remoteOf(remoteParts(remote), options).provider;
 
 test('parseRemote reads GitHub remotes in their usual forms', () => {
   const expected = { url: 'https://github.com/worktabs/worktabs', slug: 'worktabs/worktabs' };

@@ -72,7 +72,7 @@ function afterMark(stdout, mark) {
   return at < 0 ? stdout : stdout.slice(at + mark.length + 2);
 }
 
-// A command that failed, with what it wrote: as `run` in worktrees.js rejects.
+// A command that failed, with what it wrote: as `run` in commands.js rejects.
 function commandError(command, code, stderr, stdout = '') {
   /** @type {Error & { code?: number | null, stdout?: string, stderr?: string }} */
   const error = new Error(`Command failed: ${command} (exit ${code})${stderr ? `\n${stderr.trim()}` : ''}`);

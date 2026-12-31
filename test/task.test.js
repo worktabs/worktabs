@@ -6,7 +6,7 @@ const test = require('node:test');
 const { lookup } = require('../src/repos/github');
 const { setLanguage } = require('../src/i18n');
 const task = require('../src/repos/task');
-const { runAt } = require('../src/repos/worktrees');
+const { runAt } = require('../src/commands');
 const { git, makeRepo, tempDir } = require('./support');
 
 // GitHub by the remote's host alone, whatever the machine's ~/.ssh/config and gh say.
@@ -256,7 +256,7 @@ test('suggestions use extension binaries without a PATH CLI and keep execution r
     const id = agent === 'claude' ? 'Anthropic.claude-code' : 'OpenAI.chatgpt';
     fs.writeFileSync(path.join(extensionsDir, 'extensions.json'), JSON.stringify([{ identifier: { id }, relativeLocation: 'current' }]));
     const { extensionBinary } = require('../src/agents/agent-cli');
-    const { localFiles } = require('../src/code-server/code-server');
+    const { localFiles } = require('../src/code-server/code-server-launch');
     const binary = await extensionBinary({ files: localFiles, extensionsDir, agent });
     fs.mkdirSync(path.dirname(binary), { recursive: true });
     fs.writeFileSync(binary, 'bundled', { mode: 0o755 });

@@ -114,7 +114,7 @@ class WslCodeServerManager extends InstanceManager {
     this.codeServerDir = null; // the code-server the tabs start on, once prepared
     this.preparing = null;
     this.syncing = null; // the extension sync running, see syncExtensions
-    // The instances' files, as code-server.js's localFiles has them on Windows.
+    // The instances' files, as code-server-launch.js's localFiles has them on Windows.
     this.files = {
       join: path.posix.join,
       read: (file) => this.wsl.readFile(file),
@@ -857,4 +857,4 @@ test ! -e "$1/bin/wsl-agent.js" && printf unused`;
   }
 }
 
-module.exports = { WslCodeServerManager, installedVersions, vsixIdentity };
+module.exports = { WslCodeServerManager, installedVersions };

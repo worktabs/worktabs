@@ -15,7 +15,7 @@ const { saveRepository } = require('./save-repository');
 const { saveSourceChoice } = require('./repo-sources');
 const { oneLine } = require('../util');
 const { normalizeFolder, parseWslPath } = require('../wsl/wsl');
-const { usableSources } = require('./worktrees');
+const { usableSources } = require('./repo-catalog');
 
 function createCloneCoordinator({ config, saveConfig, repositories, cloning, dialogs, messageBox, pushState,
   sendRepos, refreshRepos, cloned, log, pickFolder, windowOpen, hasGhq, gitProtocol, cloneRepo, placeFolder,

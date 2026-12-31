@@ -1,12 +1,11 @@
 // Each client owns command dependencies, configured hosts, and coalesced host lookups. What does
 // not run commands is apart: reading remotes' addresses (github-remote.js), and the queries and
-// their answers (github-queries.js). The client's API includes those too.
+// their answers (github-queries.js).
 const { parseLinuxPath } = require('../wsl/wsl');
-const { hostnameIn, jsonHosts, parseRemote, providerOf, remoteKey, remoteOf, remoteParts, statusHosts } = require('./github-remote');
+const { hostnameIn, jsonHosts, remoteKey, remoteOf, remoteParts, statusHosts } = require('./github-remote');
 const {
-  APPROVED_QUERY, OID, OWNED_JQ, OWNED_PATH, activityArgs, answerOf, checksUrl, isApproved, mergedAtHead, mergedPullsQuery,
-  pullStatesQuery, pullsQuery, readApproved, readChecks, readHeads, readMergedPulls, readOwnedRepos, readPullStates, readPulls, readPushes, readRework,
-  readVisibility, reworkQuery, startsChecks, visibilityGroups, visibilityQuery,
+  APPROVED_QUERY, OID, OWNED_JQ, OWNED_PATH, activityArgs, answerOf, mergedPullsQuery, pullStatesQuery, pullsQuery,
+  readApproved, readHeads, readMergedPulls, readOwnedRepos, readPullStates, readPulls, readPushes, readRework, readVisibility, reworkQuery, visibilityQuery,
 } = require('./github-queries');
 
 function createGithubClient({ currentBranch, defaultBranch, mainRemote, runAt, runGit }) {
@@ -321,40 +320,22 @@ function createGithubClient({ currentBranch, defaultBranch, mainRemote, runAt, r
   return {
     approvedPulls,
     branchPulls,
-    checksUrl,
     forgetHostLookups,
     gitProtocol,
     githubRepo,
     githubRemote,
     hasBranchPage,
-    hostnameIn,
-    isApproved,
-    jsonHosts,
     lookup,
-    mergedAtHead,
     mergedPulls,
     ownedRepos,
     pullRework,
     pullStates,
     pageUrl,
-    parseRemote,
-    providerOf,
-    pullsQuery,
-    readApproved,
-    readChecks,
     readGithubRepo,
-    readHeads,
-    readOwnedRepos,
-    readPulls,
     readRemotes,
-    readVisibility,
     repoVisibility,
     setGithubHosts,
     signedInHosts,
-    startsChecks,
-    statusHosts,
-    visibilityGroups,
-    visibilityQuery,
   };
 
 }

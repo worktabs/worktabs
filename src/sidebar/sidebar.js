@@ -29,7 +29,7 @@ const GITHUB_BUTTONS = [
   { page: 'pulls', icon: 'pulls', title: 'Pull requests' },
   { page: 'actions', icon: 'actions', title: 'Actions' },
 ];
-// The pull request of a worktree's branch (see readPulls in github.js): its state, in GitHub's
+// The pull request of a worktree's branch (see readPulls in github-queries.js): its state, in GitHub's
 // icon and color for it, and what its checks came to (labels in checks.js).
 const PULL_STATES = {
   draft: { icon: 'pullDraft', label: t('Draft') },

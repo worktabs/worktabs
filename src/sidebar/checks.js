@@ -1,4 +1,4 @@
-// The checks of a commit as the side bar shows them (readChecks in github.js reads them), apart
+// The checks of a commit as the side bar shows them (readChecks in github-queries.js reads them), apart
 // from the page so they can be tested: whether they still show, and the lines of their mark's
 // title. The page loads this as a plain script; the tests require it.
 

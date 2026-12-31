@@ -55,7 +55,7 @@ function createGithubPages({ githubRepo, readGithubRepo, pageUrl, checksUrl, bra
 
   // The pull requests of branches of the repository at `folder`, and the checks of its
   // worktrees' HEADs, for the worktree rows: { pulls: { branch: pull }, heads: { oid: checks } }
-  // (see readPulls and readHeads in github.js), or null when they cannot be read (outside
+  // (see readPulls and readHeads in github-queries.js), or null when they cannot be read (outside
   // GitHub, no gh, not signed in, GitHub out of reach). `numbers`: the pull request each branch
   // made from one was made from (see branchPulls).
   async function pullRequests(folder, branches, numbers = new Map(), heads = []) {

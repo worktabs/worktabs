@@ -11,7 +11,8 @@ const { normalizeFolder, parseWslPath, wslDistro, WslDistro } = require('../src/
 const { createCommandRunner } = require('../src/commands');
 const { createServerRegistry } = require('../src/code-server/server-registry');
 const { WslCodeServerManager } = require('../src/code-server/code-server-wsl');
-const { repoCatalog, gitWorktrees, mainWorktree, planWorktree, addWorktree, removeWorktree, ignoredOnlyHere } = require('../src/repos/worktrees');
+const { repoCatalog } = require('../src/repos/repo-catalog');
+const { gitWorktrees, mainWorktree, planWorktree, addWorktree, removeWorktree, ignoredOnlyHere } = require('../src/repos/worktrees');
 const { localHookInput } = require('../src/conversations/hook-events');
 const { createHelperClient } = require('../src/tabs/helper-client');
 

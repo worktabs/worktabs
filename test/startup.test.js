@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const test = require('node:test');
 const { spawn, spawnSync } = require('node:child_process');
-const { pickPort } = require('../src/code-server/code-server');
+const { pickPort } = require('../src/code-server/code-server-launch');
 const { SECONDARY_VIEW_SCRIPT } = require('../src/conversations/secondary-sidebar');
 const { makeRepo, tempDir } = require('./support');
 

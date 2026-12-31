@@ -6,7 +6,7 @@ const path = require('path');
 const test = require('node:test');
 const { spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
-const { pickPort } = require('../src/code-server/code-server');
+const { pickPort } = require('../src/code-server/code-server-launch');
 const { CodexObserver } = require('../src/codex/codex-events');
 
 const root = path.resolve(__dirname, '..');

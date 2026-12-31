@@ -19,7 +19,7 @@ const {
 const { windowsPath } = require('../src/wsl/wsl');
 const { parseCloneUrl } = require('../src/repos/clone-url');
 
-// A repository of the account, as readOwnedRepos in github.js gives it.
+// A repository of the account, as readOwnedRepos in github-queries.js gives it.
 const owned = (owner, name, fields = {}) => {
   const host = fields.host || 'github.com';
   return {

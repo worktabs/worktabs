@@ -2,7 +2,7 @@
 // window flashing, unread results, and reading git and GitHub again. Electron's Notification and
 // the window are injected, so fakes test it.
 const { t } = require('../i18n');
-const { startsChecks } = require('../repos/github');
+const { startsChecks } = require('../repos/github-queries');
 const { launchArgs, toastXml, viewLaunchArgs } = require('./notifications');
 
 // The name of a conversation's state, as the side bar shows it.
@@ -17,7 +17,7 @@ function agentLabel(state) {
 const KEPT_NOTIFICATIONS = 20;
 
 // After Claude runs a command that makes GitHub start checks (a push, a merge; startsChecks in
-// github.js), the side bar reads the repository's pull requests and checks again a moment later,
+// github-queries.js), the side bar reads the repository's pull requests and checks again a moment later,
 // and once more after that: GitHub takes a few seconds to add the checks to the commit, so the
 // read as the turn ends may find none yet. The approved pull requests are read again with them:
 // a merged one is approved no longer, nor may be one pushed to.

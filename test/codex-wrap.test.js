@@ -8,7 +8,7 @@ const { prepareCodex } = require('../src/codex/codex-launch');
 const { agentToken, eventQueue, jsonScanner, run } = require('../src/codex/codex-wrap');
 const { keyEnv, launchArgs, tokenEnv } = require('../src/mcp/agent-tokens');
 const { HookServer } = require('../src/conversations/hooks');
-const { localFiles } = require('../src/code-server/code-server');
+const { localFiles } = require('../src/code-server/code-server-launch');
 const { tempDir } = require('./support');
 const { ERROR, MESSAGES, OUTPUT } = require('./codex-wrap-fixture');
 

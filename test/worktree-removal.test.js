@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
 const { createWorktreeRemoval } = require('../src/repos/worktree-removal');
-const { mergedAtHead } = require('../src/repos/github');
+const { mergedAtHead } = require('../src/repos/github-queries');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 
 const repo = path.resolve('test-repos', 'repo');

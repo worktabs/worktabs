@@ -7,7 +7,7 @@ const { t, listText } = require('../i18n');
 const { AGENTS, agentFor } = require('../agents/agents');
 const { providerOf } = require('../agents/providers');
 const { agentChatFrames } = require('../conversations/chat-frames');
-const { folderUrl } = require('./code-server');
+const { folderUrl } = require('./code-server-launch');
 const { sleep: wait } = require('../util');
 
 // The code-server instance that tries out new versions.

@@ -3,6 +3,9 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
+const { gitMessage } = require('../src/commands');
+const catalogs = require('../src/repos/repo-catalog');
+const { includedFiles } = require('../src/repos/worktree-include');
 const worktrees = require('../src/repos/worktrees');
 const { windowsPath } = require('../src/wsl/wsl');
 const { git, makeRepo, tempDir } = require('./support');
@@ -368,7 +371,7 @@ test('includedFiles lists the ignored files that .worktreeinclude names, and not
     'notes.env.txt': 'untracked\n',
     '.worktreeinclude': '# env files\n.env*\n!.env.local\nconfig/local.json\n/sub/secret.txt\n*.txt\n',
   });
-  assert.deepEqual(await worktrees.includedFiles(repo), ['.env', 'config/local.json', 'sub/.env', 'sub/secret.txt']);
+  assert.deepEqual(await includedFiles(repo), ['.env', 'config/local.json', 'sub/.env', 'sub/secret.txt']);
 });
 
 test('includedFiles searches a folder ignored as a whole only for the patterns that name it', async (t) => {
@@ -384,11 +387,11 @@ test('includedFiles searches a folder ignored as a whole only for the patterns t
     'vendor/lib/config.json': '{}\n',
     '.worktreeinclude': '.env\n**/config.json\n**/.claude/skills/*.md\nvendor/**/config.json\n',
   });
-  assert.deepEqual(await worktrees.includedFiles(repo), ['.claude/skills/a.md', 'vendor/lib/config.json']);
+  assert.deepEqual(await includedFiles(repo), ['.claude/skills/a.md', 'vendor/lib/config.json']);
 
   // A pattern that matches the folder itself takes all of it.
   writeFiles(repo, { '.worktreeinclude': '.claude/\n' });
-  assert.deepEqual(await worktrees.includedFiles(repo), ['.claude/skills/a.md', '.claude/skills/b.txt']);
+  assert.deepEqual(await includedFiles(repo), ['.claude/skills/a.md', '.claude/skills/b.txt']);
 });
 
 test('includedFiles is empty without a .worktreeinclude', async (t) => {
@@ -397,7 +400,7 @@ test('includedFiles is empty without a .worktreeinclude', async (t) => {
   git(repo, 'add', '.');
   git(repo, 'commit', '-q', '-m', 'ignore');
   writeFiles(repo, { '.env': 'A=1\n' });
-  assert.deepEqual(await worktrees.includedFiles(repo), []);
+  assert.deepEqual(await includedFiles(repo), []);
 });
 
 test('addWorktree copies the files .worktreeinclude names, as planWorktree says', async (t) => {
@@ -529,7 +532,7 @@ test('ignoredOnlyHere tells files of the same size apart by their content', asyn
 test('repoCatalog lists the configured repositories once each', async (t) => {
   const dir = tempDir(t);
   const repo = makeRepo(dir);
-  const { repos: catalog } = await worktrees.repoCatalog({ repoSources: [], repos: [repo, `${repo}${path.sep}`] }, [], { distros: async () => ({ names: [], error: null }) });
+  const { repos: catalog } = await catalogs.repoCatalog({ repoSources: [], repos: [repo, `${repo}${path.sep}`] }, [], { distros: async () => ({ names: [], error: null }) });
   assert.deepEqual(catalog, [{ path: repo, name: 'repo', owner: path.basename(dir), git: true, sources: ['config'] }]);
 });
 
@@ -541,7 +544,7 @@ test('repoCatalog tells git repositories from checkouts of other version control
   const svn = path.join(dir, 'svn-checkout');
   fs.mkdirSync(path.join(svn, '.svn'), { recursive: true });
 
-  const { repos: catalog } = await worktrees.repoCatalog({ repoSources: [], repos: [repo, linked, svn] }, [], { distros: async () => ({ names: [], error: null }) });
+  const { repos: catalog } = await catalogs.repoCatalog({ repoSources: [], repos: [repo, linked, svn] }, [], { distros: async () => ({ names: [], error: null }) });
   assert.deepEqual(
     catalog.map((entry) => [entry.name, entry.git]),
     [
@@ -563,7 +566,7 @@ test('repoCatalog keeps what a source that failed listed last, and drops what a 
   const debianOld = windowsPath('Debian', '/home/me/old');
   const debianNew = windowsPath('Debian', '/home/me/new');
   const previous = [listed(a, 'ghq'), listed(ubuntu, 'wsl:Ubuntu'), listed(debianOld, 'wsl:Debian')];
-  const { repos, problems, ghq } = await worktrees.repoCatalog({ repoSources: ['ghq', 'wsl:Ubuntu', 'wsl:Debian'], repos: [] }, previous, {
+  const { repos, problems, ghq } = await catalogs.repoCatalog({ repoSources: ['ghq', 'wsl:Ubuntu', 'wsl:Debian'], repos: [] }, previous, {
     platform: 'win32',
     ghq: async () => {
       throw new Error('Command failed: ghq list\nsomething broke');
@@ -588,7 +591,7 @@ test('repoCatalog keeps what a source that failed listed last, and drops what a 
 });
 
 test('repoCatalog says which sources have ghq, with repositories or without', async () => {
-  const { repos, ghq } = await worktrees.repoCatalog({ repoSources: ['ghq', 'wsl:Ubuntu', 'wsl:Debian', 'wsl:Alpine'], repos: [] }, [], {
+  const { repos, ghq } = await catalogs.repoCatalog({ repoSources: ['ghq', 'wsl:Ubuntu', 'wsl:Debian', 'wsl:Alpine'], repos: [] }, [], {
     platform: 'win32',
     ghq: async () => ({ ghq: false, repos: [] }),
     distros: async () => ({ names: ['Ubuntu', 'Debian', 'Alpine'], error: null }),
@@ -601,7 +604,7 @@ test('repoCatalog says which sources have ghq, with repositories or without', as
 test('repoCatalog reads only the distributions chosen and installed, once each, and gives those installed', async () => {
   const read = [];
   const gone = windowsPath('Gone', '/home/me/r');
-  const { repos, distros, problems } = await worktrees.repoCatalog({ repoSources: ['wsl:ubuntu', 'wsl', 'WSL:Ubuntu', 'wsl:Gone'], repos: [] }, [listed(gone, 'wsl:Gone')], {
+  const { repos, distros, problems } = await catalogs.repoCatalog({ repoSources: ['wsl:ubuntu', 'wsl', 'WSL:Ubuntu', 'wsl:Gone'], repos: [] }, [listed(gone, 'wsl:Gone')], {
     platform: 'win32',
     distros: async () => ({ names: ['Ubuntu', 'Debian'], error: null }),
     wslGhq: async (name) => {
@@ -621,7 +624,7 @@ test('repoCatalog reads the distributions chosen while the installed ones are no
   const ubuntu = windowsPath('Ubuntu', '/home/me/u');
   const timedOut = Object.assign(new Error('Command failed: wsl.exe -l -q'), { killed: true });
   const read = [];
-  const { repos, problems, distros } = await worktrees.repoCatalog({ repoSources: ['wsl:Ubuntu', 'wsl:Debian'], repos: [] }, [listed(ubuntu, 'wsl:Ubuntu')], {
+  const { repos, problems, distros } = await catalogs.repoCatalog({ repoSources: ['wsl:Ubuntu', 'wsl:Debian'], repos: [] }, [listed(ubuntu, 'wsl:Ubuntu')], {
     platform: 'win32',
     distros: async () => ({ names: null, error: timedOut }),
     wslGhq: async (name) => {
@@ -641,7 +644,7 @@ test('repoCatalog says nothing about WSL on a PC without it, and drops what its 
   const a = path.resolve('/repos/a');
   const ubuntu = windowsPath('Ubuntu', '/home/me/u');
   const missing = Object.assign(new Error('spawn wsl.exe ENOENT'), { code: 'ENOENT' });
-  const { repos, problems, distros } = await worktrees.repoCatalog({ repoSources: ['ghq', 'wsl'], repos: [] }, [listed(ubuntu, 'wsl:Ubuntu')], {
+  const { repos, problems, distros } = await catalogs.repoCatalog({ repoSources: ['ghq', 'wsl'], repos: [] }, [listed(ubuntu, 'wsl:Ubuntu')], {
     platform: 'win32',
     ghq: async () => ({ ghq: true, repos: [{ path: a, git: true }] }),
     distros: async () => ({ names: [], error: missing }),
@@ -654,7 +657,7 @@ test('repoCatalog says nothing about WSL on a PC without it, and drops what its 
 
 test('repoCatalog drops what ghq listed once ghq lists nothing', async () => {
   const a = path.resolve('/repos/a');
-  const { repos, problems } = await worktrees.repoCatalog({ repoSources: ['ghq'], repos: [] }, [listed(a, 'ghq', 'config')], {
+  const { repos, problems } = await catalogs.repoCatalog({ repoSources: ['ghq'], repos: [] }, [listed(a, 'ghq', 'config')], {
     ghq: async () => ({ ghq: true, repos: [] }),
   });
   assert.deepEqual(repos, []);
@@ -663,13 +666,13 @@ test('repoCatalog drops what ghq listed once ghq lists nothing', async () => {
 
 test('usableSources leaves out the WSL sources where there is no WSL', () => {
   const sources = ['ghq', 'wsl', 'WSL:Ubuntu', 'wslish'];
-  assert.deepEqual(worktrees.usableSources(sources, 'win32'), sources);
-  assert.deepEqual(worktrees.usableSources(sources, 'darwin'), ['ghq', 'wslish']);
+  assert.deepEqual(catalogs.usableSources(sources, 'win32'), sources);
+  assert.deepEqual(catalogs.usableSources(sources, 'darwin'), ['ghq', 'wslish']);
 });
 
 test('repoCatalog reads no WSL source where there is no WSL', async () => {
   const a = path.resolve('/repos/a');
-  const { repos, problems } = await worktrees.repoCatalog({ repoSources: ['ghq', 'wsl', 'wsl:Ubuntu'], repos: [] }, [], {
+  const { repos, problems } = await catalogs.repoCatalog({ repoSources: ['ghq', 'wsl', 'wsl:Ubuntu'], repos: [] }, [], {
     platform: 'darwin',
     ghq: async () => ({ ghq: true, repos: [{ path: a, git: true }] }),
     // Neither is asked for, so neither can fail.
@@ -683,14 +686,14 @@ test('repoCatalog reads no WSL source where there is no WSL', async () => {
 test('addToCatalog adds a repository, or its source, without changing the list it is given', (t) => {
   const repo = makeRepo(tempDir(t));
   const before = [listed(repo, 'ghq')];
-  assert.deepEqual(pathsAndSources(worktrees.addToCatalog(before, repo, 'config')), [[repo, ['ghq', 'config']]]);
+  assert.deepEqual(pathsAndSources(catalogs.addToCatalog(before, repo, 'config')), [[repo, ['ghq', 'config']]]);
   assert.deepEqual(before[0].sources, ['ghq']);
   const other = makeRepo(path.dirname(repo), 'other');
-  const added = worktrees.addToCatalog(before, other, 'config');
+  const added = catalogs.addToCatalog(before, other, 'config');
   assert.deepEqual(added[1], { path: other, name: 'other', owner: path.basename(path.dirname(repo)), git: true, sources: ['config'] });
 });
 
-// A repository of the account, as readOwnedRepos in github.js gives it.
+// A repository of the account, as readOwnedRepos in github-queries.js gives it.
 const OWNED = {
   host: 'github.com',
   owner: 'o',
@@ -707,25 +710,25 @@ test('a partial write or failed rename leaves the previous repository cache usab
   const dir = tempDir(t);
   const file = path.join(dir, 'repos.json');
   const previous = { repos: [listed(path.resolve('/repos/a'), 'ghq')], worktrees: {}, remotes: {}, owned: [] };
-  worktrees.writeRepoCache(file, previous);
+  catalogs.writeRepoCache(file, previous);
   for (const method of ['writeFileSync', 'renameSync']) {
     const fail = t.mock.method(fs, method, (fd) => {
       if (method === 'writeFileSync') fs.writeSync(fd, '{');
       throw new Error('interrupted');
     });
-    assert.throws(() => worktrees.writeRepoCache(file, { repos: [], worktrees: {} }), /interrupted/);
+    assert.throws(() => catalogs.writeRepoCache(file, { repos: [], worktrees: {} }), /interrupted/);
     fail.mock.restore();
-    assert.deepEqual(worktrees.readRepoCache(file), previous);
+    assert.deepEqual(catalogs.readRepoCache(file), previous);
     assert.deepEqual(fs.readdirSync(dir), ['repos.json']);
   }
-  worktrees.writeRepoCache(file, { repos: [], worktrees: {} });
-  assert.deepEqual(worktrees.readRepoCache(file).repos, []);
+  catalogs.writeRepoCache(file, { repos: [], worktrees: {} });
+  assert.deepEqual(catalogs.readRepoCache(file).repos, []);
 });
 
 test('readRepoCache reads what writeRepoCache wrote, and null for a missing or broken file', (t) => {
   const dir = tempDir(t);
   const file = path.join(dir, 'repos.json');
-  assert.equal(worktrees.readRepoCache(file), null);
+  assert.equal(catalogs.readRepoCache(file), null);
   const a = path.resolve('/repos/a').toLowerCase();
   const cache = {
     repos: [listed(path.resolve('/repos/a'), 'ghq')],
@@ -738,25 +741,25 @@ test('readRepoCache reads what writeRepoCache wrote, and null for a missing or b
     },
     owned: [OWNED],
   };
-  worktrees.writeRepoCache(file, cache);
-  assert.deepEqual(worktrees.readRepoCache(file), cache);
+  catalogs.writeRepoCache(file, cache);
+  assert.deepEqual(catalogs.readRepoCache(file), cache);
 
   // repos.json of a version that did not keep the remotes, and of one that kept the repositories
   // on GitHub by the host's name alone.
   fs.writeFileSync(file, JSON.stringify({ repos: cache.repos, worktrees: cache.worktrees }));
-  assert.deepEqual(worktrees.readRepoCache(file), { ...cache, remotes: {}, owned: [] });
+  assert.deepEqual(catalogs.readRepoCache(file), { ...cache, remotes: {}, owned: [] });
   const github = { [a]: { url: 'https://github.com/o/a', visibility: 'private' } };
   fs.writeFileSync(file, JSON.stringify({ repos: cache.repos, worktrees: cache.worktrees, github }));
-  assert.deepEqual(worktrees.readRepoCache(file), { ...cache, remotes: {}, owned: [] });
+  assert.deepEqual(catalogs.readRepoCache(file), { ...cache, remotes: {}, owned: [] });
   // One of a version from before the repositories of the account and the current addresses.
   const remotes = { [a]: { provider: 'gitlab', url: null, visibility: null } };
   fs.writeFileSync(file, JSON.stringify({ repos: cache.repos, worktrees: cache.worktrees, remotes }));
-  assert.deepEqual(worktrees.readRepoCache(file), { ...cache, remotes: { [a]: { ...remotes[a], current: null } }, owned: [] });
+  assert.deepEqual(catalogs.readRepoCache(file), { ...cache, remotes: { [a]: { ...remotes[a], current: null } }, owned: [] });
 
   fs.writeFileSync(file, '{"repos": [');
-  assert.equal(worktrees.readRepoCache(file), null);
+  assert.equal(catalogs.readRepoCache(file), null);
   fs.writeFileSync(file, '{"worktrees": {}}');
-  assert.equal(worktrees.readRepoCache(file), null);
+  assert.equal(catalogs.readRepoCache(file), null);
 });
 
 test('readRepoCache leaves out entries of another shape', (t) => {
@@ -800,7 +803,7 @@ test('readRepoCache leaves out entries of another shape', (t) => {
       ],
     }),
   );
-  assert.deepEqual(worktrees.readRepoCache(file), {
+  assert.deepEqual(catalogs.readRepoCache(file), {
     repos: [good],
     worktrees: {
       'c:\\a': [
@@ -880,7 +883,7 @@ test('setBranchLink keeps the issue or pull request of a branch, which the workt
 
 test('gitWorktrees fails outside git with a message that gitMessage keeps short', async (t) => {
   const dir = tempDir(t);
-  await assert.rejects(worktrees.gitWorktrees(dir), (error) => /^not a git repository/.test(worktrees.gitMessage(error)));
+  await assert.rejects(worktrees.gitWorktrees(dir), (error) => /^not a git repository/.test(gitMessage(error)));
 });
 
 test('wslGhqRepos lists the repositories ghq has in a distribution, as Windows paths', async () => {
@@ -891,13 +894,13 @@ test('wslGhqRepos lists the repositories ghq has in a distribution, as Windows p
       return 'ghq\ng /home/me/repo\n- /home/me/svn-checkout\nnoise\n';
     },
   });
-  const { ghq, repos } = await worktrees.wslGhqRepos('Ubuntu', { distroOf });
+  const { ghq, repos } = await catalogs.wslGhqRepos('Ubuntu', { distroOf });
   assert.equal(ghq, true);
   assert.deepEqual(repos, [
     { path: windowsPath('Ubuntu', '/home/me/repo'), git: true },
     { path: windowsPath('Ubuntu', '/home/me/svn-checkout'), git: false },
   ]);
   assert.deepEqual(runs, [['Ubuntu', 'sh', { timeout: 30000, shellEnv: true }]]);
-  const none = await worktrees.wslGhqRepos('Alpine', { distroOf: () => ({ exec: async () => '' }) });
+  const none = await catalogs.wslGhqRepos('Alpine', { distroOf: () => ({ exec: async () => '' }) });
   assert.deepEqual(none, { ghq: false, repos: [] });
 });

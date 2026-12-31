@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
 const { RepositoryService } = require('../src/repos/repository-service');
-const { repoCatalog } = require('../src/repos/worktrees');
+const { repoCatalog } = require('../src/repos/repo-catalog');
 
 function deferred() {
   let resolve;

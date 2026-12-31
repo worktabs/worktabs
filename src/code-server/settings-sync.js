@@ -209,7 +209,7 @@ class SettingsSync {
   // Brings the User folder of a tab of `repo` (its main worktree), before its VS Code starts, to
   // the settings the repository's tabs share, and keeps them in step while it runs. Resolves a
   // handle whose stop() ends that, when its code-server stops.
-  //   files: reads and writes the tab's folders (code-server.js's localFiles, or a WSL
+  //   files: reads and writes the tab's folders (code-server-launch.js's localFiles, or a WSL
   //     distribution's);
   //   accountKey: the launch's account pair hash, empty for the default accounts;
   //   userDir(tabId): the User folder of a tab of the repository;

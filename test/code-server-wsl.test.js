@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { InstanceManager } = require('../src/code-server/code-server-instances');
-const { WslCodeServerManager, installedVersions, vsixIdentity } = require('../src/code-server/code-server-wsl');
+const { WslCodeServerManager, installedVersions } = require('../src/code-server/code-server-wsl');
+const { vsixIdentity } = require('../src/code-server/extension-index');
 const { tempDir } = require('./support');
 
 const FOLDER = '\\\\wsl.localhost\\Ubuntu\\home\\me\\repo';

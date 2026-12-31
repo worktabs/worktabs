@@ -1,5 +1,5 @@
 // The repositories of the accounts gh is signed in to that are not cloned (readOwnedRepos in
-// github.js), for the side bar's section of them, and cloning one: with ghq where ghq is, else
+// github-queries.js), for the side bar's section of them, and cloning one: with ghq where ghq is, else
 // with git into ghq's layout under the root ghq would use (ghq-roots.js), which the first clone
 // at a place asks for (src/dialog/clone.js). Runs no Electron code, so the tests can load it.
 const fs = require('fs');

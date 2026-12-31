@@ -3,7 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { tempDir } = require('./support');
-const { HostedEditor, inputCommand, browserPath } = require('../src/wsl/ssh-hosted');
+const { HostedEditor, inputCommand } = require('../src/wsl/ssh-hosted');
+const { browserPath } = require('../src/wsl/ssh-browser');
 const { hostedViews } = require('../src/tabs/hosted-views');
 const { hostedPage } = require('../src/tabs/hosted-page');
 

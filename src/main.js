@@ -43,7 +43,8 @@ const { modeFor, modeOf: outboundModeOf, scopeChain } = require('./network/polic
 const { WEBVIEW_HOST } = require('./tabs/tab-preload');
 const { gitMessage, run, runAt, runGit } = require('./commands');
 const { cloneRepo, hasGhq, placeFolder } = require('./repos/clone');
-const { CodeServerManager, DEFAULT_SETTINGS } = require('./code-server/code-server');
+const { CodeServerManager } = require('./code-server/code-server');
+const { DEFAULT_SETTINGS } = require('./code-server/code-server-launch');
 const { createServerRegistry } = require('./code-server/server-registry');
 const { WslCodeServerManager } = require('./code-server/code-server-wsl');
 const { configureSsh, parseSshPath, sshHost, configuredFolder } = require('./wsl/ssh');
@@ -81,14 +82,12 @@ const { viewPreferences } = require('./window/web-preferences');
 const {
   approvedPulls,
   branchPulls,
-  checksUrl,
   forgetHostLookups,
   gitProtocol,
   githubRemote,
   githubRepo,
   hasBranchPage,
   lookup: githubLookup,
-  mergedAtHead,
   mergedPulls,
   ownedRepos,
   pageUrl,
@@ -100,6 +99,7 @@ const {
   setGithubHosts,
   signedInHosts,
 } = require('./repos/github');
+const { checksUrl, mergedAtHead } = require('./repos/github-queries');
 const { HookServer, nextConversation } = require('./conversations/hooks');
 const { ConversationStore } = require('./conversations/conversation-store');
 const { RolloutProgress } = require('./conversations/activity-recovery');
@@ -153,6 +153,7 @@ const { createOpenVsx } = require('./code-server/open-vsx');
 const { releaseVersions } = require('./code-server/obsolete');
 const { prepareCodeServer, wrapperProblem } = require('./code-server/startup-preparation');
 const { createUpdateProbe, UPDATE_PROBE_ID } = require('./code-server/update-probe');
+const { isGitFolder, readRepoCache, repoCatalog, writeRepoCache } = require('./repos/repo-catalog');
 const { RepositoryService } = require('./repos/repository-service');
 const { createWorktreeAdding } = require('./repos/worktree-adding');
 const { createWorktreeRemoval } = require('./repos/worktree-removal');
@@ -181,19 +182,15 @@ const {
   deleteBranch,
   gitWorktrees,
   ignoredOnlyHere,
-  isGitFolder,
   listWorktrees,
   repositoryOf,
   planWorktree,
-  readRepoCache,
   removableWorktree,
   removeWorktree,
-  repoCatalog,
   repoRoot,
   setBranchLink,
   unsharedCommits,
   worktreeChanges,
-  writeRepoCache,
 } = require('./repos/worktrees');
 
 const PARTITION = 'persist:worktabs';
