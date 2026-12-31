@@ -214,10 +214,17 @@ function createExcludedFolders({ real = realFolder, repository = mainRepository,
     await within(Promise.all(recent.map((entry) => entry.pending)), ms);
   }
 
+  /**
+   * Whether each path in the place of `folder` is known to be a whole repository. Any other can
+   * be a worktree of one, or a folder that is gone.
+   * @param {string[]} exclude @param {string} folder
+   */
+  const repositoriesOnly = (exclude, folder) => exclude.every((excluded) => entries.get(excluded)?.repo || placeOf(excluded) !== placeOf(folder));
+
   /** Every name known for an excluded path. @param {string} folder */
   const keysOf = (folder) => entries.get(folder)?.keys ?? new Set([folderKey(folder)]);
 
-  return { excludes, keysOf, settle };
+  return { excludes, keysOf, repositoriesOnly, settle };
 }
 
 module.exports = { createExcludedFolders, excludedFolders: createExcludedFolders(), folderKey, realFolder };

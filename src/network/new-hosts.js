@@ -30,8 +30,11 @@ const { createListeners } = require('./listeners');
  * is null while nothing was measured. `reason`, `matched` and `unresolved` say how it was decided,
  * for a rule made from it; `reason` is null until a connection to the host ended. They are kept
  * here because the history may no longer have its record. `number` grows with each host found.
+ * `root` is the top folder of the tab's worktree as Git gives it: `source.worktree` is the folder the
+ * tab was opened by, which can be a link or a subfolder. It is null in an entry made from the history
+ * or by an earlier version.
  * @typedef {{ number: number, time: number, path: string, protocol: string, host: string, port: number,
- *   source: FeedRecord['source'], count: number, up: number | null, reason: string | null, matched: FeedRecord['matched'], unresolved: boolean }} NewHost
+ *   source: FeedRecord['source'], root: string | null, count: number, up: number | null, reason: string | null, matched: FeedRecord['matched'], unresolved: boolean }} NewHost
  */
 /** @typedef {{ total: number, last: number, items: NewHost[] }} NewHosts newest first, at most SHOWN unless asked for more; `last` is the newest number */
 
@@ -69,6 +72,7 @@ function newHost(value, number) {
   const count = (/** @type {unknown} */ n) => Number.isSafeInteger(n) && /** @type {number} */ (n) >= 0 ? /** @type {number} */ (n) : null;
   return {
     number, time: row.time, path: row.path, protocol: row.protocol, host: row.host, port: row.port, source: row.source,
+    root: typeof value.root === 'string' && value.root ? value.root : null,
     count: count(value.count) ?? 0, up: count(value.up),
     reason: value.reason === null ? null : row.reason, matched: row.matched, unresolved: row.unresolved,
   };
@@ -234,7 +238,7 @@ function createNewHosts({ dir, recover, replay = () => [], schedule = setTimeout
 
   /**
    * A connection that ended, or a request that was decided.
-   * @param {FeedRecord} row
+   * @param {FeedRecord & { root?: string | null }} row
    * @param {string | null} [connection] the core's, as connections.js keys it
    * @returns {boolean} whether it is the first one to its host
    */
@@ -258,7 +262,7 @@ function createNewHosts({ dir, recover, replay = () => [], schedule = setTimeout
 
   /**
    * The connections not ended yet: a long one to a new host is listed while it still sends.
-   * @param {FeedOpen[]} open
+   * @param {(FeedOpen & { root?: string | null })[]} open
    */
   function opened(open) {
     // Only the core has open ones.

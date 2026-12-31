@@ -52,11 +52,14 @@ function destinations({ tabs, hosts, recording }) {
   function visible(client) {
     const { exclude } = client.access;
     const out = excludedFolders.excludes(client.id, exclude, tabs.values());
-    return hosts.list(Infinity).items.filter(({ source }) => {
+    return hosts.list(Infinity).items.filter(({ source, root }) => {
       if (!exclude.length) return true;
       if (!source.worktree) return false;
       const open = [...tabs.values()].find((tab) => tab.folder === source.worktree);
-      return !out(open ?? { folder: source.worktree, repo: source.repository });
+      if (open && out(open)) return false;
+      // Without its top folder, only an open tab tells which worktree of the repository it was.
+      if (!root) return Boolean(open) || (!out({ folder: source.worktree, repo: source.repository }) && excludedFolders.repositoriesOnly(exclude, source.worktree));
+      return !out({ folder: source.worktree, root, repo: source.repository ?? open?.repo });
     });
   }
 
