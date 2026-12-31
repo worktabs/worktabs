@@ -52,6 +52,8 @@ test('a file Worktabs never trusted applies only after the user confirms it', as
   await store.review();
   assert.equal(asked.length, 1);
   assert.equal(asked[0].message, 'Apply the changed outbound rules?');
+  // Neither Enter nor closing the dialog applies it.
+  assert.deepEqual([asked[0].buttons[asked[0].defaultId], asked[0].buttons[asked[0].cancelId]], ['Not now', 'Not now']);
   assert.match(asked[0].detail, /blocks connections other than the tabs’ own local services/);
   assert.equal(store.current().policy, null);
   // A declined version is not asked about again.
@@ -276,7 +278,8 @@ function confirmedStrict(t, answers) {
   const { file, trustedFile, make, asked: askedAtNextStart } = setup(t);
   fs.writeFileSync(file, STRICT);
   const { ask, asked } = answering(answers);
-  const store = createRulesStore({ file, trustedFile, ask });
+  const logs = [];
+  const store = createRulesStore({ file, trustedFile, ask, log: line => logs.push(line) });
   store.load();
   store.confirm();
   const strictStillApplies = () => {
@@ -285,12 +288,12 @@ function confirmedStrict(t, answers) {
     assert.equal(store.current().text, STRICT);
     assert.equal(JSON.parse(fs.readFileSync(trustedFile, 'utf8')).text, STRICT);
   };
-  return { file, trustedFile, store, asked, strictStillApplies, nextStart: make, askedAtNextStart };
+  return { file, trustedFile, store, asked, logs, strictStillApplies, nextStart: make, askedAtNextStart };
 }
 
 test('a confirmed change that cannot be saved is reported each time, and applies once it is saved', async (t) => {
   const answers = [];
-  const { file, trustedFile, store, asked, strictStillApplies, nextStart } = confirmedStrict(t, answers);
+  const { file, trustedFile, store, asked, logs, strictStillApplies, nextStart } = confirmedStrict(t, answers);
   fs.writeFileSync(file, OFFLINE);
   store.load();
   const refused = refuse(t, 'renameSync', trustedFile);
@@ -298,8 +301,10 @@ test('a confirmed change that cannot be saved is reported each time, and applies
   answers.push(() => 0, tryAgain, tryAgain, () => { refused.mock.restore(); return tryAgain(); });
   await store.review();
   assert.equal(asked.length, 4);
+  assert.deepEqual(logs, Array(3).fill('outbound rules: ENOSPC: no space left'));
   for (const failure of asked.slice(1)) {
     assert.equal(failure.message, 'The changed outbound rules were not applied');
+    assert.match(failure.detail, /could not save its copy/);
     assert.match(failure.detail, /keeps the outbound rules it applied last/);
     assert.match(failure.detail, /ENOSPC: no space left/);
     assert.deepEqual(failure.buttons, ['Try again', 'Not now']);
@@ -364,6 +369,7 @@ test('a confirmed removal that fails is reported, and the rules applied last sta
   await store.review();
   assert.equal(asked.length, 3);
   assert.equal(asked[2].message, 'The default outbound rules were not applied');
+  assert.match(asked[2].detail, /could not remove its copy/);
   assert.match(asked[2].detail, /keeps the outbound rules it applied last/);
   assert.match(asked[2].detail, /ENOSPC: no space left/);
   assert.deepEqual(asked[2].buttons, ['Try again', 'Not now']);
@@ -454,25 +460,49 @@ function unreadable(t, file, refused) {
   });
 }
 
-test('a saved version applies even if its copy cannot be read back at once', async (t) => {
-  const { file, trustedFile, store, asked, nextStart } = confirmedStrict(t, [() => 0]);
-  fs.writeFileSync(file, OFFLINE);
-  store.load();
+test('a saved version applies, and nothing waits, even if its copy cannot be read back', async (t) => {
+  const { file, trustedFile, store, asked, nextStart } = confirmedStrict(t, [() => 0, () => 0]);
   let held = false;
   unreadable(t, trustedFile, () => held);
+  // Another program opens the copy as soon as it is there.
   const rename = fs.renameSync;
   t.mock.method(fs, 'renameSync', (from, to) => { rename(from, to); if (to === trustedFile) held = true; });
+  const applies = (status, text) => {
+    assert.equal(held, true);
+    const state = store.current();
+    assert.deepEqual([state.status, state.text, state.pending], [status, text, null]);
+    assert.equal(state.policy.mode, JSON.parse(text).mode ?? 'monitor');
+    held = false;
+  };
+  fs.writeFileSync(file, OFFLINE);
+  store.load();
   await store.review();
-  assert.equal(asked.length, 1);
-  assert.equal(store.current().policy.mode, 'offline');
-  assert.equal(store.current().text, OFFLINE);
-  held = false;
+  applies('trusted', OFFLINE);
   assert.equal(nextStart().load().status, 'trusted');
 
-  // The same for a rule Worktabs saved itself.
+  // The same for a rule Worktabs saves itself, also while the copy is held before.
+  held = true;
   assert.equal(store.write(STRICT), true);
-  assert.equal(held, true);
-  assert.equal(store.current().policy.mode, 'strict');
+  applies('trusted', STRICT);
+
+  // And for a removal. On Windows, a file that another program has open can be gone but still refuse reads.
+  fs.rmSync(file);
+  store.load();
+  const remove = fs.rmSync;
+  t.mock.method(fs, 'rmSync', (...args) => { remove(...args); if (args[0] === trustedFile) held = true; });
+  await store.review();
+  applies('default', '{"version":1}');
+  assert.equal(store.write(STRICT), true);
+  assert.equal(asked.length, 2);
+});
+
+test('a rule whose file cannot be saved leaves the applied rules, and their copy, as they are', (t) => {
+  const { file, trustedFile, store } = confirmedStrict(t, []);
+  const refused = refuse(t, 'renameSync', file);
+  assert.match(store.write(OFFLINE).error, /ENOSPC/);
+  refused.mock.restore();
+  assert.equal(JSON.parse(fs.readFileSync(trustedFile, 'utf8')).text, STRICT);
+  assert.equal(store.load().status, 'trusted');
   assert.equal(store.current().text, STRICT);
 });
 
@@ -495,7 +525,15 @@ test('only the version that was checked is saved, though the file is replaced me
 });
 
 test('the text to add a rule to is the applied one, also while the copy cannot be read', (t) => {
-  const { trustedFile, store } = confirmedStrict(t, []);
-  unreadable(t, trustedFile, () => true);
+  const { file, trustedFile, store } = confirmedStrict(t, []);
+  let held = true;
+  unreadable(t, trustedFile, () => held);
   assert.equal(store.text(), STRICT);
+  // Both files restored from a backup, and not looked at yet: a rule is added to those.
+  held = false;
+  const other = setup(t);
+  assert.equal(other.make().write(OFFLINE), true);
+  fs.copyFileSync(other.file, file);
+  fs.copyFileSync(other.trustedFile, trustedFile);
+  assert.equal(store.text(), OFFLINE);
 });
