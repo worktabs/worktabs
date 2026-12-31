@@ -210,8 +210,9 @@ impl Decision {
         Decision::new(Verdict::Deny, "invalid-request")
     }
 
-    /// The decision on a path that cannot enforce: allowed, with what the rules would have done
-    /// in `matched`. Strict's prompt counts as a denial there, since nothing could have asked.
+    /// The decision in Monitor, and on a path that cannot enforce: allowed, with what the rules
+    /// would have done in `matched`. Strict's prompt counts as a denial on such a path, since
+    /// nothing could have asked.
     pub fn recorded(self) -> Decision {
         if self.reason == "monitor" {
             return self;
@@ -533,19 +534,8 @@ fn evaluate_with(
     };
     if mode == Mode::Monitor {
         return Decision {
-            action: Verdict::Allow,
-            reason: "monitor",
             addresses: all,
-            matched: Some(Matched {
-                action: if chosen.action == Verdict::Deny {
-                    Verdict::Deny
-                } else {
-                    Verdict::Allow
-                },
-                reason: chosen.reason,
-                rule: chosen.rule.clone(),
-            }),
-            ..result
+            ..result.recorded()
         };
     }
     // The approval is used when any address returned depends on it, not only the first.
@@ -615,16 +605,9 @@ fn through_proxy(
                     return denied;
                 }
                 return Decision {
-                    action: Verdict::Allow,
-                    reason: "monitor",
                     addresses: all.to_vec(),
                     unresolved: true,
-                    matched: Some(Matched {
-                        action: Verdict::Deny,
-                        reason: "rule-deny",
-                        rule: id(&hops[0].1),
-                    }),
-                    ..denied
+                    ..denied.recorded()
                 };
             }
             // The target is decided by itself: not as a local service (it is the proxy's
@@ -690,15 +673,8 @@ fn through_proxy(
             };
             if mode == Mode::Monitor {
                 return Decision {
-                    action: Verdict::Allow,
-                    reason: "monitor",
                     addresses: all.to_vec(),
-                    matched: Some(Matched {
-                        action: chosen.1,
-                        reason: chosen.2,
-                        rule: id(&chosen.0.1),
-                    }),
-                    ..base
+                    ..base.recorded()
                 };
             }
             let hops: Vec<_> = allowed.iter().map(|(hop, _, _)| *hop).collect();
@@ -789,15 +765,7 @@ pub fn evaluate_handoff(policy: Option<&Policy>, source: Option<&Source>) -> Dec
         ..Decision::new(Verdict::Allow, "default-allow")
     };
     match mode {
-        Mode::Monitor => Decision {
-            reason: "monitor",
-            matched: Some(Matched {
-                action: Verdict::Allow,
-                reason: "default-allow",
-                rule: None,
-            }),
-            ..base
-        },
+        Mode::Monitor => base.recorded(),
         Mode::Standard => base,
         Mode::Offline => Decision {
             action: Verdict::Deny,
