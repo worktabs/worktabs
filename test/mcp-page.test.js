@@ -17,7 +17,7 @@ const SCRIPTS = ['i18n/translate.js', 'agents/agent-names.js', 'button-feedback.
 const ENDPOINT = 'http://127.0.0.1:48741/mcp';
 
 /** The page over `settings`, as index.html loads it. */
-function page(settings) {
+function page(settings, targets = []) {
   const document = new Document();
   const root = document.createElement('div');
   root.setAttribute('id', 'settings-mcp');
@@ -25,9 +25,14 @@ function page(settings) {
   // What main.js answers (localMcpState).
   const state = () => {
     const status = settings.status();
-    return structuredClone({ ...status, agentWords: settings.agentWords(status), targets: [] });
+    return structuredClone({ ...status, agentWords: settings.agentWords(status), targets });
   };
-  const issued = action => async (...args) => ({ ...action(...args), state: state() });
+  // Replies come one after the other, each only when `turn` lets it.
+  let turn = async () => {};
+  const issued = action => async (...args) => {
+    await turn();
+    return { ...action(...args), state: state() };
+  };
   const context = vm.createContext({
     document, setTimeout: () => 0, clearTimeout: () => {},
     window: { host: { mcp: { state: async () => state(), add: issued((...args) => settings.addClient(...args)),
@@ -50,7 +55,7 @@ function page(settings) {
     access: card.querySelector('select').getAttribute('aria-label'),
     facts: card.querySelector('.facts').children.map(fact => fact.textContent),
   }));
-  return { show: () => context.showLocalMcp(), all, click, cards };
+  return { show: () => context.showLocalMcp(), all, click, cards, hold: (wait) => { turn = wait; } };
 }
 
 function setup(t, procs = () => []) {
@@ -148,4 +153,69 @@ test('read access is independent for each agent and client, including before fir
   await change(shown.all('.mcp-card select')[1], 'status');
   assert.equal(settings.status().clients[0].read, 'status');
   assert.equal(settings.status().clients[0].preset, 'view');
+});
+
+test('a box in the exclusion list stands for every spelling of its path, and quick changes add up', async t => {
+  const { settings } = setup(t);
+  settings.setEnabled(true);
+  const [app, alias, notes, plans] = ['app', 'alias', 'notes', 'plans'].map(name => path.resolve('work', name));
+  const target = (folder, paths = [folder]) => ({ path: folder, name: path.basename(folder), kind: 'repository', open: 0, paths });
+  settings.setAgent('claude', { enabled: true, exclude: [alias] });
+  const shown = page(settings, [target(app, [app, alias]), target(notes), target(plans)]);
+  await shown.show();
+  await shown.click('Choose exclusions…');
+  const boxes = () => shown.all('.mcp-list input');
+  const set = (box, checked) => {
+    box.checked = checked;
+    box.dispatchEvent({ type: 'change' });
+  };
+  assert.deepEqual(boxes().map(box => box.checked), [true, false, false]);
+  const [, second, third] = boxes();
+  set(second, true);
+  set(third, true);
+  await new Promise(setImmediate);
+  assert.deepEqual(settings.status().agents.claude.exclude, [alias, notes, plans]);
+  set(boxes()[0], false);
+  await new Promise(setImmediate);
+  assert.deepEqual(settings.status().agents.claude.exclude, [notes, plans]);
+});
+
+test('a box checked between two replies keeps the changes still on their way', async t => {
+  const { settings } = setup(t);
+  settings.setEnabled(true);
+  settings.setAgent('claude', { enabled: true });
+  const folders = ['a', 'b', 'c'].map(name => path.resolve('work', name));
+  const shown = page(settings, folders.map(folder => ({ path: folder, name: path.basename(folder), kind: 'repository', open: 0, paths: [folder] })));
+  await shown.show();
+  await shown.click('Choose exclusions…');
+  const waiting = [];
+  shown.hold(() => new Promise(resolve => { waiting.push(resolve); }));
+  const check = index => {
+    const box = shown.all('.mcp-list input')[index];
+    box.checked = true;
+    box.dispatchEvent({ type: 'change' });
+  };
+  const reply = async () => {
+    waiting.shift()();
+    await new Promise(setImmediate);
+  };
+  check(0);
+  check(1);
+  await reply();
+  // Drawn again from a state that has none of them.
+  await shown.click('Done');
+  await shown.click('Choose exclusions…');
+  assert.deepEqual(shown.all('.mcp-list input').map(box => box.checked), [true, true, false]);
+  check(2);
+  await reply();
+  await reply();
+  assert.deepEqual(settings.status().agents.claude.exclude, folders);
+  assert.deepEqual(shown.all('.mcp-list input').map(box => box.checked), [true, true, true]);
+  // A change that was not saved does not look saved.
+  shown.hold(async () => { throw new Error('EPERM'); });
+  const box = shown.all('.mcp-list input')[0];
+  box.checked = false;
+  box.dispatchEvent({ type: 'change' });
+  await new Promise(setImmediate);
+  assert.deepEqual(shown.all('.mcp-list input').map(item => item.checked), [true, true, true]);
 });

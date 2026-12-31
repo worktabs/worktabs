@@ -9,6 +9,7 @@ const test = require('node:test');
 const { tempDir } = require('./support');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const { startLocalMcp } = require('../src/mcp/server');
+const { excludedFolders } = require('../src/mcp/excluded-folders');
 const { LocalMcpSettings } = require('../src/mcp/settings');
 const { discovery } = require('../src/mcp/discovery');
 const { createNewHosts } = require('../src/network/new-hosts');
@@ -43,6 +44,7 @@ async function fixture(t, grant, { recording = true } = {}) {
   for (const seen of [row('pypi.org', tab(fix, api)), row('PyPI.org', tab(fix, api)), row('hidden.example', tab(secret)),
     row('closed.example', tab(gone, secret)), row('probe.example', tab(null)),
     row('page.example', tab(fix, api), { path: 'electron-tabs', bytesUp: null, reason: 'rule-deny' })]) hosts.seen(seen);
+  await excludedFolders.settle(grant.access?.exclude ?? [], tabs.values());
   const server = startLocalMcp(file, null, tabs, new ConversationStore(), { hooks: {}, changed() {}, destinations: { hosts, recording: () => recording } });
   await once(server, 'listening');
   t.after(() => server.close());
@@ -61,7 +63,7 @@ async function fixture(t, grant, { recording = true } = {}) {
   };
   const names = async () => (await rpc('tools/list')).result.tools.map((/** @type {any} */ tool) => tool.name).filter((/** @type {string} */ name) => name.includes('destinations'));
   const settings = new LocalMcpSettings({ file, tabs, discover: discovery(tabs, new ConversationStore()), listener: () => null });
-  return { hosts, use, names, rpc, settings };
+  return { hosts, use, names, rpc, settings, file };
 }
 const access = (/** @type {string} */ preset, /** @type {string[]} */ exclude = []) => ({ access: { preset, exclude } });
 
@@ -112,6 +114,18 @@ test('nothing of an excluded repository is listed or marked, nor a destination o
   const asked = ['hidden.example', 'closed.example', 'probe.example'];
   assert.deepEqual(await use('mark_destinations_checked', { hosts: asked }), { checked: [], notListed: asked });
   assert.equal(hosts.list().total, 6);
+});
+
+test('no destination is listed while an excluded path cannot be looked up', async (t) => {
+  const { use, file } = await fixture(t, access('send'));
+  assert.equal((await use('list_new_destinations')).total, 5);
+  const stuck = path.join(root, 'stuck');
+  const { realpath } = fs.promises;
+  t.mock.method(fs.promises, 'realpath', (/** @type {string} */ folder) => folder === stuck ? new Promise(() => {}) : realpath(folder));
+  const grants = JSON.parse(fs.readFileSync(file, 'utf8'));
+  grants.clients[0].access.exclude = [stuck];
+  fs.writeFileSync(file, JSON.stringify(grants));
+  assert.equal((await use('list_new_destinations')).total, 0);
 });
 
 test('View only lists them without marking, and a grant made by hand gets neither', async (t) => {

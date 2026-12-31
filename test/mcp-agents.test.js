@@ -12,7 +12,8 @@ const { git, makeRepo, tempDir } = require('./support');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const { HookServer } = require('../src/conversations/hooks');
 const { readGrants, inspectGrants, authenticate } = require('../src/mcp/grants');
-const { expandGrants } = require('../src/mcp/access');
+const { expandGrants, settleGrants } = require('../src/mcp/access');
+const { excludedFolders } = require('../src/mcp/excluded-folders');
 const { Assignments } = require('../src/mcp/assignments');
 const { Delivery } = require('../src/mcp/delivery');
 const { discovery } = require('../src/mcp/discovery');
@@ -575,7 +576,10 @@ function delegating(t, agent = 'claude', away = null) {
     post: async (inbox, text) => { posted.push([inbox, text]); },
     forget: () => {},
   });
-  const delivery = new Delivery({ read, port: 4000, discover, changed: () => {}, inboxes: new Map([['claude', claude]]), policy: async () => 'accept', inspect: async () => frame });
+  // As startLocalMcp makes it.
+  const grants = () => withAgents(readGrants(file), tokens);
+  const delivery = new Delivery({ read: () => expandGrants(grants(), tabs, excludedFolders, true), settled: () => settleGrants(grants()?.clients, tabs),
+    port: 4000, discover, changed: () => {}, inboxes: new Map([['claude', claude]]), policy: async () => 'accept', inspect: async () => frame });
   // A posted report waits for its transcript record, which never comes here.
   t.after(() => delivery.clear('b'));
   const opened = [];
@@ -704,6 +708,43 @@ test('a Codex conversation in WSL delegates to this machine and gets its report 
   assert.equal(sent[0].content.message, 'Worktabs assignment ' + assignment + ' result: done');
 });
 
+for (const [excluded, reports] of [['another folder', 1], ['the child through a link', 0]]) test(`excluding ${excluded} by hand while a report is on its way sends ${reports}`, async t => {
+  const { dir, folders, tabs, sessions, delivery, router, opened, sent, me } = delegating(t, 'codex');
+  tabs.set(folders.kid, { id: folders.kid, folder: folders.kid, server: 'running' });
+  for (const tab of tabs.values()) Object.assign(tab, { repo: null, outsideGit: true });
+  delivery.policy = async () => 'hold';
+  const kid = [...router.discover.workspaces(me(), 'start_conversation')].find(item => item.scope.folder === folders.kid).scope.alias;
+  const { assignment } = await router.tools(me()).find(tool => tool.name === 'start_conversation')
+    .run({ workspace: kid, provider: 'claude', message: 'Private prompt', requestId: 'job' });
+  const event = fields => sessions.handle(folders.kid, { cwd: folders.kid, session_id: 'kid', prompt_id: 'k1', ...fields }, '52');
+  event({ hook_event_name: 'UserPromptSubmit', prompt: opened[0].prompt });
+  event({ hook_event_name: 'Stop', last_assistant_message: 'Worktabs ' + assignment + ' result: exported' });
+  const reply = () => [...router.ledger.entries.values()].find(entry => entry.id === assignment).reply;
+  // By hand, with no lookup before it is read.
+  const file = path.join(dir, 'local-mcp.json');
+  const grants = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const exclude = path.join(dir, 'secret');
+  if (!reports) fs.symlinkSync(folders.kid, exclude, 'junction');
+  // Slower than the rest of the delivery.
+  const { realpath } = fs.promises;
+  t.mock.method(fs.promises, 'realpath', async folder => {
+    if (folder === exclude) await new Promise(resolve => setTimeout(resolve, 100));
+    return realpath(folder);
+  });
+  grants.agents.codex.access.exclude = [exclude];
+  fs.writeFileSync(file, JSON.stringify(grants));
+  router.replies.schedule();
+  await new Promise(setImmediate);
+  sessions.handleCodex('b', { threadId: 'boss', turnId: 'turn-1', state: 'done', outcome: 'completed', cwd: folders.boss }, '100');
+  router.replies.schedule();
+  await new Promise(setImmediate);
+  for (let i = 0; i < 100 && router.replies.busy.size; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  // As the next change of a session does.
+  router.replies.schedule();
+  await new Promise(setImmediate);
+  assert.deepEqual([reply().state, sent.length], [reports ? 'delivered' : 'revoked', reports]);
+});
+
 test('a delegating Claude Code creates the branch it names next to a granted repository, opens its tab and starts a child there', async t => {
   const { dir, tabs, discover, router, opened, me } = delegating(t);
   const repo = makeRepo(dir, 'api');
@@ -714,6 +755,7 @@ test('a delegating Claude Code creates the branch it names next to a granted rep
   fs.writeFileSync(file, JSON.stringify(grants));
   tabs.get('b').outsideGit = true;
   tabs.set('r', { id: 'r', folder: repo, repo, server: 'running' });
+  await excludedFolders.settle(grants.agents.claude.access.exclude, tabs.values());
   router.runtime.add = async folder => {
     const tab = { id: folder, folder, server: 'running' };
     tabs.set(folder, tab);

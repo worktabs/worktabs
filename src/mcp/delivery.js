@@ -80,10 +80,11 @@ function irreversible(entry) {
 }
 
 class Delivery {
-  constructor({ read, port, discover, changed, ask, inspect = panel, inboxes = new Map(),
+  constructor({ read, port, discover, changed, ask, inspect = panel, inboxes = new Map(), settled = async () => {},
     policy = (tab, agent) => mcpOf(agent).delivery.policy(tab), wait = 300000 }) {
     this.links = new DeliveryLinks();
     this.read = read;
+    this.settled = settled;
     this.port = port;
     this.discover = discover;
     this.changed = changed;
@@ -225,7 +226,9 @@ class Delivery {
     entry = { hash, status: 'checking' };
     this.requests.set(key, entry);
     const candidate = this.find(client, this.addresses.get(args.destination));
-    if (!candidate || isCaller(client, candidate) || candidate.tab.server !== 'running') return this.finish(entry, 'unavailable');
+    // The current grant can still hold work in progress. What may be started is in `client`.
+    const granted = candidate && client.workspaces.some(scope => scope.folder === candidate.tab.folder);
+    if (!granted || isCaller(client, candidate) || candidate.tab.server !== 'running') return this.finish(entry, 'unavailable');
     const named = this.namedInbox(this.current(client), candidate);
     const anchor = named && this.address(candidate, named) === args.destination ? named
       : await this.inspect(candidate).catch(() => null);
@@ -348,6 +351,7 @@ class Delivery {
   }
 
   async checked(entry) {
+    await this.settled();
     if (this.inbox.get(entry.session) !== entry) return;
     const before = this.find(entry.client, entry.target);
     if (!before || eligible(before)) return;

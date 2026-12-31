@@ -9,6 +9,7 @@ const { tempDir } = require('./support');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const { readGrants, inspectGrants } = require('../src/mcp/grants');
 const { expandGrants, exclusionTargets } = require('../src/mcp/access');
+const { excludedFolders } = require('../src/mcp/excluded-folders');
 const { Delivery } = require('../src/mcp/delivery');
 const { mcpSetup } = require('../src/dialog/mcp-setup');
 const { PROVIDERS } = require('../src/agents/providers');
@@ -70,8 +71,9 @@ test('access by exclusion must be complete and cannot be mixed with scopes', t =
   assert.deepEqual(readGrants(file).clients, []);
 });
 
-test('access covers every open folder, including ones opened later, except exclusions', () => {
+test('access covers every open folder, including ones opened later, except exclusions', async () => {
   const tabs = openTabs();
+  await excludedFolders.settle([repo, notes], tabs.values());
   const config = { port: 4000, clients: [{ id: 'c', tokenHash: hash('cd'.repeat(32)), access: { preset: 'view', exclude: [] } }] };
   const folders = () => expandGrants(config, tabs).clients[0].workspaces.map(s => s.folder);
   assert.deepEqual(folders(), [repo, linked, notes].sort());
@@ -250,6 +252,71 @@ test('the connection test checks a token the way a client would, and never sends
   assert.deepEqual(sessions.recentExchange('a', 'review', repo), { status: 'unknown' });
 });
 
+test('a request with a wrong token looks up no excluded folder', async t => {
+  const token = 'ab'.repeat(32);
+  const dir = tempDir(t);
+  const file = path.join(dir, 'local-mcp.json');
+  const probe = http.createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address();
+  await new Promise(resolve => probe.close(resolve));
+  const save = exclude => fs.writeFileSync(file, JSON.stringify({ port, clients: [{ id: 'c', tokenHash: hash(token), access: { preset: 'view', exclude } }] }));
+  save([]);
+  const server = startLocalMcp(file, null, openTabs(), new ConversationStore());
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const excluded = path.join(dir, 'excluded');
+  save([excluded]);
+  const realpath = t.mock.method(fs.promises, 'realpath');
+  const ask = async bearer => (await fetch(`http://127.0.0.1:${port}/mcp`, { method: 'POST',
+    headers: { Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) })).status;
+  const lookups = () => realpath.mock.calls.filter(call => call.arguments[0] === excluded).length;
+  assert.deepEqual([await ask('0'.repeat(64)), lookups()], [401, 0]);
+  assert.deepEqual([await ask(token), lookups()], [200, 1]);
+});
+
+test('the first request after an edit by hand sees no excluded tab, however the path is spelled', async t => {
+  const token = 'ab'.repeat(32);
+  const dir = fs.realpathSync.native(tempDir(t));
+  const [secret, api, alias, other, stuck] = ['secret', 'api', 'alias', 'other', 'stuck'].map(name => path.join(dir, name));
+  for (const folder of [secret, api]) fs.mkdirSync(folder);
+  for (const link of [alias, other]) fs.symlinkSync(secret, link, 'junction');
+  const tabs = new Map([secret, api].map(folder => [folder, { id: folder, folder, repo: folder, root: folder, server: 'running' }]));
+  const file = path.join(dir, 'local-mcp.json');
+  const probe = http.createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address();
+  await new Promise(resolve => probe.close(resolve));
+  const save = exclude => fs.writeFileSync(file, JSON.stringify({ port, clients: [{ id: 'c', tokenHash: hash(token), access: { preset: 'view', exclude } }] }));
+  save([]);
+  const hooks = {};
+  const server = startLocalMcp(file, null, tabs, new ConversationStore(), { hooks, changed() {} });
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const list = async () => {
+    const reply = await fetch(`http://127.0.0.1:${port}/mcp`, { method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_workspaces' } }) });
+    return JSON.parse((await reply.json()).result.content[0].text).map(item => item.alias);
+  };
+  assert.deepEqual(await list(), ['api', 'secret']);
+  save([alias]);
+  assert.deepEqual(await list(), ['api']);
+  // Delivery waits for the lookup as well before it sends.
+  save([]);
+  assert.deepEqual(await list(), ['api', 'secret']);
+  save([other]);
+  await hooks.delivery.settled();
+  assert.deepEqual(hooks.delivery.read().clients[0].workspaces.map(scope => scope.alias), ['api']);
+  // With no answer for the path, a request sees nothing, while a report on its way is not withdrawn.
+  const { realpath } = fs.promises;
+  t.mock.method(fs.promises, 'realpath', folder => folder === stuck ? new Promise(() => {}) : realpath(folder));
+  save([alias, stuck]);
+  assert.deepEqual(await list(), []);
+  assert.deepEqual(hooks.delivery.read().clients[0].workspaces.map(scope => scope.alias), ['api']);
+});
+
 test('a second listener on a taken port reports the port in use', async t => {
   const tabs = openTabs();
   const sessions = new ConversationStore({ now: () => 42 });
@@ -279,9 +346,9 @@ test('a folder is outside Git only when Git says so, not when Git fails', async 
   assert.deepEqual(await repositoryOf(linked, { git: async () => path.join(repo, '.git') + '\n' }), { repo, outside: false });
 });
 
-test('Settings offers known repositories, open folders and past exclusions to exclude', () => {
+test('Settings offers known repositories, open folders and past exclusions to exclude', async () => {
   const gone = path.join(root, 'gone');
-  const targets = exclusionTargets([{ path: repo, git: true }, { path: path.join(root, 'plain') }], openTabs(), [gone]);
+  const targets = await exclusionTargets([{ path: repo, git: true }, { path: path.join(root, 'plain') }], openTabs(), [gone]);
   assert.deepEqual(targets.map(({ name, kind, open }) => [name, kind, open]), [
     ['app', 'repository', 2], ['gone', 'other', 0], ['notes', 'folder', 1],
   ]);

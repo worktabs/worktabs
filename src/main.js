@@ -899,7 +899,7 @@ function tabDependencies() {
     restoredWslRepo: (folder, saved) => repositories.restoredWslRepo(folder, saved),
     lookupRepo: async (tab) => {
       const [{ repo, outside }, root] = await Promise.all([repositoryOf(tab.folder), repoRoot(tab.folder)]);
-      // Local MCP exclusions show a tab without a repository only when Git said so (access.js).
+      // Local MCP exclusions show a tab without a repository only when Git said so (excluded-folders.js).
       return { repo, root, linkedWorktree: isOtherWorktree(root, repo), outsideGit: outside };
     },
     lookupBranch: (tab) => currentBranch(tab.folder),
@@ -1404,17 +1404,20 @@ const localMcpErrors = {
 /** @param {(...args: any[]) => any} action */
 const localMcpAction = (action) => async (...args) => {
   try {
-    return { ...await action(...args), state: localMcpState() };
+    return { ...await action(...args), state: await localMcpState() };
   } catch (error) {
     const message = localMcpErrors[/** @type {keyof typeof localMcpErrors} */ (error.message)];
     if (!message) throw error;
-    return { error: message(), state: localMcpState() };
+    return { error: message(), state: await localMcpState() };
   }
 };
-function localMcpState() {
+async function localMcpState() {
+  const { clients, agents } = localMcp.status();
+  const exclude = [...clients, ...Object.values(agents)].flatMap((holder) => holder.exclude);
+  const targets = await exclusionTargets(repositories.list || [], tabs, exclude);
+  // Read again: the lookups above can change what each client sees.
   const state = localMcp.status();
-  const exclude = [...state.clients.flatMap((client) => client.exclude), ...Object.values(state.agents).flatMap((agent) => agent.exclude)];
-  return { ...state, agentWords: localMcp.agentWords(state), targets: exclusionTargets(repositories.list || [], tabs, exclude) };
+  return { ...state, agentWords: localMcp.agentWords(state), targets };
 }
 
 // Quits like closing the window, then starts again. With an update ready, the update's own
