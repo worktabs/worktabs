@@ -289,11 +289,15 @@ for (const [field, value] of [['name', 'Meeting'], ['access', 'send'], ['read', 
 
 test('a refused add keeps the choices for the corrected one', async t => {
   const { settings, shown, form } = await openForm(t);
+  const scrolledTo = [];
+  t.mock.method(shown.document.body.constructor.prototype, 'scrollIntoView', function scrollIntoView() { scrolledTo.push(this.textContent); });
   form.enter({ access: 'send', read: 'status' });
   await shown.click('Add and show token');
   assert.deepEqual(added(settings), []);
   assert.equal(shown.all('.error').length, 1);
   assert.deepEqual(form.values(), { name: '', access: 'send', read: 'status' });
+  // The error is at the top of the page, which can be out of view.
+  assert.deepEqual(scrolledTo, shown.all('.error').map(error => error.textContent));
   form.enter({ name: 'Helper' });
   shown.hold(async () => { throw new Error('EPERM'); });
   await shown.click('Add and show token');
@@ -301,6 +305,32 @@ test('a refused add keeps the choices for the corrected one', async t => {
   shown.hold(async () => {});
   await shown.click('Add and show token');
   assert.deepEqual(added(settings), [{ name: 'Helper', access: 'send', read: 'status' }]);
+});
+
+test('the form for a new client is away while local MCP is off or its file is damaged, and comes back as it was', async t => {
+  const { settings, shown, form } = await openForm(t);
+  const chosen = { name: 'Helper', access: 'send', read: 'status' };
+  const before = form.help();
+  form.enter(chosen);
+  const help = form.help();
+  assert.ok(help.every((text, i) => text !== before[i]), 'each help text follows its choice');
+  const text = fs.readFileSync(settings.file, 'utf8');
+  const shows = async (open) => {
+    await shown.show();
+    assert.equal(shown.all('button').some(button => button.textContent === 'Add and show token'), open);
+  };
+  settings.setEnabled(false);
+  await shows(false);
+  settings.setEnabled(true);
+  await shows(true);
+  fs.writeFileSync(settings.file, '{');
+  await shows(false);
+  fs.writeFileSync(settings.file, text);
+  await shows(true);
+  assert.deepEqual(form.values(), chosen);
+  assert.deepEqual(form.help(), help);
+  await shown.click('Add and show token');
+  assert.deepEqual(added(settings), [chosen]);
 });
 
 test('the form for a new client starts from the defaults after Cancel, an add and closing Settings', async t => {
