@@ -1,13 +1,12 @@
-// Keeps what was checked for a pull request, and which content each check saw, so that a readiness
-// report cannot name another commit than the one that was checked. See
+// Records each check of a pull request with the content that it saw, for the readiness report. See
 // docs/agents/refactoring-verification.md#keep-the-evidence.
 //
 //   node scripts/evidence.js run <folder> <name> -- <command> [args]   runs it and keeps its output
-//   node scripts/evidence.js add <folder> <name> <result>              notes a check made another way
+//   node scripts/evidence.js add <folder> <name> <commit> <result>     notes a check made another way
 //   node scripts/evidence.js table <folder> [base]                     the table for the report
 //   node scripts/evidence.js check <folder> <report.md> [pr]           compares a report with it
 //
-// Run it in the task worktree. <folder> is outside it, such as .audit/issue<number> in the main one.
+// Run it in the task worktree. <folder> is outside, because cleanup deletes that worktree.
 const { execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -15,7 +14,7 @@ const path = require('node:path');
 
 /** @typedef {{ name: string, result: string, ok: boolean, commit: string, tree: string, output?: string }} Entry */
 
-// What makes a test behave differently on macOS: processes, signals, file modes and the system's name.
+// Calls in a test that often behave differently on macOS.
 const SYSTEM = /\bprocess\.(execPath|platform)\b|child_process|\b(spawn|execFile|fork)(Sync)?\(|\.kill\(|\b(chmod|symlink)(Sync)?\(/;
 // What a comment on a public pull request must not hold.
 const PRIVATE = /[a-z]:[\\/]+users[\\/]|\/(?:users|home)\/\w|@codex/i;
@@ -46,14 +45,13 @@ function read(folder) {
 
 /** @param {string} folder @param {Entry} entry */
 function append(folder, entry) {
-  fs.mkdirSync(folder, { recursive: true });
   fs.appendFileSync(path.join(folder, 'evidence.jsonl'), `${JSON.stringify(entry)}\n`);
 }
 
 /** The outcome in a few words: the counts of `node --test` if it printed any. @param {string} output @param {number} code */
 function outcome(output, code) {
   const count = (/** @type {string} */ name) => Number([...output.matchAll(new RegExp(`^(?:ℹ|#) ${name} (\\d+)`, 'gm'))].at(-1)?.[1] ?? NaN);
-  const counts = ['pass', 'fail', 'skipped'].map((name) => /** @type {[string, number]} */ ([name, count(name)]));
+  const counts = ['pass', 'fail', 'skipped'].map((name) => [name, count(name)]);
   if (counts.some(([, n]) => Number.isNaN(n))) return code === 0 ? 'passed' : `failed (exit ${code})`;
   return counts.map(([name, n]) => `${n} ${name}`).join(', ') + (code === 0 ? '' : ` (exit ${code})`);
 }
@@ -61,7 +59,6 @@ function outcome(output, code) {
 /** @param {string} folder @param {string} name @param {string[]} command */
 async function run(folder, name, [command, ...args]) {
   const [commit, tree] = [git(['rev-parse', 'HEAD']), contentNow()];
-  fs.mkdirSync(folder, { recursive: true });
   const output = `${name.replace(/[^\w.-]+/g, '-')}-${tree.slice(0, 7)}-${Date.now()}.txt`;
   let text = '';
   // npm is a script on Windows, which only a shell starts.
@@ -77,10 +74,10 @@ async function run(folder, name, [command, ...args]) {
   return entry;
 }
 
-/** @param {string} from @param {string} [to] @returns {string[] | null} the files that differ, or null when `from` is gone */
-function changed(from, to = 'HEAD') {
+/** @param {string} from @returns {string[] | null} the files that differ from it now, or null when it is gone */
+function changed(from) {
   try {
-    return git(['diff', '--name-only', '--no-renames', from, to]).split('\n').filter(Boolean);
+    return git(['diff', '--name-only', '--no-renames', from, 'HEAD']).split('\n').filter(Boolean);
   } catch {
     return null;
   }
@@ -88,7 +85,7 @@ function changed(from, to = 'HEAD') {
 
 /** The changed tests with new lines that can behave differently on macOS. @param {string} base */
 function systemTests(base) {
-  const files = (changed(git(['merge-base', base, 'HEAD'])) || []).filter((file) => file.startsWith('test/'));
+  const files = git(['diff', '--name-only', `${base}...HEAD`, '--', 'test/']).split('\n').filter(Boolean);
   return files.filter((file) => git(['diff', '-U0', `${base}...HEAD`, '--', file]).split('\n')
     .some((line) => /^\+(?!\+\+)/.test(line) && SYSTEM.test(line)));
 }
@@ -100,17 +97,17 @@ function report(folder, base) {
   const names = (/** @type {string[]} */ files) => files.slice(0, 4).map((file) => `\`${file}\``).join(', ') + (files.length > 4 ? ` and ${files.length - 4} more` : '');
   const table = ['| Check | Result | Ran on | Files changed since |', '| --- | --- | --- | --- |',
     ...rows.map(({ name, result, commit, tree, since }) => {
-      const exact = changed(tree, commit)?.length === 0;
+      const exact = git(['rev-parse', `${commit}^{tree}`]) === tree;
       const files = since === null ? 'Unknown' : since.length ? names(since) : 'None';
       return `| ${cell(name)} | ${cell(result)} | ${commit.slice(0, 7)}${exact ? '' : ' and uncommitted changes'} | ${files} |`;
     })];
   const problems = rows.filter((row) => !row.ok).map((row) => `${row.name}: ${row.result}`);
   const tests = systemTests(base);
-  if (tests.length && !rows.some((row) => row.name === 'macOS' && row.since?.length === 0)) {
-    problems.push(`macOS: ${names(tests)} can behave differently there. Run mac.yml on this head and add the result as "macOS".`);
+  if (tests.length && !rows.some((row) => row.name === 'macOS' && row.result.startsWith('success'))) {
+    problems.push(`macOS: ${names(tests)} can behave differently there. Run mac.yml and add its result as "macOS".`);
   }
   // Not a problem by itself: whether a later change can alter the result is a judgment.
-  const older = rows.filter((row) => row.since === null || row.since.length).map((row) => row.name);
+  const older = rows.filter((row) => row.since === null || row.since.length).map((row) => `${row.name} (${row.since?.join(', ') || 'unknown'})`);
   return { table, problems, older };
 }
 
@@ -127,19 +124,25 @@ function check(folder, file, base, head) {
 }
 
 async function main([action, folder, ...rest]) {
+  if (action === 'run' || action === 'add') {
+    const inside = path.relative(git(['rev-parse', '--show-toplevel']), path.resolve(folder));
+    if (!inside.startsWith('..') && !path.isAbsolute(inside)) throw new Error('Keep the evidence outside this worktree, because cleanup deletes it.');
+    fs.mkdirSync(folder, { recursive: true });
+  }
   if (action === 'run' && rest[1] === '--' && rest[2]) {
     const entry = await run(folder, rest[0], rest.slice(2));
     console.log(`${entry.name}: ${entry.result} (${entry.output})`);
     if (!entry.ok) process.exitCode = 1;
-  } else if (action === 'add' && rest.length === 2) {
-    append(folder, { name: rest[0], result: rest[1], ok: true, commit: git(['rev-parse', 'HEAD']), tree: contentNow() });
+  } else if (action === 'add' && rest.length === 3) {
+    const [name, commit, result] = rest;
+    append(folder, { name, result, ok: true, commit: git(['rev-parse', '--verify', `${commit}^{commit}`]), tree: git(['rev-parse', `${commit}^{tree}`]) });
   } else if ((action === 'table' && folder) || (action === 'check' && rest.length)) {
     const [file, pr] = action === 'check' ? rest : [];
     const base = (action === 'table' && rest[0]) || 'origin/main';
     const head = pr ? execFileSync('gh', ['pr', 'view', pr, '--json', 'headRefOid', '-q', '.headRefOid'], { encoding: 'utf8' }).trim() : git(['rev-parse', 'HEAD']);
     const { table, problems, older } = file ? check(folder, file, base, head) : report(folder, base);
     if (!file) console.log(table.join('\n'));
-    if (older.length) console.error(`Repeat these, or say in the report why the later changes cannot alter them: ${older.join(', ')}`);
+    if (older.length) console.error(`Repeat these, or say in the report why the later changes cannot alter them:\n  ${older.join('\n  ')}`);
     for (const problem of problems) console.error(`PROBLEM ${problem}`);
     if (file && problems.length) process.exitCode = 1;
   } else {

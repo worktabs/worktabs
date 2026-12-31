@@ -47,11 +47,11 @@ A refactoring keeps existing bugs and reports them. A `test` issue that turns ou
 3. Copy the steps of the playbooks that apply into the checklist before editing. Log a skipped step and its reason when you skip it. Tick a step only after a log row points to its evidence. Run `deslop`, `no-comments` and `blast-radius` before asking for the independent verdict, because they can still change the patch. Give each its own row. Record every check with [`scripts/evidence.js`](../../docs/agents/refactoring-verification.md#keep-the-evidence) when it runs, not from memory later.
 4. Choose the [verification methods](../../docs/agents/refactoring-verification.md) before editing. Log the choice, the reason and what stays unchecked.
 5. Settle the design with **architect** where the bundled playbook calls for it. Use the [techniques](../../docs/agents/refactoring-techniques.md) as vocabulary and choose from the code. Keep the change within the issue's goal.
-6. Make the change and run the chosen checks. For a fix, also look for [what the fix breaks](../../docs/agents/refactoring-verification.md#v4-fail-at-each-position). If two fixes that rest on the same premise fail, do not write a third. Write the premise down and test it with **principle-attack-the-premise**. In [#774](https://github.com/worktabs/worktabs/issues/774) the way out was a design without the premise. If the evidence turns against the change, drop it and record the outcome.
+6. Make the change and run the chosen checks. For a fix, also look for [what the fix breaks](../../docs/agents/refactoring-verification.md#v4-fail-at-each-position). If two fixes that rest on the same premise fail, do not write a third. Write the premise down and test it with **principle-attack-the-premise**. In [#791](https://github.com/worktabs/worktabs/pull/791) the way out was a design without the premise. If the evidence turns against the change, drop it and record the outcome.
 7. Get the independent verdict that Shipping requires before opening the PR, so that a gap it finds does not cost a review round. Commit first. Log the base, the head and the output of `git diff <base> <head> | git patch-id --stable`. Give the verifier the issue and the two commits, but not your results. The verifier returns the verdict to you because no PR exists yet. Add it to the PR after opening, with the revisions that Shipping step 1 records. After any later push, compare the patch ID. A different one needs a new verdict for the change. An equal one ignores whitespace, so look at the diff as well. For every other check, [decide what to repeat](../../docs/agents/refactoring-verification.md#keep-the-evidence).
-8. Open the PR with `Closes #<issue>` for its own issue, never the parent. Run the review loop. While it runs, you may read the code of the next issue and draft its tests and comparison outside the repository. Do not create its worktree or settle its design. Check the draft again on the main that has this merge.
+8. Open the PR with `Closes #<issue>` for its own issue, never the parent. If `node scripts/evidence.js table` asks for macOS, start `mac.yml` now. Run the review loop. While it runs, you may read the code of the next issue and draft its tests and comparison outside the repository. Do not create its worktree or settle its design. Check the draft again on the main that has this merge.
 9. When CI, both Codex reviews and the independent verdict cover this head with no unaddressed findings, write the [readiness report](#readiness-report), have it checked and post it. Recheck the head SHA, then merge if authorized. Otherwise stop and wait.
-10. Confirm that the merge commit is on main and the issue is closed. Wait until main's CI has passed on that commit, or on a later one that contains it. A merge of documents alone may start no run. Do not start the next issue before that. If main's CI fails, stop and deal with that first. Follow the [worktree safeguards](../../docs/agents/worktrees.md) before starting the next issue. Before you continue, do what **show-me-your-work** requires at each landing. The check of the report before the merge covers its claims, so look only at what came after.
+10. Confirm that the merge commit is on main and the issue is closed. Before the next issue, wait until main's CI has passed on that commit or a later one. A merge that changes only documents may start no run. If CI fails, deal with that first. Then follow the [worktree safeguards](../../docs/agents/worktrees.md) and do what **show-me-your-work** requires at each landing. The claims of the report were checked before the merge and need no second check.
 
 ## Outcomes
 
@@ -85,9 +85,9 @@ Decide from the evidence when the docs, tests, issues or history settle the beha
 
 ## Readiness report
 
-In [round 6](https://github.com/worktabs/worktabs/issues/764) all 12 reports needed a correction after the merge. Results stood under the wrong commit, claims were wider than the runs, and limits that the log or the verdict named were missing. So the report starts from recorded evidence, and someone else checks it before the merge.
+All 12 reports of [round 6](https://github.com/worktabs/worktabs/issues/764) needed corrections after the merge: results under the wrong commit, claims wider than the runs, and missing limits. So start from recorded evidence, and let someone else check the report before the merge.
 
-1. Fill in this form. Leave out a line only if it does not apply, and say "none" where you looked and found nothing.
+1. Fill in this form in `<folder>/report.md`. Leave out a line only if it does not apply, and say "none" where you looked and found nothing.
 
    ```md
    Ready to merge: #<issue>, <PR URL>, head `<full SHA>`
@@ -97,7 +97,7 @@ In [round 6](https://github.com/worktabs/worktabs/issues/764) all 12 reports nee
    <the table from `node scripts/evidence.js table`>
 
    **Not repeated.** Each check in the table with files changed since, and why they cannot alter its result.
-   **Methods.** Each verification method, why it fits this change, and what it covered: the inputs, the callers, the system. A method that fits but was not used, and why.
+   **Methods.** Each verification method, why it fits this change, and what it covered: the inputs and how many, the callers, the system. A method that fits but was not used, and why.
    **Independent verdict.** The result, the commit, what the verifier ran, what it only read and what it left out. Its findings that are still open.
    **CI and reviews on this head.** Windows, Ubuntu and macOS, or why macOS did not run. Both Codex reviews.
    **Not checked and skipped.** Systems, inputs and situations without a check. Steps left out, with the reason.

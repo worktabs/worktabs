@@ -14,7 +14,7 @@ Then prove that the comparison can fail. Run it against a copy with a planted mi
 | Dates, periods, limits or defaults | [V1](#v1-take-the-expected-value-from-the-specification) and V2 |
 | State, event order, an operation on several targets, or code whose reads, writes, checks or waits can fail | [V4](#v4-fail-at-each-position) |
 | Rows, indexes or stored formats | Feed the producer's real output to the consumer. V2 with two columns swapped |
-| A fix | A failing test whose expected value comes from V1. V3 for the callers that must not change |
+| A fix | A failing test whose expected value comes from V1. V3 for the callers that must not change. V4 for each step that the fix adds |
 | Any `perf` change | [V5](#v5-measure-the-whole-operation) |
 | Tests only | V2 |
 | Page scripts, load order or the main process | A run in the real Electron page, for example with the [disposable copy](../development.md#disposable-copy-of-the-app) |
@@ -32,7 +32,7 @@ Use mutation testing. Confirm that the check passes, then plant one mistake in a
 - The check must fail because of the planted mistake. A syntax error, a failed start or a timeout is not a catch.
 - Look at the result of the unchanged copy first. If it fails, no catch in that run means anything.
 - If the mistake survives, check that the input reaches the changed line and that the result depends on it. Then add the missing case.
-- Do not call a surviving mistake harmless from reading the code. Run the changed copy in the situation where it would do the most harm, and compare the results with the original. If nothing differs, name that run in the report. In [#774](https://github.com/worktabs/worktabs/issues/774) one was reported as having no visible effect, and it would have undone a user's setting.
+- Do not call a surviving mistake harmless from reading the code. Run the changed copy in the situation where it would do the most harm, and compare the results with the original. If nothing differs, name that run in the report. In [#791](https://github.com/worktabs/worktabs/pull/791) one was reported as having no visible effect, and it would have undone a user's setting.
 - Set a time limit, because a planted mistake can hang a test. If the defect itself is a hang, make the test fail with a message instead of a timeout. For a promise that never settles, race it against a short timer and assert which one finished. No timer fires during a busy loop, so run that in a child process with a time limit.
 - Plant mistakes in a copy, never in the task worktree. Confirm with `git status` that nothing is left behind.
 
@@ -46,9 +46,9 @@ Use fault injection. With at least three targets, compare success of all with a 
 
 Fail what the code relies on too, not only its targets. Let a check, a read or a write fail once and then work again, fail every time, and never answer. For a file, try missing, damaged and unreadable separately. A check that guards against a loss must not pass when it could not run ([#765](https://github.com/worktabs/worktabs/issues/765)). After the failure is over, confirm that the next operation works and that nothing good was overwritten.
 
-Add situations of a real machine to random runs, not only failures in a clean one: a clock that was set back, a line cut off in the middle, a file that can be appended to but not replaced, a folder that is deleted while it is listed, and a source that is away and comes back. Say in the report which of these the runs leave out.
+Include what happens on a real machine, not only failures on a clean one: a clock set back, a line cut off in the middle, a file that can be appended to but not replaced, a folder deleted while it is listed, and a source that goes away and comes back.
 
-A fix is new code that can fail too. Let each step that it adds fail, and count the cases where only the new code loses or changes something. Those are defects of the fix, even if the old code failed in more cases ([#774](https://github.com/worktabs/worktabs/issues/774)).
+A fix is new code that can fail too. Let each step that it adds fail, and count the cases where only the new code loses or changes something. Those are defects of the fix, even if the old code failed in more cases ([#791](https://github.com/worktabs/worktabs/pull/791)).
 
 Record the actual state of every target, notifications, cleanup, targets that were not attempted, and what a retry repeats. The return value alone hides partial success ([#731](https://github.com/worktabs/worktabs/issues/731)). Whether partial success is acceptable is a question of behavior, so follow [decisions](../../.agents/playbooks/refactoring-round.md#decisions). Say whether you used a simulator or a real host, and never inject faults into a real service.
 
@@ -65,18 +65,18 @@ Use a small and a large input. Report the data size, machine, warm-up, number of
 
 ## Keep the evidence
 
-`scripts/evidence.js` stores each result with the exact content that it ran on, and prints the table for the [readiness report](../../.agents/playbooks/refactoring-round.md#readiness-report). Run it in the task worktree. Keep its folder outside, for example `.audit/issue<number>` in the main worktree.
+`scripts/evidence.js` stores each result with the exact content that it ran on, and prints the table for the [readiness report](../../.agents/playbooks/refactoring-round.md#readiness-report). Run it in the task worktree. Give `<folder>` as an absolute path in the main worktree, such as `<main worktree>/.audit/issue<number>`, because cleanup deletes the task worktree.
 
 ```sh
 node scripts/evidence.js run <folder> "npm test" -- npm test
 node scripts/evidence.js run <folder> "Old and new" -- node <folder>/compare.js
-node scripts/evidence.js add <folder> "Comment review" "2 findings, both fixed"
+node scripts/evidence.js add <folder> "Comment review" HEAD "2 findings, both fixed"
 node scripts/evidence.js table <folder>
 ```
 
-- `run` keeps the whole output and takes the counts of `node --test` from it. `add` is for a check without a command, such as a review or a verdict. Use the name `macOS` for the result of `mac.yml`. A second result under the same name replaces the first in the table.
-- The column **Files changed since** compares the content that the check saw with the current commit. Repeat `npm test` and the static checks if it names any file. For another check, repeat it if it runs or reads one of these files, or if you cannot tell. Otherwise give the reason in the report.
-- The script asks for a run of `mac.yml` when a changed test has new lines that start or end a process, change file modes, make links or ask for the system. A test like that from [#782](https://github.com/worktabs/worktabs/pull/782) passed on Windows and Ubuntu and never ended on macOS.
+- `run` keeps the whole output and takes the counts of `node --test` from it. `add` is for a check without a command, such as a review or a verdict, and for one that should fail, such as a new test on the old code. Name the commit that the check saw, not the one you are on now. Add the result of `mac.yml` as `macOS`, starting with `success` or `failure`. A second result under the same name replaces the first in the table.
+- The column **Files changed since** compares the content that the check saw with the current commit. Repeat `npm test` and the static checks if it names any file. For another check, repeat it if it runs or reads one of these files, or if you cannot tell. Otherwise give the reason in the report. Files outside the worktree are not tracked, so repeat a check if you change its script.
+- The script looks in new test lines for common calls such as `spawn`, `kill`, `chmod` and `process.platform`, and then asks for `mac.yml`. It does not find every case. A test like that from [#782](https://github.com/worktabs/worktabs/pull/782) passed on Windows and Ubuntu and never ended on macOS.
 
 ## Traps in this repository
 
