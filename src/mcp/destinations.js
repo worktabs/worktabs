@@ -59,10 +59,11 @@ function destinations({ tabs, hosts, recording }) {
       if (!source.worktree) return false;
       const open = [...tabs.values()].find((tab) => tab.folder === source.worktree);
       if (open && out(open)) return false;
-      if (root) return !out({ folder: source.worktree, root, repo: source.repository ?? open?.repo });
-      // Without it, only a tab open on the top folder itself tells which worktree it was: a link
-      // can have led to another one then.
-      if (open?.root ? folderKey(open.root) === folderKey(open.folder) : open?.outsideGit && !source.repository) return true;
+      // Without its top folder, only a tab open on that folder itself tells which worktree it was:
+      // a link can have led to another one then.
+      const top = root ?? (open?.root && folderKey(open.root) === folderKey(open.folder) ? open.root : null);
+      if (top) return !out({ folder: source.worktree, root: top, repo: source.repository ?? open?.repo });
+      if (open?.outsideGit && !source.repository) return true;
       return repositoriesOnly(source.worktree) && !out({ folder: source.worktree, repo: source.repository });
     });
   }

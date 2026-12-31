@@ -195,6 +195,10 @@ test('an excluded worktree stays hidden once its tab is closed, however the tab 
   const again = createNewHosts({ dir, schedule: () => 1, cancel: () => {} });
   again.load();
   assert.deepEqual(await listed([out], again), ['kept-own', 'kept-subfolder']);
+  // Another repository has a worktree at its path now.
+  git(other, 'worktree', 'add', '-q', '-b', 'out', out);
+  tabs.set('own', { id: 'own', folder: out, repo: other, root: out });
+  assert.deepEqual(await listed([repo], again), []);
 });
 
 test('a folder outside Git has its destinations listed while its tab is open', async (t) => {
