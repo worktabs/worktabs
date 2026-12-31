@@ -110,7 +110,7 @@ test('a link that is gone, or not there yet, still names the excluded repository
   link(repo, alias);
   time += 60 * 1000;
   assert.deepEqual(await shown([alias], tabs, excluded), []);
-  fs.rmdirSync(alias);
+  fs.unlinkSync(alias);
   time += 60 * 1000;
   assert.deepEqual(await shown([alias], tabs, excluded), []);
 });
@@ -270,16 +270,21 @@ test('a path missing in WSL is looked up again only while the distribution runs 
   };
   const excluded = createExcludedFolders({ real, repository: async folder => folder, now: () => time });
   const alias = wsl('Ubuntu', '/home/me/alias');
-  const tab = { id: 'a', folder: wsl('Ubuntu', '/data/app'), repo: wsl('Ubuntu', '/data/app'), server: 'sleeping' };
-  assert.deepEqual(await shown([alias], [tab], excluded), [tab.folder]);
+  const tab = { folder: wsl('Ubuntu', '/data/app'), repo: wsl('Ubuntu', '/data/app'), server: 'sleeping' };
+  // Not through expandGrants: only Windows takes a WSL path as absolute.
+  const out = async () => {
+    await excluded.settle([alias], [tab]);
+    return excluded.excludes('c', [alias], [tab])(tab);
+  };
+  assert.equal(await out(), false);
   found = tab.folder;
   time += 60 * 1000;
-  assert.deepEqual(await shown([alias], [tab], excluded), [tab.folder]);
+  assert.equal(await out(), false);
   assert.equal(calls, 1);
   tab.server = 'running';
-  assert.deepEqual(await shown([alias], [tab], excluded), []);
+  assert.equal(await out(), true);
   time += 60 * 60 * 1000;
-  assert.deepEqual(await shown([alias], [tab], excluded), []);
+  assert.equal(await out(), true);
   assert.equal(calls, 2);
 });
 
