@@ -8,7 +8,7 @@
 /** @typedef {{ allow: string, off: string, earlier: string, none: string, where: string, setup: string }} McpAgentWords */
 /** @typedef {{ file: string, enabled: boolean, port: number, defaultPort: number, state: string, endpoint: string,
  *   clients: McpClient[], agents: Record<string, McpAgent>, agentWords: Record<string, McpAgentWords>,
- *   targets: { path: string, name: string, kind: string, open: number }[] }} McpState */
+ *   targets: { path: string, name: string, kind: string, open: number, paths: string[] }[] }} McpState */
 
 const MCP_CHECK = 'M3.5 8.5 6.5 11.5 12.5 4.75';
 
@@ -536,10 +536,11 @@ function mcpExcludeEditor(exclude, help, onChange) {
     const meta = target.kind === 'folder' ? t('Folder')
       : target.kind === 'other' ? t('Not open')
         : target.open ? t('{count} open', { count: target.open }) : t('Repository');
-    row.append(mcpCheckbox(excluded.has(target.path), (checked) => {
-      const next = new Set(exclude);
-      if (checked) next.add(target.path); else next.delete(target.path);
-      onChange([...next]);
+    row.append(mcpCheckbox(target.paths.some((path) => excluded.has(path)), (checked) => {
+      // One set for the whole list: a second box can be checked before the first is saved.
+      if (checked) excluded.add(target.path);
+      else for (const path of target.paths) excluded.delete(path);
+      onChange([...excluded]);
     }), mcpEl('span', '', target.name), mcpEl('span', 'meta', meta));
     list.append(row);
   }

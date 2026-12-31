@@ -4,6 +4,9 @@
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { mcpAgents } = require('../agents/providers');
+const { parseLinuxPath } = require('../wsl/wsl');
+const { excludedFolders, folderKey, realFolder } = require('./excluded-folders');
+const { mapLimit, within } = require('../util');
 
 const presetActions = {
   view: ['list_workspaces', 'list_conversations'],
@@ -37,25 +40,10 @@ function aliases(folders) {
 }
 
 /**
- * A tab is shown unless its folder or its repository is excluded. While there
- * are exclusions, a tab whose repository is unknown stays out: one not looked
- * up yet, or one with no repository unless Git said it is in none (a failed
- * lookup could hide a worktree of an excluded repository).
- * @param {{ folder: string, repo?: string | null, outsideGit?: boolean }} tab
- * @param {string[]} exclude
- */
-function excluded(tab, exclude) {
-  if (!exclude.length) return false;
-  if (exclude.includes(tab.folder)) return true;
-  if (tab.repo) return exclude.includes(tab.repo);
-  return tab.outsideGit !== true;
-}
-
-/**
  * @param {any} config the result of readGrants
- * @param {Map<string, { folder: string, repo?: string | null, outsideGit?: boolean }>} tabs
+ * @param {Map<string, import('./excluded-folders').Tab>} tabs
  */
-function expandGrants(config, tabs) {
+function expandGrants(config, tabs, excluded = excludedFolders) {
   if (!config || !config.clients.some(client => client.access)) return config;
   const folders = [...new Set([...tabs.values()].map(tab => tab.folder))]
     .filter(folder => typeof folder === 'string' && path.isAbsolute(folder)).sort();
@@ -68,33 +56,47 @@ function expandGrants(config, tabs) {
     const { access } = client;
     const actions = presetActions[/** @type {keyof typeof presetActions} */ (access.preset)];
     const providers = actions.includes('start_conversation') ? { providers: mcpAgents() } : {};
-    return { ...client, workspaces: folders.filter(folder => !excluded(byFolder.get(folder), access.exclude))
+    const out = excluded.excludes(access.exclude, tabs.values());
+    return { ...client, workspaces: folders.filter(folder => !out(byFolder.get(folder)))
       .map(folder => ({ folder, alias: names.get(folder), actions: [...actions], conversations: '*', ...providers })) };
   }) };
 }
 
 /**
  * What Settings offers to exclude: known repositories, open folders that are
- * not in one, and anything already excluded, even if it is gone now.
+ * not in one, and anything already excluded, even if it is gone now. `paths`
+ * has every spelling of an item, so that one repository is one item.
  * @param {{ path: string, git?: boolean }[]} known
- * @param {Map<string, { folder: string, repo?: string | null, outsideGit?: boolean }>} tabs
+ * @param {Map<string, import('./excluded-folders').Tab>} tabs
  * @param {string[]} exclude
  */
-function exclusionTargets(known, tabs, exclude) {
-  /** @type {Map<string, { path: string, name: string, kind: 'repository' | 'folder' | 'other', open: number }>} */
+async function exclusionTargets(known, tabs, exclude, excluded = excludedFolders) {
+  /** @typedef {{ path: string, name: string, kind: 'repository' | 'folder' | 'other', open: number, paths: string[] }} Target */
+  /** @type {Map<string, Target>} by each name it has */
   const items = new Map();
-  const add = (/** @type {string} */ folder, /** @type {'repository' | 'folder' | 'other'} */ kind) => {
-    if (!items.has(folder)) items.set(folder, { path: folder, name: path.basename(folder) || folder, kind, open: 0 });
-    return /** @type {{ open: number }} */ (items.get(folder));
+  /** @param {string} folder @param {Target['kind']} kind @param {Iterable<string>} [keys] */
+  const add = (folder, kind, keys = [folderKey(folder)]) => {
+    const names = [...keys];
+    const item = names.map(name => items.get(name)).find(Boolean) ??
+      { path: folder, name: path.basename(folder) || folder, kind, open: 0, paths: [] };
+    if (!item.paths.includes(folder)) item.paths.push(folder);
+    for (const name of names) if (!items.has(name)) items.set(name, item);
+    return item;
   };
-  for (const item of known) if (item.git && path.isAbsolute(item.path)) add(item.path, 'repository');
+  const repositories = known.filter(item => item.git && path.isAbsolute(item.path)).map(item => item.path);
+  await excluded.settle(exclude, tabs.values());
+  // A folder on a drive that does not answer keeps the spelling it has. Looking into WSL would
+  // start the distribution.
+  const real = await mapLimit(repositories, 16, folder =>
+    parseLinuxPath(folder) ? null : within(realFolder(folder).catch(() => null), 2000, null));
+  repositories.forEach((folder, i) => add(folder, 'repository', [...excluded.keysOf(folder), ...(real[i] ? [folderKey(real[i])] : [])]));
   for (const tab of tabs.values()) {
     if (tab.repo) add(tab.repo, 'repository').open++;
     // Worktabs keeps null for a folder outside Git.
     else if (tab.repo !== undefined && path.isAbsolute(tab.folder)) add(tab.folder, 'folder').open++;
   }
-  for (const folder of exclude) add(folder, 'other');
-  return [...items.values()].sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
+  for (const folder of exclude) add(folder, 'other', excluded.keysOf(folder));
+  return [...new Set(items.values())].sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
 }
 
-module.exports = { expandGrants, exclusionTargets, presetActions, excluded };
+module.exports = { expandGrants, exclusionTargets, presetActions };

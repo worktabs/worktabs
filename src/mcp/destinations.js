@@ -9,10 +9,10 @@
 // Marking changes what the user is shown, so a client with View only has just the list.
 // Testable without Electron.
 
-const { excluded } = require('./access');
+const { excludedFolders } = require('./excluded-folders');
 
 /** @typedef {import('../network/new-hosts').NewHost} NewHost */
-/** @typedef {{ folder: string, repo?: string | null, outsideGit?: boolean }} Tab */
+/** @typedef {import('./excluded-folders').Tab} Tab */
 
 // An agent reads the whole reply, and a call's arguments fit the listener's 16 KB.
 const LISTED = 200;
@@ -51,11 +51,12 @@ function destinations({ tabs, hosts, recording }) {
    */
   function visible(client) {
     const { exclude } = client.access;
+    const out = excludedFolders.excludes(exclude, tabs.values());
     return hosts.list(Infinity).items.filter(({ source }) => {
       if (!exclude.length) return true;
       if (!source.worktree) return false;
       const open = [...tabs.values()].find((tab) => tab.folder === source.worktree);
-      return !excluded(open ?? { folder: source.worktree, repo: source.repository }, exclude);
+      return !out(open ?? { folder: source.worktree, repo: source.repository });
     });
   }
 

@@ -13,6 +13,7 @@ const { ConversationStore } = require('../src/conversations/conversation-store')
 const { HookServer } = require('../src/conversations/hooks');
 const { readGrants, inspectGrants, authenticate } = require('../src/mcp/grants');
 const { expandGrants } = require('../src/mcp/access');
+const { excludedFolders } = require('../src/mcp/excluded-folders');
 const { Assignments } = require('../src/mcp/assignments');
 const { Delivery } = require('../src/mcp/delivery');
 const { discovery } = require('../src/mcp/discovery');
@@ -714,6 +715,7 @@ test('a delegating Claude Code creates the branch it names next to a granted rep
   fs.writeFileSync(file, JSON.stringify(grants));
   tabs.get('b').outsideGit = true;
   tabs.set('r', { id: 'r', folder: repo, repo, server: 'running' });
+  await excludedFolders.settle([...grants.agents.claude.access.exclude, tabs.get('b').folder], tabs.values());
   router.runtime.add = async folder => {
     const tab = { id: folder, folder, server: 'running' };
     tabs.set(folder, tab);

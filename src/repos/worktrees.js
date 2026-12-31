@@ -43,6 +43,13 @@ async function mainWorktree(folder) {
   return (await repositoryOf(folder)).repo;
 }
 
+// The repository whose common Git folder is `common`, as git printed it for `folder`: the main
+// worktree around a .git folder, else the Git folder itself (a bare repository, a submodule).
+function repositoryAt(folder, common) {
+  const resolved = localPath(folder, common);
+  return path.basename(resolved).toLowerCase() === '.git' ? path.dirname(resolved) : resolved;
+}
+
 // The main worktree as mainWorktree gives it, and whether Git said `folder` is in no repository.
 // Both a plain folder and a failed Git (not installed, a WSL distribution that is not running)
 // give no repository; only `outside` tells them apart. Git's messages are read in English.
@@ -55,8 +62,7 @@ async function repositoryOf(folder, { git = (at, args) => runAt(at, 'git', ['-C'
   try {
     const common = (await git(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
     if (!common) return { repo: null, outside: false };
-    const resolved = localPath(folder, common);
-    return { repo: path.basename(resolved).toLowerCase() === '.git' ? path.dirname(resolved) : resolved, outside: false };
+    return { repo: repositoryAt(folder, common), outside: false };
   } catch (error) {
     return { repo: null, outside: /not a git repository/i.test(String(/** @type {any} */ (error)?.stderr || '')) };
   }
@@ -570,6 +576,7 @@ module.exports = {
   mainRemote,
   mainWorktree,
   planCheckout,
+  repositoryAt,
   repositoryOf,
   planWorktree,
   readRepoCache,

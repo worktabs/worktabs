@@ -9,6 +9,7 @@ const test = require('node:test');
 const { tempDir } = require('./support');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const { startLocalMcp } = require('../src/mcp/server');
+const { excludedFolders } = require('../src/mcp/excluded-folders');
 const { LocalMcpSettings } = require('../src/mcp/settings');
 const { discovery } = require('../src/mcp/discovery');
 const { createNewHosts } = require('../src/network/new-hosts');
@@ -43,6 +44,7 @@ async function fixture(t, grant, { recording = true } = {}) {
   for (const seen of [row('pypi.org', tab(fix, api)), row('PyPI.org', tab(fix, api)), row('hidden.example', tab(secret)),
     row('closed.example', tab(gone, secret)), row('probe.example', tab(null)),
     row('page.example', tab(fix, api), { path: 'electron-tabs', bytesUp: null, reason: 'rule-deny' })]) hosts.seen(seen);
+  await excludedFolders.settle(grant.access?.exclude ?? [], tabs.values());
   const server = startLocalMcp(file, null, tabs, new ConversationStore(), { hooks: {}, changed() {}, destinations: { hosts, recording: () => recording } });
   await once(server, 'listening');
   t.after(() => server.close());

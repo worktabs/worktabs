@@ -17,7 +17,7 @@ const SCRIPTS = ['i18n/translate.js', 'agents/agent-names.js', 'button-feedback.
 const ENDPOINT = 'http://127.0.0.1:48741/mcp';
 
 /** The page over `settings`, as index.html loads it. */
-function page(settings) {
+function page(settings, targets = []) {
   const document = new Document();
   const root = document.createElement('div');
   root.setAttribute('id', 'settings-mcp');
@@ -25,7 +25,7 @@ function page(settings) {
   // What main.js answers (localMcpState).
   const state = () => {
     const status = settings.status();
-    return structuredClone({ ...status, agentWords: settings.agentWords(status), targets: [] });
+    return structuredClone({ ...status, agentWords: settings.agentWords(status), targets });
   };
   const issued = action => async (...args) => ({ ...action(...args), state: state() });
   const context = vm.createContext({
@@ -148,4 +148,29 @@ test('read access is independent for each agent and client, including before fir
   await change(shown.all('.mcp-card select')[1], 'status');
   assert.equal(settings.status().clients[0].read, 'status');
   assert.equal(settings.status().clients[0].preset, 'view');
+});
+
+test('a box in the exclusion list stands for every spelling of its path, and quick changes add up', async t => {
+  const { settings } = setup(t);
+  settings.setEnabled(true);
+  const [app, alias, notes, plans] = ['app', 'alias', 'notes', 'plans'].map(name => path.resolve('work', name));
+  const target = (folder, paths = [folder]) => ({ path: folder, name: path.basename(folder), kind: 'repository', open: 0, paths });
+  settings.setAgent('claude', { enabled: true, exclude: [alias] });
+  const shown = page(settings, [target(app, [app, alias]), target(notes), target(plans)]);
+  await shown.show();
+  await shown.click('Choose exclusions…');
+  const boxes = () => shown.all('.mcp-list input');
+  const set = (box, checked) => {
+    box.checked = checked;
+    box.dispatchEvent({ type: 'change' });
+  };
+  assert.deepEqual(boxes().map(box => box.checked), [true, false, false]);
+  const [, second, third] = boxes();
+  set(second, true);
+  set(third, true);
+  await new Promise(setImmediate);
+  assert.deepEqual(settings.status().agents.claude.exclude, [alias, notes, plans]);
+  set(boxes()[0], false);
+  await new Promise(setImmediate);
+  assert.deepEqual(settings.status().agents.claude.exclude, [notes, plans]);
 });
