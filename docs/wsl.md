@@ -75,7 +75,7 @@ Worktabs keeps everything it puts in a distribution in `~/.worktabs`. It install
 | `bin/` | The WSL agent (`wsl-agent.js`) and the claude wrapper (`claude-wrap`). Rewritten when the agent starts |
 | `hook-settings.json` | The Claude Code hooks Worktabs adds with `--settings` to the sessions it starts |
 | `code-server/` | The Linux build of code-server, and the node it comes with, which the agent runs on |
-| `code-server.yaml`, `install/`, `vsix/`, `unpinned-extensions.json` | code-server's settings, and what installing extensions needs |
+| `code-server.yaml`, `install/`, `vsix/` | code-server's settings, and what installing extensions needs |
 | `extensions/` | The extensions of the distribution's tabs |
 | `instances/<tab ID>/` | Each tab's VS Code user data, with its settings and the Codex wrapper |
 | `team-readers/` | What the Team view reads the distribution's sessions with |

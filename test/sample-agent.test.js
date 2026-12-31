@@ -48,7 +48,7 @@ test('config.json and Settings take it as itself and install only its extension'
   const refreshed = [];
   const actions = createSettingsActions({
     config: saved, saveConfig: () => {}, applySettings: async () => true, tabs: new Map(), servers: () => null, wslServers: new Map(),
-    managedSettings: () => ({}), extensionSpecs: () => [], helperExtensions: () => [], refreshResolvedExtensions: () => {},
+    managedSettings: () => ({}), extensionSpecs: () => [], refreshResolvedExtensions: () => {},
     usagePolling: { refresh: (agent) => refreshed.push(agent) }, pushState: () => {}, messageBox: never('No warning'),
     showOpenDialog: never('No picker'), openPath: never('No file'), repositories: { add: never('No repository') },
     refreshRepos: () => {}, repoRoot: never('No repository'), rememberCandidate: never('No import'), readVsix: never('No VSIX'),

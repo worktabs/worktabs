@@ -351,7 +351,7 @@ test('Settings saves the stalled period and refreshes the Dashboard', async () =
   const config = { agents: ['claude'], defaultAgent: 'claude', codexApprovalMode: 'manual', stalledDays: 7, file: '/cfg/config.json' };
   const actions = createSettingsActions({
     config, saveConfig: (_c, keys) => calls.push(['save', keys]), tabs: new Map(), servers: () => null, wslServers: new Map(),
-    managedSettings: () => ({}), extensionSpecs: () => [], helperExtensions: () => [], refreshResolvedExtensions: () => {},
+    managedSettings: () => ({}), extensionSpecs: () => [], refreshResolvedExtensions: () => {},
     usagePolling: { refresh: () => {} }, pushState: () => {}, messageBox: () => {}, showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
     openPath: async () => '', repositories: {}, refreshRepos: () => {}, repoRoot: async () => null,
     rememberCandidate: () => null, readVsix: () => null, localExtensions: () => [],
@@ -371,7 +371,7 @@ test('Settings saves outbound recording for the tabs started from then on', asyn
   const config = { agents: ['claude'], defaultAgent: 'claude', branchAgent: 'default', codexApprovalMode: 'manual', stalledDays: 7, outboundRecording: false, file: '/cfg/config.json' };
   const actions = createSettingsActions({
     config, saveConfig: (_c, keys) => calls.push(keys), tabs: new Map(), servers: () => null, wslServers: new Map(),
-    managedSettings: () => ({}), extensionSpecs: () => [], helperExtensions: () => [], refreshResolvedExtensions: () => {},
+    managedSettings: () => ({}), extensionSpecs: () => [], refreshResolvedExtensions: () => {},
     usagePolling: { refresh: () => {} }, pushState: () => {}, messageBox: () => {}, showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
     openPath: async () => '', repositories: {}, refreshRepos: () => {}, repoRoot: async () => null,
     rememberCandidate: () => null, readVsix: () => null, localExtensions: () => [], schedule: () => {},

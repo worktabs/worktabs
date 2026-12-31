@@ -19,7 +19,7 @@ const { stalledDays } = require('../repos/stalled');
 const { addedExtension, checkedIdleMinutes, checkedLocale, checkedPermissionMode, extraExtensions } = require('./general-settings');
 
 function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
-  applyButtons = (_tab, _settings) => {}, extensionSpecs, helperExtensions, refreshResolvedExtensions, usagePolling,
+  applyButtons = (_tab, _settings) => {}, extensionSpecs, refreshResolvedExtensions, usagePolling,
   pushState, messageBox, showOpenDialog, openPath, repositories, refreshRepos, repoRoot,
   rememberCandidate, readVsix, localExtensions, saveSources = (_choices, _lists) => {}, dashboardChanged = () => {}, usageChanged = () => {}, outboundChanged = () => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
   exists = fs.existsSync, run = execFile, schedule = (fn) => setTimeout(fn, 0) }) {
@@ -136,12 +136,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
         frame.executeJavaScript(`window.worktabsCodexApproval?.setPreference(${JSON.stringify(config.codexApprovalMode)})`).catch(() => {});
       }
     }
-    if (local) {
-      await local.ensureExtensions(extensionSpecs());
-      for (const manager of wslServers.values()) {
-        manager.extensions = [...config.resolvedExtensions, ...helperExtensions()];
-      }
-    }
+    if (local) await local.ensureExtensions(extensionSpecs());
     for (const agent of config.agents) usagePolling.refresh(agent);
     pushState();
     setupAgents({ agents, defaultAgent });
@@ -201,8 +196,6 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     saveConfig({ ...config, extensions: extras }, ['extensions']);
     config.extensions = extensionListForAgents(config.agents, extras);
     refreshResolvedExtensions();
-    // WSL tabs install what they miss at their next start.
-    for (const manager of wslServers.values()) manager.extensions = [...config.resolvedExtensions, ...helperExtensions()];
   }
 
   // Adds an extension ID and installs it as a start installs a missing extension: from Open VSX,
