@@ -66,12 +66,11 @@ You may send traffic through a proxy of your own, such as a corporate proxy or a
 
 ## Approvals
 
-In Strict, a connection from a known source to a new destination asks the user. Allowing it once creates a one-time approval:
+In Strict, a connection from a known source to a new destination asks the user. Allowing it once is a one-time approval:
 
-- It is for one destination (protocol, host and port) from one scope in one launch of a workload, until it expires.
-- The first connection that uses it consumes it. Another scope, another launch of the same workload, another port or a redirect does not match it.
+- It is only for connections that wait when the user answers: those that share the [card](#answering). The next connection asks again, even one to the same destination.
 - It never opens an internal address, and an explicit deny still wins.
-- Approvals for a launch are dropped when it ends. An approval that expired or was dismissed grants nothing.
+- A question ends without an approval when nobody answers in time, when it is dismissed and when its launch ends.
 - Only Worktabs' own UI grants approvals. Nothing a workload sends, prints or writes can create one.
 
 Where [the core](#where-the-core-enforces) enforces, it holds the connection while Worktabs asks, and refuses it if nobody answers in time. Nowhere else can a connection wait for an answer, so the core asks only there.
@@ -118,7 +117,7 @@ When a tab's worktree is set to Strict or Offline and its programs (code-server,
 - The mode of a repository is read once its lookup ends, so a repository's Strict is not missed.
 - While no version of the rules file is trusted, the mode is not known and the rules file's own dialog asks instead. Tabs in Monitor and Standard start without asking.
 
-When the policy changes, new connections use the new policy at once. Open connections are decided again, and those now denied are closed. A connection opened with a one-time approval stays open until it ends, unless a rule now denies it. Expired approvals affect only new connections.
+When the policy changes, new connections use the new policy at once. Open connections are decided again, and those now denied are closed. A connection opened with a one-time approval stays open until it ends, unless a rule now denies it.
 
 ## Trust boundary
 
@@ -327,7 +326,7 @@ The core resolves a name once and judges every address it got. It connects only 
 On a scope that enforces, the core acts on the decision:
 
 - A denied connection is refused before anything is sent: an HTTP request or `CONNECT` gets `403 Forbidden`, a SOCKS5 request gets "not allowed by ruleset". The outcome is `rejected` with reason `policy_denied`.
-- In Strict, a connection that would ask is held while Worktabs [asks you](#answering), for up to 60 seconds. **Allow once** grants a [one-time approval](#approvals) that this connection uses at once; the rules are checked again then, so a deny rule added meanwhile still wins. **Deny**, no answer in time, or the end of the launch refuses it (`approval_denied`, `approval_expired`, `scope_closed`). Only Worktabs answers: it is the only program that writes to the core's input.
+- In Strict, a connection that would ask is held while Worktabs [asks you](#answering), for up to 60 seconds. **Allow once** is a [one-time approval](#approvals) for this connection; the rules are checked again then, so a deny rule added meanwhile still wins. **Deny**, no answer in time, or the end of the launch refuses it (`approval_denied`, `approval_expired`, `scope_closed`). Only Worktabs answers: it is the only program that writes to the core's input.
 - At most 8 connections of a scope, and 64 in all, wait for an answer at once. Another connection that would ask is refused (`approval_busy`), so a workload that retries in a loop cannot bury you in prompts.
 - When the rules change, open connections are decided again, and those now denied are closed (`closed` with reason `policy_changed`). Each is decided for the address it actually reached: the destination's, or through your proxy the proxy's, with the target still unresolved. One opened with an approval stays unless a rule now denies it.
 
@@ -403,7 +402,7 @@ On local tabs the core observes; it does not enforce. Its path (`core-local`) re
 - `core-process.js`: one run of the core: its process and the line protocol (versioned by `hello`).
 - `core-env.js`: the proxy variables of a scope, and reading your own proxy from the variables a tab would get.
 - `core-service.js`: starting the core when a tab or a mode that blocks needs it, its decisions for Electron (`decide`), sending it the rules, a scope per launch, restarts on the same ports and tokens, holding ports while it is down, coverage, the core's questions to the user, and the core's events as activity and open connections.
-- `native/core`: the core itself (Rust). It speaks one JSON object per line on stdin and stdout and exits when its input closes, so it never outlives Worktabs. `src/policy/` decides, and holds the one-time approvals. `src/bypass/` finds the [connections around the core](#connections-around-the-core), with what it asks of Windows and macOS in a file each. `test/fixtures/outbound-policy.json` holds its cases, and the parts `src/network/` also reads (addresses, hosts, rules files and what Monitor records) are checked against the same file. Its cases for coverage are for `src/network/` alone. Electron's layer connects by itself, so it asks for a decision without a connection (`query`).
+- `native/core`: the core itself (Rust). It speaks one JSON object per line on stdin and stdout and exits when its input closes, so it never outlives Worktabs. `src/policy/` decides. `src/bypass/` finds the [connections around the core](#connections-around-the-core), with what it asks of Windows and macOS in a file each. `test/fixtures/outbound-policy.json` holds its cases, and the parts `src/network/` also reads (addresses, hosts, rules files and what Monitor records) are checked against the same file. Its cases for coverage are for `src/network/` alone. Electron's layer connects by itself, so it asks for a decision without a connection (`query`).
 
 Decisions return `allow`, `deny` or `prompt` with a reason code (`rule-allow`, `rule-deny`, `default-allow`, `approval`, `not-allowed`, `internal-address`, `offline`, `unknown-source`, `local-service`, `invalid-request`, `policy-unavailable`, `monitor`, `upstream-proxy`, `proxy-target-unknown`) for the activity view's labels. Worktabs adds `core-unavailable` when the core could not decide, and `bypass` for a connection that went around it. The history records the outcome of each connection separately (ok, closed, rejected, error).
 

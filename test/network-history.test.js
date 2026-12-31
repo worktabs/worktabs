@@ -103,7 +103,7 @@ test('what the activity records reaches the history without a URL path, query or
   activity.record({
     path: 'core-local', source: { kind: 'workload', repository: 'C:/repos/api', worktree: WORKTREE },
     destination: { protocol: 'tcp', host: 'db.example.com', port: 5432 },
-    decision: /** @type {any} */ ({ action: 'allow', reason: 'monitor', mode: 'monitor', rule: null, scope: 'app', addresses: [], unresolved: false, approval: null, via: null,
+    decision: /** @type {any} */ ({ action: 'allow', reason: 'monitor', mode: 'monitor', rule: null, scope: 'app', addresses: [], unresolved: false, via: null,
       matched: { action: 'deny', reason: 'rule-deny', rule: 'no-db' } }),
     outcome: { result: 'rejected', reason: 'token_missing', up: 0, down: 0, ms: 3, token: 'missing', challenged: true },
   });

@@ -710,7 +710,7 @@ async fn protocol_over_stdio() {
     ] {
         replies.push(core.ask(line).await);
     }
-    assert_eq!(replies[0]["version"], 5);
+    assert_eq!(replies[0]["version"], 6);
     assert!(
         replies[0]["capabilities"]
             .as_array()
@@ -1048,7 +1048,6 @@ async fn strict_holds_the_connection_until_the_app_answers() {
     let f = next_finished(&mut events).await;
     assert_eq!(f["decision"]["reason"], "approval", "{f}");
     assert_eq!(f["decision"]["via"], "upstream-proxy");
-    assert!(f["decision"]["approval"].is_string());
 
     // The approval was for that connection only: the next one asks again. Denied, it goes nowhere.
     let held = tokio::spawn(async move { connect_to(port, "new.test:443").await });
@@ -1145,6 +1144,44 @@ async fn changed_rules_close_the_open_connections_they_now_deny() {
     let mut got = [0u8; 5];
     kept.read_exact(&mut got).await.unwrap();
     assert_eq!(&got, b"still");
+}
+
+#[tokio::test]
+async fn only_a_connection_the_user_allowed_stays_open_when_no_rule_allows_it_any_more() {
+    let echo = echo_server().await;
+    let (up, _seen) = upstream_to(echo).await;
+    let rules = serde_json::json!({ "version": 1, "mode": "strict",
+        "rules": [{ "id": "ruled", "action": "allow", "host": "ruled.test" }] });
+    let (core, mut events) = rules_core(Table::new(&[]), rules).await;
+    let port = open_scope(&core, "wt", true, Some(format!("http://127.0.0.1:{up}"))).await;
+
+    let (mut ruled, head) = connect_to(port, "ruled.test:443").await;
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    let held = tokio::spawn(async move { connect_to(port, "asked.test:443").await });
+    let pending = next_event(&mut events, "pending").await;
+    assert_eq!(pending["host"], "asked.test");
+    let line = serde_json::json!({ "id": 2, "op": "answer", "pending": pending["id"], "answer": "allowOnce" });
+    assert_eq!(core.handle_line(&line.to_string()).await["ok"], true);
+    let (mut asked, head) = held.await.unwrap();
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+
+    // Strict would ask about both now. The user allowed only one of them.
+    let rules = serde_json::json!({ "version": 1, "mode": "strict" });
+    let line = serde_json::json!({ "id": 3, "op": "setRules", "rules": rules.to_string() });
+    assert_eq!(core.handle_line(&line.to_string()).await["ok"], true);
+    let closed = tokio::time::timeout(Duration::from_secs(5), next_finished(&mut events))
+        .await
+        .expect("the connection that a rule allowed closes");
+    assert_eq!(
+        (closed["host"].as_str(), closed["reason"].as_str()),
+        (Some("ruled.test"), Some("policy_changed")),
+        "{closed}"
+    );
+    let mut got = [0u8; 2];
+    assert_eq!(ruled.read(&mut got).await.unwrap_or(0), 0);
+    asked.write_all(b"ok").await.unwrap();
+    asked.read_exact(&mut got).await.unwrap();
+    assert_eq!(&got, b"ok");
 }
 
 #[tokio::test]
