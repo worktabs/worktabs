@@ -156,7 +156,7 @@ test('a renamed file and a commit that is gone count as changed', (t) => {
 });
 
 test('a new test that depends on the system asks for a run on macOS', (t) => {
-  const { evidence, write, commit } = fixture(t);
+  const { evidence, write, commit, check } = fixture(t);
   const asked = () => evidence('table').stderr;
   write('test/a.test.js', 'assert.equal(1, 1);\n');
   write('src/a.js', 'process.platform;\n');
@@ -165,7 +165,7 @@ test('a new test that depends on the system asks for a run on macOS', (t) => {
   commit('test: calls');
   const first = asked();
   assert.deepEqual(calls.filter((_, i) => !first.includes(`test/é ${i}.test.js`)), []);
-  assert.ok(!first.includes('a.test.js, '), 'neither a plain test nor the app');
+  assert.doesNotMatch(first, /\ba(\.test)?\.js/, 'neither a plain test nor the app');
   // What GitHub says of a test that never ends.
   evidence('add', 'macOS', 'HEAD', 'cancelled, run 1');
   assert.match(asked(), /PROBLEM macOS: cancelled/);
@@ -177,5 +177,5 @@ test('a new test that depends on the system asks for a run on macOS', (t) => {
   // That run did not see this one.
   write('test/b.test.js', 'spawn(b);\n');
   commit('test: b');
-  assert.match(asked(), /PROBLEM macOS: test\/b\.test\.js can/);
+  assert.match(check().stderr, /PROBLEM macOS: test\/b\.test\.js can/);
 });
