@@ -3,11 +3,10 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
-const { SessionTracker } = require('../src/conversations/hooks');
 const { ConversationStore } = require('../src/conversations/conversation-store');
-const { endedTasks } = require('../src/conversations/claude-events');
+const { taskEnds } = require('../src/conversations/claude-events');
 const { sessionRisks } = require('../src/conversations/session-risks');
-const { tempDir } = require('./support');
+const { observedStore, tempDir } = require('./support');
 
 const MONITOR_MS = 30 * 60 * 1000;
 const hook = (event, fields = {}) => ({ session_id: 's1', hook_event_name: event, ...fields });
@@ -21,18 +20,13 @@ const queued = (id, status) => JSON.stringify({ type: 'queue-operation', operati
 
 const background = (store) => store.displayRows('tab1')[0].display.background;
 
-function makeObserved(t) {
-  const tracker = new SessionTracker();
-  t.after(() => tracker.close());
-  return tracker;
-}
-
-test('endedTasks reads only notifications with a status and a valid task ID', () => {
-  assert.deepEqual(endedTasks(notification('b1') + notification('b2', 'failed') + notification('b3', 'stopped')), ['b1', 'b2', 'b3']);
-  assert.deepEqual(endedTasks(notification('b1', '')), []);
-  assert.deepEqual(endedTasks(notification('bad id')), []);
-  assert.deepEqual(endedTasks('<task-id>b1</task-id><status>completed</status>'), []);
-  assert.deepEqual(endedTasks(null), []);
+test('taskEnds reads only notifications with a status and a valid task ID', () => {
+  assert.deepEqual(taskEnds(notification('b1') + notification('b2', 'failed') + notification('b3', 'stopped')),
+    [{ id: 'b1', status: 'completed' }, { id: 'b2', status: 'failed' }, { id: 'b3', status: 'stopped' }]);
+  assert.deepEqual(taskEnds(notification('b1', '')), []);
+  assert.deepEqual(taskEnds(notification('bad id')), []);
+  assert.deepEqual(taskEnds('<task-id>b1</task-id><status>completed</status>'), []);
+  assert.deepEqual(taskEnds(null), []);
 });
 
 test('a finished turn keeps its outcome while its background command runs, until the notification starts the next turn', () => {
@@ -59,7 +53,7 @@ test('a notification in the transcript ends a task mid-turn, and a Monitor event
   const dir = tempDir(t);
   const transcript = path.join(dir, 's1.jsonl');
   fs.writeFileSync(transcript, '');
-  const tracker = makeObserved(t);
+  const tracker = observedStore(t);
   tracker.handle('tab1', hook('UserPromptSubmit', { transcript_path: transcript }));
   await tracker.poll();
   tracker.handle('tab1', bash('b1'));
@@ -88,8 +82,7 @@ const expiry = (id) => `<task-notification>\n<task-id>${id}</task-id>\n<summary>
 
 test('a Monitor whose time ran out is no longer counted, and no longer a stop risk', async (t) => {
   const clock = { now: 1_000_000 };
-  const tracker = new SessionTracker({ now: () => clock.now });
-  t.after(() => tracker.close());
+  const tracker = observedStore(t, { now: () => clock.now });
   let changes = 0;
   tracker.on('change', () => changes++);
   tracker.handle('tab1', hook('UserPromptSubmit', { prompt: 'Watch CI' }));
@@ -115,15 +108,14 @@ test('a Monitor whose time ran out is no longer counted, and no longer a stop ri
   clock.now += 10 * MONITOR_MS;
   await tracker.poll();
   assert.equal(background(tracker), 1);
-  tracker.endBackground(tracker.sessions.get('s1'), ['b1']);
+  tracker.endTasks(tracker.sessions.get('s1'), [{ id: 'b1', status: 'completed' }]);
   assert.deepEqual(sessionRisks(tracker.conversations('tab1')), []);
   assert.equal(tracker.archive('tab1', 's1'), true);
 });
 
 test('a Monitor also expires in the middle of a turn, and a persistent one stays', async (t) => {
   const clock = { now: 1_000_000 };
-  const tracker = new SessionTracker({ now: () => clock.now });
-  t.after(() => tracker.close());
+  const tracker = observedStore(t, { now: () => clock.now });
   tracker.handle('tab1', hook('UserPromptSubmit'));
   tracker.handle('tab1', monitor('m1'));
   tracker.handle('tab1', hook('PostToolUse', { tool_name: 'Monitor', tool_response: { taskId: 'm2', timeoutMs: MONITOR_MS, persistent: true } }));
@@ -133,7 +125,7 @@ test('a Monitor also expires in the middle of a turn, and a persistent one stays
   await tracker.poll();
   assert.equal(tracker.tabState('tab1'), 'working');
   assert.equal(background(tracker), 2);
-  tracker.endBackground(tracker.sessions.get('s1'), ['m2', 'm3']);
+  tracker.endTasks(tracker.sessions.get('s1'), ['m2', 'm3'].map((id) => ({ id, status: 'completed' })));
   assert.equal(background(tracker), 0);
 });
 
@@ -145,7 +137,7 @@ test('TaskStop ends a task, and a start reported after its end leaves no marker'
   assert.equal(background(store), 0);
 
   const session = store.sessions.get('s1');
-  store.endBackground(session, ['b2']);
+  store.endTasks(session, [{ id: 'b2', status: 'completed' }]);
   store.handle('tab1', bash('b2'));
   assert.equal(background(store), 0);
 });
@@ -160,7 +152,7 @@ test('subagents\' tasks and background agents are not counted', () => {
 });
 
 test('the tasks end with the process that ran them, and with a new process', async (t) => {
-  const tracker = makeObserved(t);
+  const tracker = observedStore(t);
   const dead = String(spawnSync(process.execPath, ['-e', '']).pid);
   tracker.handle('tab1', hook('UserPromptSubmit'), dead);
   tracker.handle('tab1', bash('b1'), dead);

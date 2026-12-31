@@ -127,7 +127,6 @@ test('Claude’s rules for tasks and subagents leave a Codex thread alone', () =
   const { take } = listen(store);
   advance(60 * 60 * 1000);
   store.endTasks(session, [{ id: 'task', status: 'completed' }]);
-  store.endBackground(session, ['task']);
   assert.equal(store.dismissQuietChildren('tab', 'codex:tab:thread'), false);
   assert.equal(store.dismissSubagent('tab', 'codex:tab:thread', 1), false);
   assert.equal(store.nameSubagent(session, 'task', { type: 'Explore' }), false);

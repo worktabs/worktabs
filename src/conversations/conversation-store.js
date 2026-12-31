@@ -386,13 +386,8 @@ class ConversationStore extends EventEmitter {
     if (tabId) this.emit('change', tabId);
   }
 
-  // The transcript reports background tasks that ended (claude-observer.js). A mid-turn
-  // notification sends no hook, so this is the only end signal for it.
-  endBackground(session, ids) {
-    this.endTasks(session, ids.map((id) => ({ id, status: 'completed' })));
-  }
-
-  // The same for tasks with the status each ended in.
+  // The transcript reports background tasks that ended (claude-observer.js), with the status each
+  // ended in. A mid-turn notification sends no hook, so this is the only end signal for it.
   /** @param {{ id: string, status: string }[]} ends */
   endTasks(session, ends) {
     if (ends.length) rulesOf(session).transcript?.endTasks(this, session, ends);
@@ -724,4 +719,4 @@ class ConversationStore extends EventEmitter {
   }
 }
 
-module.exports = { ConversationStore, PRIORITY, nextConversation, titleOf };
+module.exports = { ConversationStore, nextConversation, titleOf };
