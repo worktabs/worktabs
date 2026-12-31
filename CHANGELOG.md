@@ -2,6 +2,13 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.43.1] - 2026-12-31
+
+### Bug fixes
+- keep an excluded worktree's destinations hidden after its tab closes ([#802](https://github.com/worktabs/worktabs/pull/802))
+- keep what was entered in the form for a new MCP client ([#801](https://github.com/worktabs/worktabs/pull/801))
+- say when confirmed outbound rules could not be applied ([#800](https://github.com/worktabs/worktabs/pull/800))
+
 ## [0.43.0] - 2026-12-31
 
 ### Features
