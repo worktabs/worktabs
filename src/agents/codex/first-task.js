@@ -38,8 +38,7 @@ function prefillCodexTask(document, prompt, propsOf) {
 // Waits in the chat's page, for up to `wait` milliseconds, until its composer is ready for the
 // task and puts the task in (prefillCodexTask), or the input rejects it. Resolves the last result.
 function codexTaskScript(prompt, wait = TASK_WAIT) {
-  return webviewReactScript(`const propsOf = (node) => { const found = reactAncestors(node); return found.available ? found.props : []; };
-    return (${waitInPage})(() => (${prefillCodexTask})(document, ${JSON.stringify(prompt)}, propsOf),
+  return webviewReactScript(`return (${waitInPage})(() => (${prefillCodexTask})(document, ${JSON.stringify(prompt)}, reactAncestors),
       (result) => Boolean(result?.filled || ${JSON.stringify(REJECTED)}.includes(result?.reason)), ${wait}, window);`);
 }
 

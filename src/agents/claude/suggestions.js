@@ -8,8 +8,8 @@ function followSuggestions(window, ancestors) {
     if (window.IS_SIDEBAR !== true) return;
     const link = event.target.closest?.('[data-server-way] a');
     if (!link) return;
-    const { props } = ancestors(link);
-    if (!props?.some(p => typeof p.start === 'function' && typeof p.id === 'string')) return;
+    const props = ancestors(link);
+    if (!props.some(p => typeof p.start === 'function' && typeof p.id === 'string')) return;
     const sessions = props.find(p => p.sessions?.activeSession)?.sessions;
     const source = sessions?.activeSession.value;
     const connection = sessions?.context?.comms?.connection?.value;

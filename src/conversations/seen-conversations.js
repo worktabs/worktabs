@@ -1,4 +1,4 @@
-const { reactAncestors, reactMountedProps, webviewReactScript } = require('./webview-react');
+const { webviewReactScript } = require('./webview-react');
 const { providerOf } = require('../agents/providers');
 
 // A visible agent alone does not identify a conversation. Only a current webview snapshot
@@ -9,13 +9,6 @@ function seenConversationIds(conversations, shown) {
     view?.agent === conversation.agent && typeof view.id === 'string' && view.id.length > 0 &&
     view.id === (conversation.threadId || conversation.id),
   )).map((conversation) => conversation.id);
-}
-
-// React keeps an alternate tree on DOM nodes. Read the mounted tree, otherwise switching
-// conversations can report the previous composer's props on every other render.
-function composerProps(element) {
-  const found = reactAncestors(element);
-  return found.available ? found.props : [];
 }
 
 // The snapshot of the conversation that an agent's probe found. Serialized into the chat's page.
@@ -30,27 +23,12 @@ function shownConversation(agent, document, propsOf, mountedOf = () => []) {
   return probe ? snapshotOf(agent, probe.id(document, propsOf, mountedOf)) : null;
 }
 
-// Explicit diagnostics are available without changing the null snapshot fallback used by
-// existing callers. Only a successful semantic result can clear unread state.
-function conversationProbe(agent, document) {
-  try {
-    /** @type {{ available: boolean, reason?: string, props?: any[] } | undefined} */
-    let discovery;
-    const snapshot = shownConversation(agent, document, (element) => {
-      discovery = reactAncestors(element);
-      return discovery.available ? discovery.props : [];
-    }, reactMountedProps);
-    return snapshot ? { available: true, snapshot }
-      : { available: false, reason: discovery && !discovery.available ? discovery.reason : 'unknown-conversation' };
-  } catch { return { available: false, reason: 'unreadable-probe' }; }
-}
-
 // The page runs the probe and the functions it uses, so they are serialized with it. Only for an
 // agent with a probe.
 function shownConversationScript(agent) {
   const { id, uses = [] } = providerOf(agent).chat.probe;
-  return webviewReactScript(`const composerProps = ${composerProps}; ${uses.join('\n')}
-    return (${snapshotOf})(${JSON.stringify(agent)}, (${id})(document, composerProps, reactMountedProps));`);
+  return webviewReactScript(`${uses.join('\n')}
+    return (${snapshotOf})(${JSON.stringify(agent)}, (${id})(document, reactAncestors, reactMountedProps));`);
 }
 
 // VS Code moves webviews outside their view containers. The iframe's own visibility is needed
@@ -161,4 +139,4 @@ class SeenConversations {
   }
 }
 
-module.exports = { SeenConversations, seenConversationIds, composerProps, conversationProbe, shownConversation, shownConversationScript, VISIBLE_CHAT_FRAMES_SCRIPT };
+module.exports = { SeenConversations, seenConversationIds, shownConversation, shownConversationScript, VISIBLE_CHAT_FRAMES_SCRIPT };

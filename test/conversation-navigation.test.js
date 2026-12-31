@@ -2,7 +2,8 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const vm = require('node:vm');
 const { mountReact } = require('./fixtures/react-tree');
-const { composerProps, shownConversationScript } = require('../src/conversations/seen-conversations');
+const { shownConversationScript } = require('../src/conversations/seen-conversations');
+const { reactAncestors } = require('../src/conversations/webview-react');
 const { visibleCodexThread, codexNavigationScript, confirmCodexThread } = require('../src/conversations/conversation-navigation');
 
 // A page's globals for the scripts that wait in it, with a MutationObserver that `change()` calls
@@ -56,7 +57,7 @@ test('the transcript cannot override an ambiguous picker or identify a hidden, r
     [[local, node('local')], [local]], [[node('remote')], [local]],
   ]) {
     const document = { querySelectorAll: (selector) => selector.includes('permissions') ? pickers : transcripts };
-    assert.equal(visibleCodexThread(document, composerProps), null);
+    assert.equal(visibleCodexThread(document, reactAncestors), null);
     assert.equal(new Function('document', `return ${shownConversationScript('codex')}`)(document), null);
   }
 });

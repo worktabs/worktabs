@@ -8,21 +8,19 @@ function normalizeCodexApproval(value) {
 }
 
 // These functions also run in the extension's webview. Keep them independent of Electron.
-function pickerProbe(trigger) {
+function pickerSnapshot(trigger) {
   try {
-    const found = reactAncestors(trigger);
-    if (!found.available) return found;
     let picker = null, context = null;
-    for (const props of found.props) {
+    for (const props of reactAncestors(trigger)) {
       if (!picker && props?.triggerButton) picker = props;
       if (picker && props && Object.hasOwn(props, 'conversationId') && Object.hasOwn(props, 'hostId')) { context = props; break; }
     }
-    if (!picker || !context) return { available: false, reason: 'unknown-picker' };
-    let unavailable = null;
+    if (!picker || !context) return null;
+    let unreadable = false;
     const nodes = (value) => {
       const found = reactElementProps(value);
-      if (!found.available) unavailable = found.reason;
-      return found.available ? found.props : [];
+      if (!found) unreadable = true;
+      return found || [];
     };
     const labels = {
       'composer.permissionsDropdown.default.approvalOptionLabel': 'manual',
@@ -50,18 +48,13 @@ function pickerProbe(trigger) {
         if (choice) options[choice] = { disabled: props.disabled, select: props.onClick };
       }
     }
-    if (unavailable) return { available: false, reason: unavailable };
-    return { available: true, snapshot: {
+    if (unreadable) return null;
+    return {
       conversationId: context.conversationId, hostId: context.hostId,
       loading: picker.disabled === true || trigger.disabled === true,
       current, options,
-    } };
-  } catch { return { available: false, reason: 'unreadable-probe' }; }
-}
-
-function pickerSnapshot(trigger) {
-  const found = pickerProbe(trigger);
-  return found.available ? found.snapshot : null;
+    };
+  } catch { return null; }
 }
 
 /** @typedef {{ mode?: string, reason?: string }} CodexApprovalResult */
@@ -180,7 +173,7 @@ function watchCodexApproval(preference, snapshotOf, apply, environment) {
 }
 
 function codexApprovalScript(preference) {
-  return webviewReactScript(`const pickerProbe = ${pickerProbe}; const pickerSnapshot = ${pickerSnapshot}; return (${watchCodexApproval})(${JSON.stringify(normalizeCodexApproval(preference))}, pickerSnapshot, ${applyCodexApproval}, window);`);
+  return webviewReactScript(`const pickerSnapshot = ${pickerSnapshot}; return (${watchCodexApproval})(${JSON.stringify(normalizeCodexApproval(preference))}, pickerSnapshot, ${applyCodexApproval}, window);`);
 }
 
-module.exports = { normalizeCodexApproval, pickerProbe, pickerSnapshot, applyCodexApproval, watchCodexApproval, codexApprovalScript };
+module.exports = { normalizeCodexApproval, pickerSnapshot, applyCodexApproval, watchCodexApproval, codexApprovalScript };

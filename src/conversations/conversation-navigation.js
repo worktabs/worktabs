@@ -39,9 +39,8 @@ const PAGE_WAIT = 5000;
 // Waits in the chat's page, for up to `wait` milliseconds, until it shows `threadId`. Resolves
 // the thread it shows then (visibleCodexThread).
 function codexNavigationScript(threadId, wait = PAGE_WAIT) {
-  return webviewReactScript(`const propsOf = (node) => { const found = reactAncestors(node); return found.available ? found.props : []; };
-    const shownSubagent = ${shownSubagent};
-    return (${waitInPage})(() => (${visibleCodexThread})(document, propsOf, reactMountedProps), (shown) => shown === ${JSON.stringify(threadId)}, ${wait}, window);`);
+  return webviewReactScript(`const shownSubagent = ${shownSubagent};
+    return (${waitInPage})(() => (${visibleCodexThread})(document, reactAncestors, reactMountedProps), (shown) => shown === ${JSON.stringify(threadId)}, ${wait}, window);`);
 }
 
 // Fresh official webviews can take several seconds to load after the helper's URI ack. `read()`:

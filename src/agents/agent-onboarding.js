@@ -52,9 +52,7 @@ function guidanceVersion(document) {
 function onboardingProbe(button, kind, version) {
   try {
     if (!version || button.disabled || button.getAttribute?.('aria-disabled') === 'true') return null;
-    const mounted = reactAncestors(button);
-    if (!mounted.available) return null;
-    const props = mounted.props;
+    const props = reactAncestors(button);
     if (kind === 'banner') {
       const banner = props.find((p) => p?.title?.props?.id === 'codex.appUpsellBanner.title'
         && p.primaryAction?.label?.props?.id === 'codex.appUpsellBanner.download');
@@ -79,10 +77,10 @@ function onboardingProbe(button, kind, version) {
       const message = (part) => reactElementProps(part, { maxDepth: 7, maxNodes: 24, includeSelected: false });
       const title = message(heading);
       const body = message(copy);
-      if (!title.available || !body.available) return null;
+      if (!title || !body) return null;
       for (const step of modern ? ['intro', 'todo'] : ['intro', 'cloud', 'todo']) {
-        if (title.props.some((node) => node.id === 'codex.legal.step.' + step + '.title')
-            && body.props.some((node) => node.id === 'codex.legal.step.' + step + '.subtitle')) {
+        if (title.some((node) => node.id === 'codex.legal.step.' + step + '.title')
+            && body.some((node) => node.id === 'codex.legal.step.' + step + '.subtitle')) {
           return { step, action: next.onClick };
         }
       }
