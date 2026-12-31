@@ -69,6 +69,8 @@ const SidebarData = (() => {
       this.disposed = false;
     }
 
+    // Reads a repository's worktrees. The rows it had (at start, those of the last run) stay until
+    // the new list arrives. Resolves once it has; a read already under way is not started again.
     // `changed`: the list has just changed, so a read already on its way may have missed it.
     worktrees(repo, changed = false) {
       if (this.disposed) return Promise.resolve();
@@ -130,6 +132,8 @@ const SidebarData = (() => {
     }
 
     // Reads where a repository's remote is: its GitHub repository, or null when it is not on GitHub.
+    // Once, when it is first expanded: its pages do not depend on the branch, and the remote seldom
+    // changes (it is read again on "Refresh list").
     // A read that git failed ({ error }, or a rejection) is not taken for "not on GitHub": the
     // repository stays unknown, so its row trusts the main process's word (state.providers), and
     // a later call (a render, or the mouse on its icon) reads it again. The waits double after each
@@ -173,6 +177,10 @@ const SidebarData = (() => {
       this.state.github.clear();
     }
 
+    // Reads the pull requests of a repository's branches, once it is known to be on GitHub, if
+    // its branches or HEADs changed since the last read, or by `when`: 'stale', also when the last
+    // read is 15 seconds old; 'now', also when it is not. A read under way for the same ones is not
+    // started again.
     pulls(group, when = 'changed') {
       if (this.disposed || !this.state.github.get(group.key)) return;
       const query = this.pullBranches(group);

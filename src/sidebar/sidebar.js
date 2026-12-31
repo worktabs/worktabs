@@ -75,13 +75,13 @@ const state = {
   // repo key -> the worktrees of the last run (repos.json), shown until they are read again.
   savedWorktrees: new Map(),
   // repo key -> the repository on GitHub ({ url, slug, defaultBranch, ... }), null outside
-  // GitHub, or undefined while it is read (see loadGithub).
+  // GitHub, or undefined while it is read (see SidebarData.github).
   github: new Map(),
   // repo key -> where its remote is ('github', 'gitlab', 'bitbucket', 'other', 'none'), from the
   // main process, which reads the remotes of all the repositories, collapsed or not
   // (readVisibilities in main.js); absent while not known.
   providers: {},
-  // repo key -> the pull requests of its worktrees' branches (see loadPulls).
+  // repo key -> the pull requests of its worktrees' branches (see SidebarData.pulls).
   pulls: new Map(),
   // repo key -> when the user last used a tab of the repository, and last prompted in it (ms),
   // from the main process.
@@ -148,7 +148,8 @@ const filterEl = /** @type {HTMLInputElement} */ (document.getElementById('filte
 const usageEl = document.getElementById('usage');
 
 // Paths compare case-insensitively, with either slash and without a trailing one (model.js).
-const { keyOf, basename, dirname, pathKey, isInside } = sidebarModel;
+const { keyOf, basename, pathKey, isInside } = sidebarModel;
+const { badgeOf, branchOf, conversationBadge, folderName, foldersOf, mostUrgent, shortName } = sidebarModel;
 
 // An unchanged tab snapshot can still arrive after a CI mark has expired.
 let checksUntil = Infinity;
@@ -202,33 +203,12 @@ function rowButton(name, title, onClick) {
   return button;
 }
 
-// What a badge shows: the server state until it runs, then the Claude state. "Done" stays
-// green only until the tab has been looked at.
-function badgeOf(tab) {
-  return sidebarModel.badgeOf(tab);
-}
-
-function conversationBadge(conversation) {
-  return sidebarModel.conversationBadge(conversation);
-}
-
 // The name a conversation row shows: the title on its Claude tab, else its last prompt.
 function conversationName(conversation) {
   return sidebarModel.conversationName(conversation, conversation.subagent ? t('Subagent') : t('New conversation'));
 }
 
-function matches(...texts) {
-  return sidebarModel.matches(state, ...texts);
-}
-
 // ---- Groups: repositories, and open folders outside git ---------------------------------
-
-// The key of the group a tab shows in: its repository's; outside git, the listed folder of
-// another version control system (a ghq checkout of svn, say) it is in, else the group of other
-// folders. Undefined while its repository is still being looked up.
-function groupKeyOf(tab) {
-  return sidebarModel.groupKeyOf(state, tab);
-}
 
 // The catalog plus the repositories of open tabs that are not in it, and a group for open
 // folders outside git. `tabs` are the group's open tabs; `git` is false for a folder of another
@@ -247,21 +227,10 @@ function sections() {
   return sidebarModel.sections(state, t('Other folders'), remote ? t('No owner') : t('Local'));
 }
 
-// Reads a repository's worktrees. The rows it had (at start, those of the last run) stay until
-// the new list arrives. Resolves once it has; a read already under way is not started again.
-function loadWorktrees(repo, changed = false) {
-  return data.worktrees(repo, changed);
-}
-
-// The expanded repositories, or those of them among `paths`.
-function expandedRepos(paths = null) {
-  return sidebarModel.expandedRepos(state, paths);
-}
-
 // Reads the worktrees of the expanded repositories again, or of those among `paths`. Resolves
 // once they are read.
 function loadExpandedWorktrees(paths = null) {
-  return Promise.all(expandedRepos(paths).map((group) => loadWorktrees(group, Boolean(paths))));
+  return Promise.all(sidebarModel.expandedRepos(state, paths).map((group) => data.worktrees(group, Boolean(paths))));
 }
 
 function toggle(group) {
@@ -270,37 +239,10 @@ function toggle(group) {
     state.expanded.add(group.key);
     // Read on every expand, for worktrees made or removed outside the app, and pull requests
     // made or merged meanwhile.
-    if (group.git) loadWorktrees(group).then(() => loadPulls(group, 'stale'));
+    if (group.git) data.worktrees(group).then(() => data.pulls(group, 'stale'));
   }
   saveExpanded();
   render();
-}
-
-// The folders under a group: a repository's worktrees ({ path, branch, main }), or a folder of
-// another version control system itself, then its open tabs that the list lacks (a folder inside
-// a worktree, or a worktree made since the list was read). `tab` is the tab open on the folder,
-// if any; `repo` the group's repository (null outside git).
-function foldersOf(group) {
-  return sidebarModel.foldersOf(state, group);
-}
-
-// A worktree next to its repository and named <repository>-<name>, as the side bar makes them,
-// shows as <name>: the repository's name is on the row above.
-function shortName(folderPath, repoPath) {
-  return sidebarModel.shortName(folderPath, repoPath);
-}
-
-function folderName(folder) {
-  return sidebarModel.folderName(folder);
-}
-
-// The open tab's branch is read again when it may have changed; the list's only on a reload.
-function branchOf(folder) {
-  return sidebarModel.branchOf(folder);
-}
-
-function mostUrgent(tabs) {
-  return sidebarModel.mostUrgent(tabs);
 }
 
 // ---- Rows -------------------------------------------------------------------------------
@@ -312,7 +254,7 @@ function sourceLabel(source) {
   return wsl ? t('ghq (WSL: {distro})', { distro: wsl[1] }) : SOURCE_LABELS[source] || source;
 }
 
-// Where a repository's remote is (PROVIDERS), as the main process read it, or as loadGithub did
+// Where a repository's remote is (PROVIDERS), as the main process read it, or as SidebarData.github did
 // once it expanded; undefined until either knows, and for a folder outside git.
 function providerOf(group) {
   if (!group.git) return undefined;
@@ -403,7 +345,7 @@ function tickElapsed() {
 // A group's rows. Each top-level conversation gets a row under its worktree, even when it is the only
 // one, so the rows look the same however many there are, and one that finished is not hidden
 // behind another that works. A repository's icon brings up its GitHub buttons, unless it is known
-// to be outside GitHub: by loadGithub once expanded, else by the main process (also while a read
+// to be outside GitHub: by SidebarData.github once expanded, else by the main process (also while a read
 // that git failed waits to be tried again). Folders outside git have none.
 function groupRows({ group, entries, expanded }) {
   const github = group.git ? state.github.get(group.key) : null;
@@ -414,8 +356,8 @@ function groupRows({ group, entries, expanded }) {
   // The worktree rows need it too, for their pull requests.
   if (group.git) {
     visibleRepos.add(group.key);
-    loadGithub(group);
-    loadPulls(group);
+    data.github(group);
+    data.pulls(group);
   }
   for (const { folder, conversations, badge } of entries) {
     rows.push(renderFolder(folder, group.other, badge));
@@ -563,42 +505,14 @@ function toggleOwner(group) {
   render();
 }
 
-// The owners the filter leaves, with the repositories to show under each: all of those of an
-// owner whose name (or host) matches, else those whose name or description does. An owner opens
-// up while filtering when repositories of its own matched.
-function shownOwners() {
-  return sidebarModel.shownOwners(state);
-}
-
 
 // ---- GitHub -----------------------------------------------------------------------------
-
-// Reads once whether a repository is on GitHub, when it is first expanded: its pages do not
-// depend on the branch, and the remote seldom changes (it is read again on "Refresh list"). A read
-// that git failed is tried again later (SidebarData.github).
-function loadGithub(group) {
-  return data.github(group);
-}
 
 // The bar of a repository's GitHub pages, under its icon (github-bar.js).
 const githubBar = createGithubBar({
   barEl: document.getElementById('gh-bar'), reposEl: document.getElementById('repos'), state, host: window.host,
-  dom: { el, icon }, t, buttons: GITHUB_BUTTONS, groups, load: loadGithub, approvedOf, hoverIntent, document, window,
+  dom: { el, icon }, t, buttons: GITHUB_BUTTONS, groups, load: (group) => data.github(group), approvedOf, hoverIntent, document, window,
 });
-
-// ---- Pull requests ----------------------------------------------------------------------
-
-// Reads the pull requests of a repository's branches, once it is known to be on GitHub, if
-// its branches or HEADs changed since the last read, or by `when`: 'stale', also when the last
-// read is 15 seconds old; 'now', also when it is not. A read under way for the same ones is not
-// started again.
-function loadPulls(group, when = 'changed') {
-  return data.pulls(group, when);
-}
-
-function forgetPulls() {
-  return data.forgetPulls();
-}
 
 // ---- Updates and subscription usage ----------------------------------------------------
 
@@ -632,10 +546,10 @@ async function refresh() {
   const moment = new Promise((resolve) => setTimeout(resolve, 600));
   try {
     takeRepoMessage(await window.host.refreshRepos());
-    // Remotes are read again as the repositories expand (see loadGithub), and with them the
+    // Remotes are read again as the repositories expand (see SidebarData.github), and with them the
     // pull requests.
     data.forgetGithub();
-    forgetPulls();
+    data.forgetPulls();
     render();
     await loadExpandedWorktrees();
   } catch {
@@ -674,7 +588,7 @@ const { renderOwner, renderGroup, renderFolder, renderConversation, updateArchiv
 // The section of the repositories not cloned (uncloned.js).
 const unclonedSection = createUnclonedSection({
   state, host: window.host, document, dom: { el, logo, rowButton, ownerRow: renderOwner },
-  select: { shownOwners, visibilityMark }, actions: { toggleOwner }, visibilities: VISIBILITIES, t,
+  select: { shownOwners: () => sidebarModel.shownOwners(state), visibilityMark }, actions: { toggleOwner }, visibilities: VISIBILITIES, t,
 });
 
 const data = new SidebarData({ state, host: window.host, changed: render, groups, pullBranches, checksRunning });
@@ -721,7 +635,7 @@ function sameKeys(a, b) {
 // owner in the open section unfolds too, except at start, where the owners stay as they were.
 function followOpenTabs() {
   if (!state.tabsKnown) return;
-  const open = new Set(state.tabs.map(groupKeyOf).filter((key) => key !== undefined));
+  const open = new Set(state.tabs.map((tab) => sidebarModel.groupKeyOf(state, tab)).filter((key) => key !== undefined));
   if (sameKeys(state.openRepos, open)) return;
   const previous = state.expanded;
   state.expanded = sidebarModel.followOpenTabs(previous, state.openRepos, open);
@@ -731,7 +645,7 @@ function followOpenTabs() {
     if (state.openRepos && state.openRepos.has(key)) continue;
     byKey ??= new Map(groups().map((group) => [group.key, group]));
     const group = byKey.get(key);
-    if (group && group.git) loadWorktrees(group);
+    if (group && group.git) data.worktrees(group);
     if (group && state.openRepos) unfoldOwner('open', group);
   }
   state.openRepos = open;
@@ -785,7 +699,7 @@ function takeRepos(repos) {
   // Sessions names the worktrees of the repositories with open tabs, folded ones too.
   for (const key of [...state.worktrees.keys()]) if (!state.expanded.has(key) && !state.openRepos?.has(key)) state.worktrees.delete(key);
   for (const group of groups()) {
-    if (group.git && state.expanded.has(group.key) && !state.worktrees.has(group.key)) loadWorktrees(group);
+    if (group.git && state.expanded.has(group.key) && !state.worktrees.has(group.key)) data.worktrees(group);
   }
   render();
 }
@@ -843,12 +757,12 @@ setInterval(tickElapsed, 10 * 1000);
 
 // A reload for some repositories follows something done in them (a Claude turn ended, a worktree
 // was added or removed), so their pull requests are read at once too; one for all of them follows
-// the window coming to the front (see loadPulls).
+// the window coming to the front (see SidebarData.pulls).
 window.host.onReloadWorktrees(async (paths) => {
   // Sessions also names the worktrees of folded repositories with open tabs.
   const folded = groups().filter((g) => g.git && g.tabs.length && !state.expanded.has(g.key) && (!paths || paths.some((p) => keyOf(p) === g.key)));
-  await Promise.all([loadExpandedWorktrees(paths), ...folded.map((group) => loadWorktrees(group, Boolean(paths)))]);
-  for (const group of expandedRepos(paths)) loadPulls(group, paths ? 'now' : 'stale');
+  await Promise.all([loadExpandedWorktrees(paths), ...folded.map((group) => data.worktrees(group, Boolean(paths)))]);
+  for (const group of sidebarModel.expandedRepos(state, paths)) data.pulls(group, paths ? 'now' : 'stale');
 });
 // The event may arrive before the catalog. Remember the key even in that case.
 /** @param {'open' | 'other'} section */
@@ -867,7 +781,7 @@ function revealRepository(section, repo) {
   const key = keyOf(repo);
   const group = groups().find((g) => g.key === key);
   expandRepository(section, key, group);
-  if (group && group.git) return loadWorktrees(group);
+  if (group && group.git) return data.worktrees(group);
   render();
 }
 
@@ -877,7 +791,7 @@ window.host.onWorktreeAdded((repo) => revealRepository('open', repo));
 // does.
 window.host.onForgetGithub(() => {
   data.forgetGithub();
-  forgetPulls();
+  data.forgetPulls();
   render();
 });
 
@@ -903,9 +817,9 @@ function clearFilter() {
 // unfold first, which also keeps the repository's other worktrees at hand.
 function endSearch(folderPath) {
   if (!filterEl.value && !state.filter) return;
-  const group = groups().find((g) => foldersOf(g).some((folder) => keyOf(folder.path) === keyOf(folderPath)));
+  const group = groups().find((g) => foldersOf(state, g).some((folder) => keyOf(folder.path) === keyOf(folderPath)));
   if (group) {
-    if (expandRepository('open', group.key, group) && group.git) loadWorktrees(group);
+    if (expandRepository('open', group.key, group) && group.git) data.worktrees(group);
   } else unfoldOpenSection();
   clearFilter();
 }

@@ -31,6 +31,9 @@ const sidebarModel = (() => {
     return !filter || texts.some((text) => text && text.toLowerCase().includes(filter));
   }
 
+  // The key of the group a tab shows in: its repository's; outside git, the listed folder of
+  // another version control system (a ghq checkout of svn, say) it is in, else the group of other
+  // folders. Undefined while its repository is still being looked up.
   function groupKeyOf(state, tab) {
     if (tab.repo === undefined) return undefined;
     if (tab.repo) return keyOf(tab.repo);
@@ -131,10 +134,15 @@ const sidebarModel = (() => {
     return next;
   }
 
+  // The expanded repositories, or those of them among `paths`.
   function expandedRepos(state, paths = null) {
     return groups(state).filter((group) => group.git && state.expanded.has(group.key) && (!paths || paths.some((p) => keyOf(p) === group.key)));
   }
 
+  // The folders under a group: a repository's worktrees ({ path, branch, main }), or a folder of
+  // another version control system itself, then its open tabs that the list lacks (a folder inside
+  // a worktree, or a worktree made since the list was read). `tab` is the tab open on the folder,
+  // if any; `repo` the group's repository (null outside git).
   function foldersOf(state, group, worktrees = null) {
     const repo = group.git ? group.path : null;
     let listed = [];
@@ -152,6 +160,9 @@ const sidebarModel = (() => {
     return (group.type === 'user') !== state.ownersToggled.has(group.key);
   }
 
+  // The owners the filter leaves, with the repositories to show under each: all of those of an
+  // owner whose name (or host) matches, else those whose name or description does. An owner opens
+  // up while filtering when repositories of its own matched.
   function shownOwners(state) {
     const shown = [];
     for (const group of state.uncloned) {
@@ -275,6 +286,8 @@ const sidebarModel = (() => {
     return shown;
   }
 
+  // What a badge shows: the server state until it runs, then the Claude state. "Done" stays
+  // green only until the tab has been looked at.
   function badgeOf(tab) {
     if (tab.server !== 'running') return tab.server;
     if (tab.agent === 'done') return tab.unread ? 'done' : 'idle';
@@ -330,6 +343,8 @@ const sidebarModel = (() => {
     return nested;
   }
 
+  // A worktree next to its repository and named <repository>-<name>, as the side bar makes them,
+  // shows as <name>: the repository's name is on the row above.
   function shortName(folderPath, repoPath) {
     const name = basename(folderPath);
     if (!repoPath || keyOf(dirname(folderPath)) !== keyOf(dirname(repoPath))) return name;
@@ -341,6 +356,7 @@ const sidebarModel = (() => {
     return folder.main ? PRIMARY : shortName(folder.path, folder.repo);
   }
 
+  // The open tab's branch is read again when it may have changed; the list's only on a reload.
   function branchOf(folder) {
     return (folder.tab && folder.tab.branch) || folder.branch;
   }

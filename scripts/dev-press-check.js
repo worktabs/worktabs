@@ -45,7 +45,7 @@ run(async () => {
   const cases = {
     'render()': () => sidebar('(render(), true)'),
     reload: async () => {
-      await sidebar(`(loadExpandedWorktrees().then(() => { for (const group of expandedRepos()) loadPulls(group, 'now'); }), true)`);
+      await sidebar(`(loadExpandedWorktrees().then(() => { for (const group of sidebarModel.expandedRepos(state)) data.pulls(group, 'now'); }), true)`);
       // Its first renders come within a few milliseconds.
       await sleep(60);
     },
