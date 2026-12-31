@@ -11,10 +11,9 @@ use tokio::sync::oneshot;
 
 use crate::core::{Core, Refusal, ScopeInfo};
 use crate::policy::addresses::parse_ip;
-use crate::policy::coverage::{Capability, coverage_report, launch_check};
 use crate::policy::destinations::Destination;
 use crate::policy::{
-    Context, Decision, LocalService, Mode, Policy, Request, Source, Verdict, deny_before_lookup,
+    Context, Decision, LocalService, Policy, Request, Source, Verdict, deny_before_lookup,
     evaluate, evaluate_handoff, parse_policy, should_close,
 };
 
@@ -72,15 +71,6 @@ impl Answer {
 pub struct Waiting {
     scope: String,
     tx: oneshot::Sender<Answer>,
-}
-
-pub struct Query<'a> {
-    pub kind: &'a str,
-    pub request: &'a Value,
-    pub source: Option<&'a Source>,
-    pub mode: &'a Value,
-    pub capabilities: &'a Value,
-    pub local_services: &'a [LocalService],
 }
 
 fn guard_context<'a>(rules: &'a Rules, g: &'a Guard) -> Context<'a> {
@@ -181,35 +171,26 @@ impl Core {
         Ok(())
     }
 
-    pub(crate) fn query(&self, q: Query) -> Result<Value, String> {
+    pub(crate) fn query(
+        &self,
+        kind: &str,
+        request: &Value,
+        source: Option<&Source>,
+    ) -> Result<Decision, String> {
         let rules = Arc::clone(&self.rules.read().unwrap());
-        match q.kind {
+        match kind {
             "connection" => {
                 let mut ctx = Context {
-                    local_services: q.local_services,
                     host_addresses: &rules.host,
-                    approvals: None,
                     now: now_ms(),
-                    proxy: None,
+                    ..Context::default()
                 };
-                let decision = match Request::from_json(q.request) {
+                Ok(match Request::from_json(request) {
                     Ok(request) => evaluate(rules.policy.as_ref(), &request, &mut ctx),
                     Err(_) => Decision::invalid(),
-                };
-                Ok(json!({ "decision": decision }))
+                })
             }
-            "handoff" => {
-                Ok(json!({ "decision": evaluate_handoff(rules.policy.as_ref(), q.source) }))
-            }
-            "coverage" => {
-                let mode: Mode =
-                    serde_json::from_value(q.mode.clone()).map_err(|e| format!("mode: {e}"))?;
-                let capabilities: Vec<Capability> = serde_json::from_value(q.capabilities.clone())
-                    .map_err(|e| format!("capabilities: {e}"))?;
-                let report = coverage_report(mode, &capabilities);
-                let start = launch_check(&report);
-                Ok(json!({ "report": report, "start": start }))
-            }
+            "handoff" => Ok(evaluate_handoff(rules.policy.as_ref(), source)),
             other => Err(format!("unknown query {other}")),
         }
     }

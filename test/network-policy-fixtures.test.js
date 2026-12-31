@@ -1,6 +1,7 @@
 // The shared cases of the outbound rules (test/fixtures/outbound-policy.json). The Rust core decides
-// (native/core/tests/policy_fixtures.rs runs every case); src/network reads the same rules files, so
-// it must agree on addresses, hosts, problems, coverage and what Monitor records.
+// (native/core/tests/policy_fixtures.rs runs every case but coverage, which only the app works out);
+// src/network reads the same rules files, so it must agree on addresses, hosts, problems and what
+// Monitor records.
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const fixtures = require('./fixtures/outbound-policy.json');

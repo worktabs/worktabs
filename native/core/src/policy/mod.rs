@@ -7,7 +7,6 @@
 
 pub mod addresses;
 pub mod approvals;
-pub mod coverage;
 pub mod destinations;
 pub mod rules;
 

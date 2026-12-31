@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::policy::{LocalService, Source};
 
 /// Bumped whenever a request, reply or event changes shape.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// What this build can do, for the app's coverage report.
 pub const CAPABILITIES: &[&str] = &[
@@ -86,21 +86,14 @@ pub enum Request {
         answer: String,
     },
     /// Decides without connecting, for callers that connect by themselves (#468): a
-    /// `connection` (`request` as the app writes one), a `handoff` to another app (`source`),
-    /// or the `coverage` of a launch (`mode` and `capabilities`). Approvals are neither used
-    /// nor consumed.
+    /// `connection` (`request` as the app writes one), or a `handoff` to another app
+    /// (`source`). Approvals are neither used nor consumed.
     Query {
         kind: String,
         #[serde(default)]
         request: Value,
         #[serde(default)]
         source: Option<Source>,
-        #[serde(default)]
-        mode: Value,
-        #[serde(default)]
-        capabilities: Value,
-        #[serde(default, rename = "localServices")]
-        local_services: Vec<LocalService>,
     },
 }
 
