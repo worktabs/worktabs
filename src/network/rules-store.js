@@ -43,17 +43,16 @@ function readText(file) {
 
 /**
  * The trusted copy: the digest and the text of the version Worktabs applied last. Anything else
- * there (a damaged or foreign file) counts as nothing trusted. A copy that cannot be read matches
- * no version and has no text: with the rules file removed, null would apply the defaults unasked.
+ * there (a damaged or foreign file) counts as nothing trusted.
  * @param {string} file
- * @returns {{ digest: string, text: string | null } | null}
+ * @returns {{ digest: string, text: string } | null | undefined} undefined when it cannot be read
  */
 function readTrusted(file) {
   let json;
   try {
     json = readText(file);
   } catch {
-    return { digest: 'unreadable', text: null };
+    return undefined;
   }
   let value;
   try {
@@ -77,9 +76,21 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
   let state = { status: 'default', policy: defaultPolicy(), text: DEFAULT_TEXT, pending: null };
   /** @type {string | null} the text of `state.pending`, null for a removed file */
   let pendingText = null;
+  /** @type {ReturnType<typeof readTrusted>} the trusted copy as last read or saved */
+  let trusted;
   /** The pending version the user was asked about, so a declined one is not asked again. */
   let asked = '';
   let asking = false;
+
+  /**
+   * The trusted copy. Another program can hold it for a while, also right after it was saved or
+   * removed: then what is known of it stands.
+   */
+  function trustedCopy() {
+    const copy = readTrusted(trustedFile);
+    if (copy !== undefined) trusted = copy;
+    return trusted;
+  }
 
   /** Reads the file and decides what to apply. */
   function load() {
@@ -91,8 +102,9 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
       log(`outbound rules: ${/** @type {Error} */ (error).message}`);
       text = '\u0000unreadable';
     }
-    const trusted = readTrusted(trustedFile);
-    const result = loadPolicy(text, trusted ? trusted.digest : null);
+    const copy = trustedCopy();
+    // A copy never read yet matches no version. As none, it would let a removed file apply the defaults unasked.
+    const result = loadPolicy(text, copy === undefined ? 'unreadable' : copy && copy.digest);
     if (result.status === 'default' || result.status === 'trusted') {
       applied = result.policy;
       appliedText = result.status === 'default' ? DEFAULT_TEXT : text;
@@ -102,8 +114,8 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
     } else {
       // Keep what was applied last; after a restart that is the trusted copy, if there is one.
       if (applied === undefined) {
-        applied = trusted?.text ? parsePolicy(trusted.text).policy : null;
-        appliedText = applied ? /** @type {{ text: string }} */ (trusted).text : null;
+        applied = copy ? parsePolicy(copy.text).policy : null;
+        appliedText = applied ? /** @type {{ text: string }} */ (copy).text : null;
       }
       pendingText = text;
       state = { status: result.status, policy: applied, text: appliedText, pending: { status: result.status, digest: result.digest, errors: result.errors } };
@@ -121,13 +133,14 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
   const pendingKey = () => state.pending ? `${state.pending.status}:${state.pending.digest || 'removed'}` : '';
 
   /**
-   * Saves a version as the trusted copy, and makes it the one applied. It is not read back from
-   * the copy for that: another program can hold a file that was just written.
+   * Saves a version as the trusted copy, and makes it the one applied.
    * @param {string | null} text null for the defaults
    */
   function trust(text) {
-    if (text === null) fs.rmSync(trustedFile, { force: true });
-    else replaceFileSync(trustedFile, `${JSON.stringify({ version: TRUSTED_VERSION, digest: sha256(text), text })}\n`);
+    const copy = text === null ? null : { digest: sha256(text), text };
+    if (copy) replaceFileSync(trustedFile, `${JSON.stringify({ version: TRUSTED_VERSION, ...copy })}\n`);
+    else fs.rmSync(trustedFile, { force: true });
+    trusted = copy;
     applied = text === null ? defaultPolicy() : parsePolicy(text).policy;
     appliedText = text ?? DEFAULT_TEXT;
   }
@@ -239,7 +252,7 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
    * @returns {string | null}
    */
   function text() {
-    return state.status === 'default' ? null : state.text;
+    return state.status === 'default' ? null : trustedCopy()?.text ?? null;
   }
 
   /**
