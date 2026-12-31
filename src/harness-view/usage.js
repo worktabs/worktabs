@@ -33,9 +33,14 @@ function createUsagePanel(request, send) {
 
   const PART_NAMES = { cacheRead: () => t('Cache read'), cacheWrite: () => t('Cache write'), output: () => t('Output'), input: () => t('Input') };
   const TIME_NAMES = { work: () => t('Work'), approval: () => t('Waiting for approval or answer'), prompt: () => t('Waiting for the next prompt') };
-  // Each view draws its own [data-view] part of the column; the period and the scope apply to all
-  // of them. Another view needs a button in #usage-views, a part and an entry here.
-  const VIEWS = { usage: () => drawUsage(), time: () => drawTime(), pulls: () => drawPulls() };
+  // Each view draws its own [data-view] part of the column from its rows in the data; the period and
+  // the scope apply to all of them. Another view needs a button in #usage-views, a part and an entry
+  // here.
+  const VIEWS = {
+    usage: { body: 'usage-body', source: () => data, show: drawUsage },
+    time: { body: 'time-body', source: () => data.time, show: drawTime },
+    pulls: { body: 'pull-body', source: () => data.pulls, show: drawPulls },
+  };
 
   function node(tag, className = '', text = null) {
     const element = document.createElement(tag);
@@ -79,10 +84,11 @@ function createUsagePanel(request, send) {
     });
   }
 
+  const folderName = (item) => (item.name === null ? t('Unknown folder') : item.name);
   function seriesName(item) {
     if (item.part) return PART_NAMES[item.part]();
     if (item.id === 'other') return t('Other');
-    return item.name === null ? t('Unknown folder') : item.name || t('Unknown model');
+    return folderName(item) || t('Unknown model');
   }
 
   // A series' color class: a model's or repository's own (usage.css), else its slot.
@@ -329,30 +335,21 @@ function createUsagePanel(request, send) {
     });
   }
 
-  function drawUsage() {
-    const body = byId('usage-body');
-    const error = data.error || data.usageError;
-    if (error || !Array.isArray(data.rows)) {
-      status.textContent = error ? t('Could not read token usage. {error}', { error }) : '';
-      body.hidden = true;
-      return;
-    }
-    const period = chosen(switches.period) === 'monthly' ? 'monthly' : 'daily';
+  function drawUsage(usage, options) {
     const breakdown = /** @type {'type' | 'model' | 'repo'} */ (chosen(switches.breakdown) || 'type');
-    const view = usageModel.summarize(data, { scope: chosen(scopes) || 'all', period, breakdown });
+    const view = usageModel.summarize(usage, { ...options, breakdown });
     const span = periodText(view);
     byId('usage-chart-title').textContent = t('Tokens · {period}', { period: span });
     byId('usage-models-title').textContent = t('By model · {period}', { period: span });
     byId('usage-repos-title').textContent = t('By repository · {period}', { period: span });
     status.textContent = data.reading ? t('Reading agent logs…') : view.empty ? t('No token usage in this scope yet.') : '';
-    body.hidden = false;
     drawUsageTiles(view);
     tokenChart.draw(view, {
       name: seriesName, amount: tokens, axis: tokens,
       totals: (item) => [[t('Total'), tokens(item.total)], [t('Cache hit rate'), rateText(item.hitRate)]],
     });
     drawTokenRank('usage-models', view.models, (item) => item.name || t('Unknown model'));
-    drawTokenRank('usage-repos', view.repos, (item) => item.name === null ? t('Unknown folder') : item.name);
+    drawTokenRank('usage-repos', view.repos, folderName);
   }
 
   // ---- Time ---------------------------------------------------------------------------------
@@ -379,22 +376,13 @@ function createUsagePanel(request, send) {
     );
   }
 
-  function drawTime() {
-    const body = byId('time-body');
-    const time = data.time;
-    if (data.error || !time || !Array.isArray(time.rows)) {
-      status.textContent = data.error ? t('Could not read token usage. {error}', { error: data.error }) : '';
-      body.hidden = true;
-      return;
-    }
-    const period = chosen(switches.period) === 'monthly' ? 'monthly' : 'daily';
-    const view = timeModel.summarize(time, data.today, { scope: chosen(scopes) || 'all', period });
+  function drawTime(time, options) {
+    const view = timeModel.summarize(time, data.today, options);
     const span = periodText(view);
     byId('time-chart-title').textContent = t('Time · {period}', { period: span });
     byId('time-repos-title').textContent = t('Waiting by repository · {period}', { period: span });
     status.textContent = data.timeError ? t('Could not read the saved times. {error}', { error: data.timeError })
       : view.empty ? t('No observed time in this scope yet.') : '';
-    body.hidden = false;
     drawTimeTiles(view);
     timeChart.draw(view, {
       name: (item) => TIME_NAMES[item.id](), amount: (value) => duration(value * HOUR), axis: axisHours,
@@ -402,8 +390,7 @@ function createUsagePanel(request, send) {
         [t('Waiting share'), item.work ? share.format((item.approval + item.prompt) / item.work) : '—']],
     });
     drawRank('time-repos', view.repos, {
-      name: (item) => item.name === null ? t('Unknown folder') : item.name,
-      value: (item) => item.waiting, none: t('No waiting time in this scope yet.'),
+      name: folderName, value: (item) => item.waiting, none: t('No waiting time in this scope yet.'),
       columns: [
         { head: t('Wait time'), cell: (item) => duration(item.waiting) },
         { head: t('Share of work'), cell: (item) => item.share === null ? '—' : share.format(item.share) },
@@ -429,8 +416,7 @@ function createUsagePanel(request, send) {
 
   // What GitHub said for the scope's repositories, then when it was asked.
   function pullStatus(view, asking) {
-    const names = (status) => view.status.filter((item) => item.status === status)
-      .map((item) => item.name === null ? t('Unknown folder') : item.name).join(', ');
+    const names = (status) => view.status.filter((item) => item.status === status).map(folderName).join(', ');
     const lines = [];
     if (asking) lines.push(t('Asking GitHub for merged PRs…'));
     const said = {
@@ -503,30 +489,19 @@ function createUsagePanel(request, send) {
     fill.style.width = pull.tokens / top * 100 + '%';
     track.append(fill);
     const second = node('div', 'pull-line pull-meta');
-    second.append(node('span', '', pull.name === null ? t('Unknown folder') : pull.name),
+    second.append(node('span', '', folderName(pull)),
       node('span', '', t('Merged {date}', { date: shortDate.format(usageModel.dateOf(pull.merged)) })),
       ...pullModel.chips(pull).filter((chip) => chip.count !== null).map(reworkChip));
     row.append(first, track, second);
     return row;
   }
 
-  function drawPulls() {
-    const body = byId('pull-body');
-    const pulls = data.pulls;
-    byId('pull-status').hidden = true;
-    const error = data.error || data.usageError;
-    if (error || !pulls || !Array.isArray(pulls.rows)) {
-      status.textContent = error ? t('Could not read token usage. {error}', { error }) : '';
-      body.hidden = true;
-      return;
-    }
-    const period = chosen(switches.period) === 'monthly' ? 'monthly' : 'daily';
-    const view = pullModel.summarize(pulls, data.today, { scope: chosen(scopes) || 'all', period });
+  function drawPulls(pulls, options) {
+    const view = pullModel.summarize(pulls, data.today, options);
     const span = periodText(view);
     status.textContent = data.reading ? t('Reading agent logs…') : view.empty ? t('No token usage in this scope yet.') : '';
     byId('pull-status').hidden = view.empty;
     pullStatus(view, pulls.asking);
-    body.hidden = false;
     drawPullTiles(view, pulls.roundsFrom || '');
     byId('pull-chart-card').hidden = !view.monthly;
     if (view.monthly) {
@@ -546,8 +521,7 @@ function createUsagePanel(request, send) {
     more.textContent = allPulls ? t('Show fewer') : t('Show all {count}', { count: view.merged.length });
     byId('pull-repos-title').textContent = t('Per PR by repository · {period}', { period: span });
     drawRank('pull-repos', view.repos, {
-      name: (item) => item.name === null ? t('Unknown folder') : item.name,
-      value: (item) => item.median || 0, none: t('No token usage in this scope yet.'),
+      name: folderName, value: (item) => item.median || 0, none: t('No token usage in this scope yet.'),
       columns: [
         { head: t('Median'), cell: (item) => item.median === null ? '—' : tokens(item.median) },
         { head: t('PRs'), cell: (item) => pullCount(item.count) },
@@ -567,7 +541,18 @@ function createUsagePanel(request, send) {
       status.textContent = '';
       return;
     }
-    VIEWS[view]();
+    // Time comes from what Activity observed, so it stays when the token record could not be read.
+    const error = data.error || (view !== 'time' && data.usageError);
+    const { body, source, show } = VIEWS[view];
+    const drawn = source();
+    const ready = !error && Array.isArray(drawn?.rows);
+    byId(body).hidden = !ready;
+    if (!ready) {
+      byId('pull-status').hidden = true;
+      status.textContent = error ? t('Could not read token usage. {error}', { error }) : '';
+      return;
+    }
+    show(drawn, { scope: chosen(scopes) || 'all', period: chosen(switches.period) === 'monthly' ? 'monthly' : 'daily' });
   }
 
   return {
