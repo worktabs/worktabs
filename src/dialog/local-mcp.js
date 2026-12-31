@@ -45,7 +45,10 @@ const localMcp = {
   results: new Map(),
   /** @type {string | null} */
   editing: null,
-  adding: false,
+  /** The form for a new client while it is open: the same element each time the page is drawn,
+   *  so that it keeps what the user entered.
+   *  @type {HTMLElement | null} */
+  adding: null,
   /** @type {Set<string>} */
   pasting: new Set(),
   /** @type {string | null} */
@@ -66,7 +69,7 @@ function resetLocalMcp() {
   localMcp.results.clear();
   localMcp.pasting.clear();
   localMcp.editing = null;
-  localMcp.adding = false;
+  localMcp.adding = null;
   localMcp.error = null;
   localMcp.run++;
   localMcp.root.replaceChildren();
@@ -166,6 +169,7 @@ function mcpStateLabel(state) {
 function renderLocalMcp() {
   const root = localMcp.root;
   const state = localMcp.state;
+  const focused = /** @type {HTMLElement} */ (document.activeElement);
   root.replaceChildren();
   if (!state) {
     if (localMcp.error) root.append(mcpEl('div', 'hint error', localMcp.error));
@@ -205,11 +209,17 @@ function renderLocalMcp() {
   }
   const section = mcpEl('div', 'mcp-section');
   section.append(mcpEl('strong', '', t('Other MCP clients')));
-  if (!localMcp.adding) section.append(mcpButton(t('+ Add client'), () => { localMcp.adding = true; renderLocalMcp(); }));
+  if (!localMcp.adding) section.append(mcpButton(t('+ Add client'), () => {
+    localMcp.adding = mcpAddForm();
+    renderLocalMcp();
+    localMcp.adding.querySelector('input').focus();
+  }));
   root.append(section, mcpEl('div', 'hint mcp-lead', t('For other programs. Each gets a token that you add to its settings.')));
-  if (localMcp.adding) root.append(mcpAddForm());
+  if (localMcp.adding) root.append(localMcp.adding);
   if (!state.clients.length && !localMcp.adding) root.append(mcpEl('div', 'hint', t('None.')));
   for (const client of state.clients) root.append(localMcp.editing === client.id ? mcpEditCard(client) : mcpCard(client));
+  // An element loses the focus when it leaves the page, also if it comes back.
+  if (localMcp.adding?.contains(focused)) focused.focus({ preventScroll: true });
 }
 
 /**
@@ -365,11 +375,11 @@ function mcpAddForm() {
   actions.append(
     mcpButton(t('Add and show token'), (button) => runPending(button, null, () =>
       changeLocalMcp(() => window.host.mcp.add(name.value, preset.value, read)).then((reply) => {
-        if (!reply?.error) { localMcp.adding = false; renderLocalMcp(); }
+        // The user can have opened another form meanwhile.
+        if (!reply?.error && localMcp.adding === card) { localMcp.adding = null; renderLocalMcp(); }
       })), 'button primary'),
-    mcpButton(t('Cancel'), () => { localMcp.adding = false; renderLocalMcp(); }));
+    mcpButton(t('Cancel'), () => { localMcp.adding = null; renderLocalMcp(); }));
   card.append(grid, help, field, actions);
-  setTimeout(() => name.select(), 0);
   return card;
 }
 
