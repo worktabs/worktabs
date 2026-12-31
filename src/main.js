@@ -1663,11 +1663,11 @@ const conversationOpening = createConversationOpening({
   reload: (tab, needed) => lifecycle.reload(tab, needed),
   log: (record) => fs.appendFile(path.join(dataDir, 'logs', 'reveal.log'), `${JSON.stringify(record)}\n`, () => {}),
   focused: () => Boolean(win?.isFocused()), messageBox, pushState, refreshSeen: () => seenConversations.refresh(),
-  // What the agent's chats in view show, each waiting in its page for the thread a while.
+  // What the pages of the agent's extension in view show, each waiting for the thread a while.
   read: async (tab, threadId, agent) => {
     const frames = await visibleAgentFrames(tab.view.webContents, agent);
     const script = providerOf(agent).chat.confirm.script(threadId);
-    return Promise.all(frames.map((frame) => frame.executeJavaScript(script).catch(() => null)));
+    return frames.map((frame) => frame.executeJavaScript(script).catch(() => null));
   },
 });
 

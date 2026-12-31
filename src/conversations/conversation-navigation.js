@@ -45,23 +45,30 @@ function codexNavigationScript(threadId, wait = PAGE_WAIT) {
 }
 
 // Fresh official webviews can take several seconds to load after the helper's URI ack. `read()`:
-// the threads the Codex chats in view show, each waiting in its page for `threadId` a while. A
-// read is given up after `readTimeout` and made again: one sent as VS Code writes the chat's page
-// into its frame may never be answered, though the page goes on.
+// for each page of the Codex extension in view, the thread it shows or a promise of it, waiting in
+// the page for `threadId` a while. One page that shows it is enough, without waiting for the
+// others: Codex Diff, Codex Plan and Codex Settings are pages of the extension too, on editor
+// tabs, and never show a thread. A read is given up after `readTimeout` and made again: one sent as
+// VS Code writes the chat's page into its frame may never be answered, though the page goes on.
 async function confirmCodexThread({ threadId, current, read, pause, timeout = 15000, readTimeout = PAGE_WAIT + 2000,
   setTimer = setTimeout, clearTimer = clearTimeout }) {
   let stopped = false, timer;
+  // Rejects when no page shows the thread.
+  const inView = async () => Promise.any((await read()).map(async (page) => {
+    if (await page !== threadId) throw Error('The page does not show the thread.');
+    return true;
+  }));
   const readOnce = () => {
     let readTimer;
-    return Promise.race([read(), new Promise((resolve) => { readTimer = setTimeout(resolve, readTimeout, null); })])
+    return Promise.race([inView(), new Promise((resolve) => { readTimer = setTimeout(resolve, readTimeout, false); })])
       .finally(() => clearTimeout(readTimer));
   };
   const wait = async () => {
     while (!stopped && current()) {
       let shown;
-      try { shown = await readOnce(); } catch { shown = null; }
+      try { shown = await readOnce(); } catch { shown = false; }
       if (stopped || !current()) return false;
-      if (Array.isArray(shown) && shown.length === 1 && shown[0] === threadId) return true;
+      if (shown) return true;
       await pause();
     }
     return false;
