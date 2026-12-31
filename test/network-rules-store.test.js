@@ -414,3 +414,33 @@ for (const [name, response, watched] of [['trying again', 0, false], ['trying ag
     strictStillApplies();
   });
 }
+
+test('a removed file does not return to the defaults while the trusted copy cannot be read', async (t) => {
+  const answers = [];
+  const { file, trustedFile, store, asked, nextStart, askedAtNextStart } = confirmedStrict(t, answers);
+  fs.rmSync(file);
+  // A folder can be neither read nor removed as a file, on any system.
+  fs.rmSync(trustedFile);
+  fs.mkdirSync(trustedFile);
+  const strictStillApplies = () => {
+    assert.equal(store.current().status, 'changed');
+    assert.equal(store.current().policy.mode, 'strict');
+    assert.equal(store.current().text, STRICT);
+  };
+  store.load();
+  strictStillApplies();
+
+  const restarted = nextStart();
+  assert.equal(restarted.load().status, 'changed');
+  assert.equal(restarted.current().policy, null);
+  assert.equal(restarted.current().text, null);
+  await restarted.review();
+  assert.equal(askedAtNextStart[0].message, 'Use the default outbound rules?');
+  assert.match(askedAtNextStart[0].detail, /blocks connections other than the tabs’ own local services/);
+
+  answers.push(() => 0, () => { strictStillApplies(); fs.rmdirSync(trustedFile); return 0; });
+  await store.review();
+  assert.deepEqual(asked.map(options => options.message), ['Use the default outbound rules?', 'The default outbound rules were not applied']);
+  assert.equal(store.current().status, 'default');
+  assert.equal(store.current().policy.mode, 'monitor');
+});
