@@ -78,11 +78,24 @@ test('the check waits in the page for the requested thread, and gives the one sh
   assert.equal(await vm.runInNewContext(codexNavigationScript('thread', 30), pageContext(document)), 'previous');
 });
 
-test('navigation waits for the exact thread instead of accepting another thread or an ambiguous panel', async () => {
-  const reads = [['previous'], ['thread', 'thread'], [null], ['thread']];
+test('navigation waits for the exact thread instead of accepting another thread or a page without one', async () => {
+  const reads = [[], ['previous'], ['previous', null], [null], ['thread']];
   assert.equal(await confirmCodexThread({ threadId: 'thread', current: () => true,
     read: async () => reads.shift(), pause: async () => {} }), true);
   assert.equal(reads.length, 0);
+});
+
+// Codex Diff, Codex Plan and Codex Settings are pages of the same extension on editor tabs, and
+// never show a thread.
+test('the thread in view is confirmed at once beside another page of the Codex extension', async () => {
+  let reads = 0;
+  const neverAnswers = new Promise(() => {});
+  for (const pages of [['thread', null], [null, 'thread'], ['thread', 'thread'], [neverAnswers, Promise.resolve('thread')]]) {
+    assert.equal(await confirmCodexThread({ threadId: 'thread', current: () => true, timeout: 200,
+      read: async () => { reads++; return pages; },
+      pause: () => new Promise((resolve) => setTimeout(resolve, 10)) }), true);
+  }
+  assert.equal(reads, 4);
 });
 
 test('a blank, rejected, or stuck renderer reaches the deadline without marking navigation successful', async () => {
