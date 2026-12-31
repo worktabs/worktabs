@@ -2,6 +2,37 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.43.0] - 2026-12-31
+
+### Features
+- show a conversation beside the code of the worktree it works in ([#785](https://github.com/worktabs/worktabs/pull/785))
+- fold subagents with no activity in the chosen Dashboard period ([#783](https://github.com/worktabs/worktabs/pull/783))
+
+### Bug fixes
+- match local MCP exclusions by folder, not by spelling ([#796](https://github.com/worktabs/worktabs/pull/796))
+- read the changed files without locking the index ([#794](https://github.com/worktabs/worktabs/pull/794))
+- count the agent logs that can be read when another cannot ([#793](https://github.com/worktabs/worktabs/pull/793))
+- keep settings in step when a file is held ([#791](https://github.com/worktabs/worktabs/pull/791))
+- keep network history and checked destinations through failed reads and writes ([#790](https://github.com/worktabs/worktabs/pull/790))
+- keep saved records when their file cannot be read ([#789](https://github.com/worktabs/worktabs/pull/789))
+- keep the tabs when tabs.json cannot be read at the start ([#788](https://github.com/worktabs/worktabs/pull/788))
+- let the assignment ledger recover from a refused save or read ([#786](https://github.com/worktabs/worktabs/pull/786))
+- try again when Windows refuses to replace a saved file for a moment ([#784](https://github.com/worktabs/worktabs/pull/784))
+- keep U+2028 and U+2029 from breaking messages with WSL and SSH hosts ([#782](https://github.com/worktabs/worktabs/pull/782))
+- keep a tab that does not answer from holding up closing and suspension ([#781](https://github.com/worktabs/worktabs/pull/781))
+- ask about unsaved work even when the window layout cannot be saved ([#779](https://github.com/worktabs/worktabs/pull/779))
+- do not treat a failed check before a worktree removal as nothing to lose ([#778](https://github.com/worktabs/worktabs/pull/778))
+- check the first message of start_conversation like send_message ([#761](https://github.com/worktabs/worktabs/pull/761))
+
+### Documentation
+- base readiness reports on recorded evidence ([#795](https://github.com/worktabs/worktabs/pull/795))
+- look for failed checks and missing recovery when searching for candidates ([#777](https://github.com/worktabs/worktabs/pull/777))
+- put the lessons of refactoring round 5 into the playbooks ([#762](https://github.com/worktabs/worktabs/pull/762))
+
+### Tests
+- wait for half-written settings in the sync test ([#792](https://github.com/worktabs/worktabs/pull/792))
+- end the WSL agent at once so the macOS tests finish ([#787](https://github.com/worktabs/worktabs/pull/787))
+
 ## [0.42.0] - 2026-12-30
 
 ### Features
