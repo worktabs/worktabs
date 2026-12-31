@@ -31,8 +31,8 @@ const { createListeners } = require('./listeners');
  * for a rule made from it; `reason` is null until a connection to the host ended. They are kept
  * here because the history may no longer have its record. `number` grows with each host found.
  * `root` is the top folder of the tab's worktree as Git gives it: `source.worktree` is the folder the
- * tab was opened by, which can be a link or a subfolder. It is null in an entry made from the history
- * or by an earlier version.
+ * tab was opened by, which can be a link or a subfolder. It is null when no top folder was known, as
+ * outside Git, and in an entry made from the history or by an earlier version.
  * @typedef {{ number: number, time: number, path: string, protocol: string, host: string, port: number,
  *   source: FeedRecord['source'], root: string | null, count: number, up: number | null, reason: string | null, matched: FeedRecord['matched'], unresolved: boolean }} NewHost
  */
