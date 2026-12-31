@@ -75,6 +75,8 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
   let appliedText = null;
   /** @type {RulesState} */
   let state = { status: 'default', policy: defaultPolicy(), text: DEFAULT_TEXT, pending: null };
+  /** @type {string | null} the text of `state.pending`, null for a removed file */
+  let pendingText = null;
   /** The pending version the user was asked about, so a declined one is not asked again. */
   let asked = '';
   let asking = false;
@@ -103,6 +105,7 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
         applied = trusted?.text ? parsePolicy(trusted.text).policy : null;
         appliedText = applied ? /** @type {{ text: string }} */ (trusted).text : null;
       }
+      pendingText = text;
       state = { status: result.status, policy: applied, text: appliedText, pending: { status: result.status, digest: result.digest, errors: result.errors } };
     }
     changed(state);
@@ -118,6 +121,18 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
   const pendingKey = () => state.pending ? `${state.pending.status}:${state.pending.digest || 'removed'}` : '';
 
   /**
+   * Saves a version as the trusted copy, and makes it the one applied. It is not read back from
+   * the copy for that: another program can hold a file that was just written.
+   * @param {string | null} text null for the defaults
+   */
+  function trust(text) {
+    if (text === null) fs.rmSync(trustedFile, { force: true });
+    else replaceFileSync(trustedFile, `${JSON.stringify({ version: TRUSTED_VERSION, digest: sha256(text), text })}\n`);
+    applied = text === null ? defaultPolicy() : parsePolicy(text).policy;
+    appliedText = text ?? DEFAULT_TEXT;
+  }
+
+  /**
    * Applies the pending version, if the file still is that version: it may have changed again
    * while the user read the dialog.
    * @param {string} key
@@ -125,13 +140,7 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
   function confirm(key) {
     load();
     if (!state.pending || state.pending.status !== 'changed' || pendingKey() !== key) return false;
-    const text = readText(file);
-    if (text === null) {
-      fs.rmSync(trustedFile, { force: true });
-    } else {
-      replaceFileSync(trustedFile, `${JSON.stringify({ version: TRUSTED_VERSION, digest: sha256(text), text })}\n`);
-    }
-    applied = undefined;
+    trust(pendingText);
     load();
     return true;
   }
@@ -230,9 +239,7 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
    * @returns {string | null}
    */
   function text() {
-    if (state.status === 'default') return null;
-    const trusted = readTrusted(trustedFile);
-    return trusted ? trusted.text : null;
+    return state.status === 'default' ? null : state.text;
   }
 
   /**
@@ -251,12 +258,11 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
       // The file first: if the trusted copy then fails, the file waits for the user's review, as
       // a change from outside does, rather than a trusted copy naming a file that never came.
       replaceFileSync(file, next);
-      replaceFileSync(trustedFile, `${JSON.stringify({ version: TRUSTED_VERSION, digest: sha256(next), text: next })}\n`);
+      trust(next);
     } catch (error) {
       log(`outbound rules: ${/** @type {Error} */ (error).message}`);
       return { error: t('Could not save the rules file: {message}', { message: /** @type {Error} */ (error).message }) };
     }
-    applied = undefined;
     load();
     return true;
   }
