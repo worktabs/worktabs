@@ -252,6 +252,30 @@ test('the connection test checks a token the way a client would, and never sends
   assert.deepEqual(sessions.recentExchange('a', 'review', repo), { status: 'unknown' });
 });
 
+test('a request with a wrong token looks up no excluded folder', async t => {
+  const token = 'ab'.repeat(32);
+  const dir = tempDir(t);
+  const file = path.join(dir, 'local-mcp.json');
+  const probe = http.createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address();
+  await new Promise(resolve => probe.close(resolve));
+  const save = exclude => fs.writeFileSync(file, JSON.stringify({ port, clients: [{ id: 'c', tokenHash: hash(token), access: { preset: 'view', exclude } }] }));
+  save([]);
+  const server = startLocalMcp(file, null, openTabs(), new ConversationStore());
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const excluded = path.join(dir, 'excluded');
+  save([excluded]);
+  const realpath = t.mock.method(fs.promises, 'realpath');
+  const ask = async bearer => (await fetch(`http://127.0.0.1:${port}/mcp`, { method: 'POST',
+    headers: { Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) })).status;
+  const lookups = () => realpath.mock.calls.filter(call => call.arguments[0] === excluded).length;
+  assert.deepEqual([await ask('0'.repeat(64)), lookups()], [401, 0]);
+  assert.deepEqual([await ask(token), lookups()], [200, 1]);
+});
+
 test('a second listener on a taken port reports the port in use', async t => {
   const tabs = openTabs();
   const sessions = new ConversationStore({ now: () => 42 });

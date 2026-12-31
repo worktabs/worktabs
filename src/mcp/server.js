@@ -55,7 +55,8 @@ async function respond(message, tools) {
   }
 }
 
-function createMcpServer(read, tools, tokens = null, caller = null) {
+// `stored` gives the clients without what `read` adds for the open tabs.
+function createMcpServer(read, tools, tokens = null, caller = null, stored = read) {
   return http.createServer({ requestTimeout: 15000, headersTimeout: 10000 }, (req, res) => {
     const reject = status => {
       res.writeHead(status, { Connection: 'close' }).end();
@@ -65,8 +66,9 @@ function createMcpServer(read, tools, tokens = null, caller = null) {
     if (req.headers.origin !== undefined || req.headers.host !== '127.0.0.1:' + port ||
         req.headersDistinct.host?.length !== 1) return reject(403);
     if (req.url !== '/mcp') return reject(404);
-    const grant = (message = null) => authenticate(read, port, req.headers.authorization, tokens, caller, message);
-    if (req.headersDistinct.authorization?.length !== 1 || !grant()) return reject(401);
+    // Reading what a client may see starts lookups of its excluded folders, so the token comes first.
+    const known = () => authenticate(stored, port, req.headers.authorization, tokens);
+    if (req.headersDistinct.authorization?.length !== 1 || !known()) return reject(401);
     if (req.method !== 'POST') return reject(405);
     if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') return reject(415);
     const version = req.headers['mcp-protocol-version'];
@@ -90,7 +92,7 @@ function createMcpServer(read, tools, tokens = null, caller = null) {
       const awaitCaller = message?.method === 'tools/call' && mcpOf(holder?.agent)?.awaitCaller;
       if (awaitCaller) await awaitCaller(tokens, holder, message);
       // A client can keep the body open across a revocation.
-      const client = grant(message);
+      const client = known() && authenticate(read, port, req.headers.authorization, tokens, caller, message);
       if (!client) return reject(401);
       try {
         const reply = await respond(message, tools(client));
@@ -120,7 +122,8 @@ function listenerStatus(server) {
  * @param {InstanceType<typeof import('./agent-tokens').AgentTokens> | null} [tokens] the agents' launch tokens
  */
 function startLocalMcp(file, controlPort, tabs, sessions, runtime = null, tokens = null) {
-  const read = () => expandGrants(withAgents(readGrants(file), tokens), tabs);
+  const stored = () => withAgents(readGrants(file), tokens);
+  const read = () => expandGrants(stored(), tabs);
   const port = read()?.port;
   if (!port || port === Number(controlPort)) return;
   const discover = discovery(tabs, sessions);
@@ -137,7 +140,7 @@ function startLocalMcp(file, controlPort, tabs, sessions, runtime = null, tokens
   const network = runtime?.destinations && destinations({ tabs, ...runtime.destinations });
   const server = createMcpServer(read, client => [
     ...discover.tools(client, delivery), ...(assignments ? assignments.tools(client) : []), ...(network ? network.tools(client) : []),
-  ], tokens, (holder, message) => callerOf(sessions, tabs, holder, message, tokens));
+  ], tokens, (holder, message) => callerOf(sessions, tabs, holder, message, tokens), stored);
   server.once('listening', () => server.once('close', sessions.trackExchanges()));
   if (delivery) {
     const submitted = assignments.submitted.bind(assignments);
