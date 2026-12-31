@@ -43,15 +43,15 @@ A refactoring keeps existing bugs and reports them. A `test` issue that turns ou
 ## For each issue
 
 1. Confirm that the previous PR is merged. Its worktree must be gone, or you must have reported why the safeguards kept it. Only then create a worktree from the latest `origin/main`.
-2. Check that the issue still holds on that commit. Reproduce the problem again for a fix, because the search may have used stand-ins or stopped at the first cause. Read the code beyond the files it names, as in the [discovery steps](refactoring-discovery.md#search). Look for the same smell in other features too, and record anything outside the issue's goal as a candidate. Settle the type of work. If the check ends in an [outcome without a change](#outcomes), record it and take the next issue.
-3. Copy the steps of the playbooks that apply into the checklist before editing. Log a skipped step and its reason when you skip it. Tick a step only after a log row points to its evidence. Run `deslop`, `no-comments` and `blast-radius` before asking for the independent verdict, because they can still change the patch. Give each its own row.
+2. Check that the issue still holds on that commit. For a fix, reproduce the problem again and answer the [questions after reproducing](refactoring-discovery.md#after-you-reproduce-a-problem), because the search may have used stand-ins or stopped at the first cause. If a statement in the issue is wrong, comment on the issue before you design anything on it. Read the code beyond the files it names, as in the [discovery steps](refactoring-discovery.md#search). Look for the same smell in other features too, and record anything outside the issue's goal as a candidate. Settle the type of work. If the check ends in an [outcome without a change](#outcomes), record it and take the next issue.
+3. Copy the steps of the playbooks that apply into the checklist before editing. Log a skipped step and its reason when you skip it. Tick a step only after a log row points to its evidence. Run `deslop`, `no-comments` and `blast-radius` before asking for the independent verdict, because they can still change the patch. Give each its own row. Record every check with [`scripts/evidence.js`](../../docs/agents/refactoring-verification.md#keep-the-evidence) when it runs, not from memory later.
 4. Choose the [verification methods](../../docs/agents/refactoring-verification.md) before editing. Log the choice, the reason and what stays unchecked.
 5. Settle the design with **architect** where the bundled playbook calls for it. Use the [techniques](../../docs/agents/refactoring-techniques.md) as vocabulary and choose from the code. Keep the change within the issue's goal.
-6. Make the change and run the chosen checks. If the evidence turns against the change, drop it and record the outcome.
-7. Get the independent verdict that Shipping requires before opening the PR, so that a gap it finds does not cost a review round. Commit first. Log the base, the head and the output of `git diff <base> <head> | git patch-id --stable`. Give the verifier the issue and the two commits, but not your results. The verifier returns the verdict to you because no PR exists yet. Add it to the PR after opening, with the revisions that Shipping step 1 records. After any later push, compare the patch ID. A different one needs a new verdict for the change. An equal one ignores whitespace, so look at the diff as well.
-8. Open the PR with `Closes #<issue>` for its own issue, never the parent. Run the review loop. While it runs, you may read the code of the next issue and draft its tests and comparison outside the repository. Do not create its worktree or settle its design. Check the draft again on the main that has this merge.
-9. When CI, both Codex reviews and the independent verdict cover this head with no unaddressed findings, post the [readiness report](#readiness-report). Recheck the head SHA, then merge if authorized. Otherwise stop and wait.
-10. Confirm that the merge commit is on main and the issue is closed. If main's CI fails, stop and deal with that first. Follow the [worktree safeguards](../../docs/agents/worktrees.md) before starting the next issue. Before you continue, do what **show-me-your-work** requires at each landing.
+6. Make the change and run the chosen checks. For a fix, also look for [what the fix breaks](../../docs/agents/refactoring-verification.md#v4-fail-at-each-position). If two fixes that rest on the same premise fail, do not write a third. Write the premise down and test it with **principle-attack-the-premise**. In [#791](https://github.com/worktabs/worktabs/pull/791) the way out was a design without the premise. If the evidence turns against the change, drop it and record the outcome.
+7. Get the independent verdict that Shipping requires before opening the PR, so that a gap it finds does not cost a review round. Commit first. Log the base, the head and the output of `git diff <base> <head> | git patch-id --stable`. Give the verifier the issue and the two commits, but not your results. The verifier returns the verdict to you because no PR exists yet. Add it to the PR after opening, with the revisions that Shipping step 1 records. After any later push, compare the patch ID. A different one needs a new verdict for the change. An equal one ignores whitespace, so look at the diff as well. For every other check, [decide what to repeat](../../docs/agents/refactoring-verification.md#keep-the-evidence).
+8. Open the PR with `Closes #<issue>` for its own issue, never the parent. If [AGENTS.md](../../AGENTS.md) or the evidence script asks for macOS, start `mac.yml` now. Run the review loop. While it runs, you may read the code of the next issue and draft its tests and comparison outside the repository. Do not create its worktree or settle its design. Check the draft again on the main that has this merge.
+9. When CI, both Codex reviews and the independent verdict cover this head with no unaddressed findings, write the [readiness report](#readiness-report), have it checked and post it. Recheck the head SHA, then merge if authorized. Otherwise stop and wait.
+10. Confirm that the merge commit is on main and the issue is closed. Before the next issue, wait until main's CI has passed on that commit or a later one. A merge that changes only documents may start no run. If CI fails, deal with that first. Then follow the [worktree safeguards](../../docs/agents/worktrees.md) and do what **show-me-your-work** requires at each landing. The claims of the report were checked before the merge and need no second check.
 
 ## Outcomes
 
@@ -85,15 +85,31 @@ Decide from the evidence when the docs, tests, issues or history settle the beha
 
 ## Readiness report
 
-Post the report as a comment on the PR before the merge, and give the same content in chat. A chat message alone can be lost when the session is summarized. Post a new report if the head changes. Leave out private data, local user paths, the text of the review request comments and any possible [security problem](refactoring-discovery.md#create-issues). Tell the user about that in chat only.
+All 12 reports of [round 6](https://github.com/worktabs/worktabs/issues/764) needed corrections after the merge: results under the wrong commit, claims wider than the runs, and missing limits. So start from recorded evidence, and let someone else check the report before the merge.
 
-- Ready to merge, with the issue number, PR URL and head SHA
-- What changed, and the type of work
-- Test results and the comparison between old and new code, with counts
-- The verification methods, why you chose them and what stays unchecked
-- CI by OS and the result of each Codex review on this SHA
-- The independent verdict and the SHA it was given for
-- Skipped steps with reasons, and remaining concerns
+1. Fill in this form next to the [evidence](../../docs/agents/refactoring-verification.md#keep-the-evidence). Keep every heading. Say "none" where you looked and found nothing, or why the line does not apply.
+
+   ```md
+   Ready to merge: #<issue>, <PR URL>, head `<full SHA>`, checked on main `<SHA>`
+
+   **Change** (<type of work>). What is different for the user or the reader of the code.
+
+   <the output of `evidence.js table`>
+
+   **Not repeated.** Each check in the table with files changed since, and why they cannot alter its result.
+   **Methods.** Each verification method, why it fits this change, and what it covered: the inputs and how many, the callers, the system. A method that fits but was not used, and why.
+   **Independent verdict.** The result, the commit, what the verifier ran, what it only read and what it left out. Its findings that are still open.
+   **CI and reviews on this head.** Windows, Ubuntu and macOS, or why macOS did not run. Both Codex reviews.
+   **Not checked and skipped.** Systems, inputs and situations without a check. Steps left out, with the reason.
+   **Concerns, new with this change.** What can go wrong now that could not before.
+   **Concerns, as before.** Limits of the old code that stay. Say how you know that the old code has them.
+   ```
+
+2. Run `node scripts/evidence.js check <folder> <report.md> <PR number>` in the task worktree and fix what it names. It compares the table, the head, the headings, failed checks and the runs on macOS. It cannot judge the sentences, or whether they were filled in at all.
+3. Give the draft, the evidence folder, the log, the verdicts and the diff to a fresh subagent. Ask for three lists: sentences that the evidence does not support as written, findings and limits in the log or a verdict that the draft leaves out, and concerns under the wrong one of the two headings. Words such as "all", "each", "same", "never" and "no effect" need a run or a reading that covers that much. Correct the draft and run step 2 again.
+4. Post the report as a comment on the PR before the merge, and give the same content in chat. A chat message alone can be lost when the session is summarized.
+
+Write a new report if the head changes. Leave out private data, local user paths, the text of the review request comments and any possible [security problem](refactoring-discovery.md#create-issues). Tell the user about that in chat only.
 
 ## Finish the round
 

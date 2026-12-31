@@ -18,6 +18,15 @@ Find places worth changing and prove that each one matters. Leave the code as it
 
 Subagents may search separate areas. Check their findings against the code yourself before you report them.
 
+### After you reproduce a problem
+
+The first cause you confirm is often not the only one. Answer these before you rate the candidate, and again when a round takes the issue. In a round, put the answers in the log.
+
+- **What else ends the same way?** List each step between the trigger and the harm. Let one step at a time refuse, find nothing, answer late, or report success with only a warning. Every step that leads to the same harm belongs to the problem.
+- **What does the description take for granted?** Write down each statement about Git, the system, another program or this code that the problem or its fix relies on. Test it with the real thing, even if the issue states it as a fact.
+- **Who else reads or writes it?** List every writer and every reader of the same file, setting or channel, including other processes, other tabs and older versions. Decide the size of the work only after that.
+- **Was the failure seen or planted?** Say which. A planted failure proves the harm, not that users meet it.
+
 ### Limits for subagents
 
 Put these limits in the brief of every subagent, whether it searches, changes or verifies. A subagent knows only what its brief says.
@@ -70,6 +79,7 @@ Record these for each candidate, in chat and in any issue:
 - File, function and lines at the recorded commit
 - The smell and the problem it causes now
 - The evidence, marked as confirmed by running, confirmed by reading, or a guess
+- The answers to the [questions after reproducing](#after-you-reproduce-a-problem), if you reproduced a problem
 - What it affects, and what happens if it stays
 - The [type of work](refactoring-round.md#types-of-work), the techniques that may fit and the expected gain
 - Differences between callers that must stay
