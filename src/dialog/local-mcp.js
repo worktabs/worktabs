@@ -375,8 +375,9 @@ function mcpAddForm() {
   actions.append(
     mcpButton(t('Add and show token'), (button) => runPending(button, null, () =>
       changeLocalMcp(() => window.host.mcp.add(name.value, preset.value, read)).then((reply) => {
+        if (reply?.error) localMcp.root.querySelector('.hint.error')?.scrollIntoView({ block: 'nearest' });
         // The user can have opened another form meanwhile.
-        if (!reply?.error && localMcp.adding === card) { localMcp.adding = null; renderLocalMcp(); }
+        else if (localMcp.adding === card) { localMcp.adding = null; renderLocalMcp(); }
       })), 'button primary'),
     mcpButton(t('Cancel'), () => { localMcp.adding = null; renderLocalMcp(); }));
   card.append(grid, help, field, actions);
