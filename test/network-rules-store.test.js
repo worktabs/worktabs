@@ -444,3 +444,58 @@ test('a removed file does not return to the defaults while the trusted copy cann
   assert.equal(store.current().status, 'default');
   assert.equal(store.current().policy.mode, 'monitor');
 });
+
+// Fails reads of one file while `refused()` says so.
+function unreadable(t, file, refused) {
+  const real = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (...args) => {
+    if (args[0] === file && refused()) throw Object.assign(new Error('EBUSY: resource busy'), { code: 'EBUSY' });
+    return real(...args);
+  });
+}
+
+test('a saved version applies even if its copy cannot be read back at once', async (t) => {
+  const { file, trustedFile, store, asked, nextStart } = confirmedStrict(t, [() => 0]);
+  fs.writeFileSync(file, OFFLINE);
+  store.load();
+  let held = false;
+  unreadable(t, trustedFile, () => held);
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => { rename(from, to); if (to === trustedFile) held = true; });
+  await store.review();
+  assert.equal(asked.length, 1);
+  assert.equal(store.current().policy.mode, 'offline');
+  assert.equal(store.current().text, OFFLINE);
+  held = false;
+  assert.equal(nextStart().load().status, 'trusted');
+
+  // The same for a rule Worktabs saved itself.
+  assert.equal(store.write(STRICT), true);
+  assert.equal(held, true);
+  assert.equal(store.current().policy.mode, 'strict');
+  assert.equal(store.current().text, STRICT);
+});
+
+test('only the version that was checked is saved, though the file is replaced meanwhile', async (t) => {
+  const { file, trustedFile, store, asked } = confirmedStrict(t, [() => 0, () => 1]);
+  fs.writeFileSync(file, OFFLINE);
+  store.load();
+  // Replaced right after the check that follows the user's answer has read it.
+  const real = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (...args) => {
+    const text = real(...args);
+    if (args[0] === file && asked.length === 1 && text === OFFLINE) fs.writeFileSync(file, JSON.stringify({ version: 1, mode: 'monitor' }));
+    return text;
+  });
+  await store.review();
+  assert.equal(JSON.parse(real(trustedFile, 'utf8')).text, OFFLINE);
+  assert.equal(store.current().policy.mode, 'offline');
+  assert.equal(store.current().status, 'changed');
+  assert.deepEqual(asked.map(options => options.message), ['Apply the changed outbound rules?', 'Apply the changed outbound rules?']);
+});
+
+test('the text to add a rule to is the applied one, also while the copy cannot be read', (t) => {
+  const { trustedFile, store } = confirmedStrict(t, []);
+  unreadable(t, trustedFile, () => true);
+  assert.equal(store.text(), STRICT);
+});
