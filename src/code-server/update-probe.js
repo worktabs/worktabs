@@ -8,7 +8,7 @@ const { AGENTS, agentFor } = require('../agents/agents');
 const { providerOf } = require('../agents/providers');
 const { agentChatFrames } = require('../conversations/chat-frames');
 const { folderUrl } = require('./code-server-launch');
-const { sleep: wait } = require('../util');
+const { sleep: wait, within } = require('../util');
 
 // The code-server instance that tries out new versions.
 const UPDATE_PROBE_ID = 'update-check';
@@ -32,7 +32,7 @@ const WORKBENCH_SCRIPT = `({
 async function waitForWorkbench(contents, folderName, { locale, timeout = 60000, sleep = wait, now = Date.now } = {}) {
   const deadline = now() + timeout;
   for (;;) {
-    const page = await within(contents.executeJavaScript(WORKBENCH_SCRIPT), Math.min(10000, Math.max(0, deadline - now())), null);
+    const page = await answerOf(contents.executeJavaScript(WORKBENCH_SCRIPT), Math.min(10000, Math.max(0, deadline - now())), null);
     if (page?.login) throw new Error(t('The login page appeared (code-server may have changed how it authenticates)'));
     // The window title shows the open folder's name. With a display language set, the
     // Explorer's label should not be the English one (languagepacks.json was not understood).
@@ -61,15 +61,9 @@ async function waitForActivation(manager, instanceId, since, expected, { timeout
   }
 }
 
-// What `promise` resolves, or `fallback` once `ms` have passed: a page whose main thread is stuck
-// never answers.
-function within(promise, ms, fallback) {
-  let timer;
-  return Promise.race([
-    promise.catch(() => fallback),
-    new Promise((resolve) => { timer = setTimeout(resolve, ms, fallback); }),
-  ]).finally(() => clearTimeout(timer));
-}
+// What `promise` resolves, or `fallback` when it fails or once `ms` have passed: a page whose main
+// thread is stuck never answers.
+const answerOf = (promise, ms, fallback) => within(promise.catch(() => fallback), ms, fallback);
 
 // Waits until the agent's chat has started by its own check (ChatRules). `openChat`: has the
 // helper in the hidden instance, once it has registered, open the view of a chat that does not open
@@ -82,20 +76,20 @@ async function waitForAgentChat(contents, agent, { openChat = null, timeout = 60
   let left = !leaveStandIn;
   let opened = !openChat;
   const responds = async () => {
-    if (!(await within(contents.executeJavaScript('true'), answerTimeout, false))) {
+    if (!(await answerOf(contents.executeJavaScript('true'), answerTimeout, false))) {
       throw new Error(t('VS Code stopped responding while the {name} chat started', { name }));
     }
   };
   for (;;) {
     await responds();
-    if (!opened) opened = await within(openChat(agent), answerTimeout, false);
+    if (!opened) opened = await answerOf(openChat(agent), answerTimeout, false);
     if (opened) {
       for (const frame of agentChatFrames(contents, agent)) {
-        if (await within(frame.executeJavaScript(script), answerTimeout, false)) {
+        if (await answerOf(frame.executeJavaScript(script), answerTimeout, false)) {
           await responds();
           return;
         }
-        if (!left) left = await within(frame.executeJavaScript(`(${leaveStandIn})(document)`), answerTimeout, false);
+        if (!left) left = await answerOf(frame.executeJavaScript(`(${leaveStandIn})(document)`), answerTimeout, false);
       }
     }
     if (now() >= deadline) throw new Error(t('The {name} chat did not start within 60 seconds', { name }));

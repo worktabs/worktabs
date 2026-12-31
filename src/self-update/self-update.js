@@ -5,7 +5,7 @@
 const { isPreview } = require('./releases');
 const { waitDetail } = require('../code-server/update-wait');
 const { t } = require('../i18n');
-const { progressReporter } = require('../util');
+const { progressReporter, sleep: wait } = require('../util');
 
 // While these last, a check does not replace what the card shows.
 const BUSY = ['downloading', 'ready', 'waiting'];
@@ -26,7 +26,7 @@ const BUSY = ['downloading', 'ready', 'waiting'];
  */
 function createSelfUpdate({ currentVersion, appPath, reason = '', find, stage, swap, risks, quit, skipped, skip,
   lastResult, changed, log, previewReleases = false, savePreviewReleases = () => {},
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = Date.now }) {
+  sleep = wait, now = Date.now }) {
   let state = { status: 'none' };
   let release = null;
   let channelRevision = 0;

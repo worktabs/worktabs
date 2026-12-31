@@ -1,6 +1,7 @@
 // What the page of Codex's chat shows: the thread in view, and the wait for one asked for.
 const { webviewReactScript } = require('./webview-react');
 const { waitInPage } = require('./page-wait');
+const { within } = require('../util');
 
 // The subagent that Codex's subagents panel shows beside its parent's thread, whose composer stays
 // in view. Null unless one visible panel has one selected.
@@ -50,15 +51,10 @@ function codexNavigationScript(threadId, wait = PAGE_WAIT) {
 async function confirmCodexThread({ threadId, current, read, pause, timeout = 15000, readTimeout = PAGE_WAIT + 2000,
   setTimer = setTimeout, clearTimer = clearTimeout }) {
   let stopped = false, timer;
-  const readOnce = () => {
-    let readTimer;
-    return Promise.race([read(), new Promise((resolve) => { readTimer = setTimeout(resolve, readTimeout, null); })])
-      .finally(() => clearTimeout(readTimer));
-  };
   const wait = async () => {
     while (!stopped && current()) {
       let shown;
-      try { shown = await readOnce(); } catch { shown = null; }
+      try { shown = await within(read(), readTimeout, null); } catch { shown = null; }
       if (stopped || !current()) return false;
       if (Array.isArray(shown) && shown.length === 1 && shown[0] === threadId) return true;
       await pause();

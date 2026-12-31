@@ -4,6 +4,7 @@ const { fileStat, readRange } = require('../wsl/wsl-files');
 const { claudeProgress, RolloutProgress, TAIL_BYTES } = require('./activity-recovery');
 const { titleOf } = require('./conversation-store');
 const { providerOf } = require('../agents/providers');
+const { within } = require('../util');
 const { expireBackground, taskEnds } = require('./claude-events');
 const { META_TRIES, META_BYTES, parseMeta } = require('./claude-subagents');
 const INTERRUPT_MARKERS = ['[Request interrupted by user', 'Tool permission request failed: AbortError'];
@@ -130,9 +131,7 @@ class ClaudeObserver {
     const reads = [...this.store.sessions.values()]
       .filter((session) => session.transcript)
       .map((session) => this.readTranscript(session));
-    let timer;
-    const limit = new Promise((resolve) => { timer = setTimeout(resolve, timeout); });
-    return Promise.race([Promise.all(reads), limit]).finally(() => clearTimeout(timer));
+    return within(Promise.all(reads), timeout);
   }
 
   // Reads what the transcript has gained, after any read of it still going. Resolves to whether

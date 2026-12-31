@@ -172,7 +172,7 @@ const { ONBOARDING_SETTINGS, isOtherWorktree, onboardingSettings, createCodexGui
 const { createConversationOpening } = require('./conversations/conversation-opening');
 const { REFRESH_EVERY } = require('./agents/usage-refresh');
 const { UsagePolling } = require('./agents/usage-polling');
-const { keepPage } = require('./util');
+const { keepPage, sleep, within } = require('./util');
 const { listDistros, normalizeFolder, parseLinuxPath, parseWslPath, wslDistro } = require('./wsl/wsl');
 const { fileStat } = require('./wsl/wsl-files');
 const {
@@ -1596,11 +1596,8 @@ const seenConversations = new SeenConversations({
   changed: () => pushState(),
   read: async (tab) => {
     if (tab.server !== 'running' || tab.view.webContents.isDestroyed()) return [];
-    let timer;
-    try {
-      // A stuck renderer must not hold up future checks or a newly selected tab.
-      return await Promise.race([shownConversations(tab.view.webContents), new Promise((resolve) => { timer = setTimeout(resolve, 1000, []); })]);
-    } finally { clearTimeout(timer); }
+    // A stuck renderer must not hold up future checks or a newly selected tab.
+    return within(shownConversations(tab.view.webContents), 1000, []);
   },
 });
 
@@ -2111,7 +2108,7 @@ app.whenReady().then(async () => {
     for (const end = Date.now() + 90000; ready() && Date.now() < end;) {
       if (tab.server === 'running' && helpers.has(tab.id)) return ready;
       if (!['starting', 'running'].includes(tab.server)) break;
-      await new Promise(resolve => setTimeout(resolve, 250));
+      await sleep(250);
     }
     return null;
   };

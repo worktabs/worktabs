@@ -9,6 +9,7 @@ const { withParent } = require('./agent-tokens');
 const { branchName } = require('./grants');
 const { parseWslPath, windowsPath, wslDistro } = require('../wsl/wsl');
 const { conversationIdOf, mcpAgents, mcpOf } = require('../agents/providers');
+const { sleep } = require('../util');
 
 const id = { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$' };
 const request = { requestId: id, workspace: id };
@@ -347,7 +348,7 @@ class Assignments {
     for (const end = Date.now() + this.timing.limit; current() && Date.now() < end;) {
       const value = found();
       if (value !== undefined) return value;
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await sleep(100);
     }
     return undefined;
   }
