@@ -32,6 +32,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -58,7 +59,7 @@ static class ClaudeWrap
         string procId = Process.GetCurrentProcess().Id.ToString();
         // The token, then the arguments that go before everything else; null when there is none.
         string[] mcp = AgentToken(procId, "agent-token");
-        if (mcp != null) for (int i = 1; i < mcp.Length; i++) AppendArg(claudeArgs, mcp[i]);
+        if (mcp != null) for (int i = 1; i < mcp.Length; i++) ChildProcess.AppendArg(claudeArgs, mcp[i]);
         string settings = Environment.GetEnvironmentVariable("WORKTABS_CLAUDE_SETTINGS");
         // --settings goes before the extension's arguments. claude takes it there as an option of
         // its own, also in front of a subcommand, and rejects it after one: the extension runs
@@ -68,12 +69,14 @@ static class ClaudeWrap
         // subcommand starts no session, so the hooks do not run there.
         if (!string.IsNullOrEmpty(settings))
         {
-            AppendArg(claudeArgs, "--settings");
-            AppendArg(claudeArgs, settings);
+            ChildProcess.AppendArg(claudeArgs, "--settings");
+            ChildProcess.AppendArg(claudeArgs, settings);
         }
-        for (int i = 1; i < args.Length; i++) AppendArg(claudeArgs, args[i]);
+        for (int i = 1; i < args.Length; i++) ChildProcess.AppendArg(claudeArgs, args[i]);
 
-        IntPtr job = CreateKillOnCloseJob();
+        IntPtr job = IntPtr.Zero;
+        try { job = ChildProcess.CreateKillOnCloseJob(); }
+        catch (Win32Exception) { } // claude runs without it.
         var info = new ProcessStartInfo(args[0], claudeArgs.ToString()) { UseShellExecute = false, RedirectStandardOutput = true };
         info.EnvironmentVariables["WORKTABS_PROC_ID"] = procId;
         // Only the token the app gave this launch; never one inherited from another session.
@@ -84,7 +87,7 @@ static class ClaudeWrap
         var usageLines = new BlockingCollection<byte[]>();
         using (Process child = Process.Start(info))
         {
-            if (job != IntPtr.Zero) AssignProcessToJobObject(job, child.Handle);
+            if (job != IntPtr.Zero) ChildProcess.AssignProcessToJobObject(job, child.Handle);
             // One at a time, in order; the copy never waits for the app.
             var poster = new Thread(() =>
             {
@@ -459,91 +462,4 @@ static class ClaudeWrap
     class VirtualDesktopManager
     {
     }
-
-    // Quotes one argument the way CommandLineToArgvW / the MSVC runtime parse it.
-    static void AppendArg(StringBuilder sb, string arg)
-    {
-        if (sb.Length > 0) sb.Append(' ');
-        if (arg.Length > 0 && arg.IndexOfAny(new[] { ' ', '\t', '"' }) < 0)
-        {
-            sb.Append(arg);
-            return;
-        }
-        sb.Append('"');
-        int backslashes = 0;
-        foreach (char c in arg)
-        {
-            if (c == '\\') { backslashes++; continue; }
-            if (c == '"') sb.Append('\\', backslashes * 2 + 1);
-            else sb.Append('\\', backslashes);
-            backslashes = 0;
-            sb.Append(c);
-        }
-        sb.Append('\\', backslashes * 2);
-        sb.Append('"');
-    }
-
-    static IntPtr CreateKillOnCloseJob()
-    {
-        IntPtr job = CreateJobObject(IntPtr.Zero, null);
-        if (job == IntPtr.Zero) return IntPtr.Zero;
-        var limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        int size = Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION));
-        IntPtr buffer = Marshal.AllocHGlobal(size);
-        try
-        {
-            Marshal.StructureToPtr(limits, buffer, false);
-            SetInformationJobObject(job, JobObjectExtendedLimitInformation, buffer, (uint)size);
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(buffer);
-        }
-        return job;
-    }
-
-    const int JobObjectExtendedLimitInformation = 9;
-    const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct JOBOBJECT_BASIC_LIMIT_INFORMATION
-    {
-        public long PerProcessUserTimeLimit;
-        public long PerJobUserTimeLimit;
-        public uint LimitFlags;
-        public UIntPtr MinimumWorkingSetSize;
-        public UIntPtr MaximumWorkingSetSize;
-        public uint ActiveProcessLimit;
-        public UIntPtr Affinity;
-        public uint PriorityClass;
-        public uint SchedulingClass;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct IO_COUNTERS
-    {
-        public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount;
-        public ulong ReadTransferCount, WriteTransferCount, OtherTransferCount;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-    {
-        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
-        public IO_COUNTERS IoInfo;
-        public UIntPtr ProcessMemoryLimit;
-        public UIntPtr JobMemoryLimit;
-        public UIntPtr PeakProcessMemoryUsed;
-        public UIntPtr PeakJobMemoryUsed;
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    static extern IntPtr CreateJobObject(IntPtr attributes, string name);
-
-    [DllImport("kernel32.dll")]
-    static extern bool SetInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint length);
-
-    [DllImport("kernel32.dll")]
-    static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
 }
