@@ -59,7 +59,6 @@ const { startLocalMcp, listenerStatus, wslRelay } = require('./mcp/server');
 const { LocalMcpSettings } = require('./mcp/settings');
 const { discovery: mcpDiscovery } = require('./mcp/discovery');
 const { exclusionTargets } = require('./mcp/access');
-const { excludedFolders } = require('./mcp/excluded-folders');
 const { AgentTokens, agentLauncher, agentProcs } = require('./mcp/agent-tokens');
 const { readGrants } = require('./mcp/grants');
 const { controlToken, startControlServer, writeControlToken } = require('./window/control');
@@ -1420,17 +1419,6 @@ async function localMcpState() {
   const state = localMcp.status();
   return { ...state, agentWords: localMcp.agentWords(state), targets };
 }
-// Looks up new exclusions before it saves them, for up to 3 seconds: a path not known yet hides
-// every tab, which ends the reports still on their way. One after the other, because the page sends
-// the whole list and an older one must not land last.
-let lastExclusion = Promise.resolve();
-/** @param {(id: string, changes: any) => any} save */
-const localMcpAccess = (save) => localMcpAction((id, changes) => {
-  if (!changes.exclude) return save(id, changes);
-  const saved = lastExclusion.then(() => excludedFolders.settle(changes.exclude, tabs.values())).then(() => save(id, changes));
-  lastExclusion = saved.catch(() => {});
-  return saved;
-});
 
 // Quits like closing the window, then starts again. With an update ready, the update's own
 // restart does both.
@@ -1974,10 +1962,10 @@ registerIpc(ipcMain, appIpcRoutes({
   localMcp: {
     state: () => localMcpState(),
     enable: localMcpAction((on) => localMcp.setEnabled(on)),
-    agent: localMcpAccess((agent, changes) => localMcp.setAgent(agent, changes)),
+    agent: localMcpAction((agent, changes) => localMcp.setAgent(agent, changes)),
     port: localMcpAction((port) => localMcp.setPort(port)),
     add: localMcpAction((name, preset, read) => localMcp.addClient(name, preset, read)),
-    update: localMcpAccess((id, changes) => localMcp.updateClient(id, changes)),
+    update: localMcpAction((id, changes) => localMcp.updateClient(id, changes)),
     rotate: localMcpAction((id) => localMcp.rotate(id)),
     remove: localMcpAction((id) => localMcp.removeClient(id)),
     test: (id, token) => localMcp.test(id, token),

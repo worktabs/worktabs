@@ -53,6 +53,9 @@ const localMcp = {
   run: 0,
   /** Changes whose reply has not come yet. */
   changes: 0,
+  /** The exclusions as checked while such changes are on their way, by what is edited.
+   *  @type {Map<string, string[]>} */
+  excluding: new Map(),
 };
 
 function resetLocalMcp() {
@@ -88,6 +91,7 @@ async function changeLocalMcp(change) {
   localMcp.changes++;
   const reply = await change().catch((error) => ({ error: error.message }));
   localMcp.changes--;
+  if (!localMcp.changes) localMcp.excluding.clear();
   if (run !== localMcp.run) return reply;
   localMcp.error = reply?.error || null;
   if (reply?.state) localMcp.state = reply.state;
@@ -96,9 +100,7 @@ async function changeLocalMcp(change) {
     localMcp.setupOpen.add(reply.issued.id);
     localMcp.results.delete(reply.issued.id);
   }
-  // This state lacks a change still on its way. Drawn now, a box would lose its check, and the
-  // next change to the list would leave it out.
-  if (!localMcp.changes) renderLocalMcp();
+  renderLocalMcp();
   return reply;
 }
 
@@ -535,7 +537,9 @@ function mcpExcludeEditor(exclude, help, onChange) {
   const state = /** @type {McpState} */ (localMcp.state);
   const scope = mcpEl('div', 'mcp-grid mcp-top-aligned');
   const list = mcpEl('div', 'mcp-list');
-  const excluded = new Set(exclude);
+  const key = localMcp.editing ?? '';
+  // The state can lack a change still on its way, and the next change sends the whole list.
+  const excluded = new Set(localMcp.excluding.get(key) ?? exclude);
   for (const target of state.targets) {
     const row = mcpEl('label', 'agent-row');
     row.title = target.path;
@@ -546,6 +550,7 @@ function mcpExcludeEditor(exclude, help, onChange) {
       // One set for the whole list: a second box can be checked before the first is saved.
       if (checked) excluded.add(target.path);
       else for (const path of target.paths) excluded.delete(path);
+      localMcp.excluding.set(key, [...excluded]);
       onChange([...excluded]);
     }), mcpEl('span', '', target.name), mcpEl('span', 'meta', meta));
     list.append(row);

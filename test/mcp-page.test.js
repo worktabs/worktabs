@@ -202,9 +202,20 @@ test('a box checked between two replies keeps the changes still on their way', a
   check(0);
   check(1);
   await reply();
+  // Drawn again from a state that has none of them.
+  await shown.click('Done');
+  await shown.click('Choose exclusions…');
+  assert.deepEqual(shown.all('.mcp-list input').map(box => box.checked), [true, true, false]);
   check(2);
   await reply();
   await reply();
   assert.deepEqual(settings.status().agents.claude.exclude, folders);
   assert.deepEqual(shown.all('.mcp-list input').map(box => box.checked), [true, true, true]);
+  // A change that was not saved does not look saved.
+  shown.hold(async () => { throw new Error('EPERM'); });
+  const box = shown.all('.mcp-list input')[0];
+  box.checked = false;
+  box.dispatchEvent({ type: 'change' });
+  await new Promise(setImmediate);
+  assert.deepEqual(shown.all('.mcp-list input').map(item => item.checked), [true, true, true]);
 });

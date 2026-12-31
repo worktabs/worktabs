@@ -51,7 +51,7 @@ function destinations({ tabs, hosts, recording }) {
    */
   function visible(client) {
     const { exclude } = client.access;
-    const out = excludedFolders.excludes(exclude, tabs.values());
+    const out = excludedFolders.excludes(client.id, exclude, tabs.values());
     return hosts.list(Infinity).items.filter(({ source }) => {
       if (!exclude.length) return true;
       if (!source.worktree) return false;

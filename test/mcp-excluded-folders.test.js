@@ -91,10 +91,10 @@ test('an excluded folder outside Git stays out when it is opened through a link'
   // Nor is it shown before it is looked up, or when Git failed to say that it is outside Git.
   const excluded = createExcludedFolders();
   await excluded.settle([notes], []);
-  assert.equal(excluded.excludes([notes], tabs)(tabs[0]), true);
+  assert.equal(excluded.excludes('c', [notes], tabs)(tabs[2]), true);
   await excluded.settle([notes], tabs);
   const failed = { ...tabs[2], outsideGit: false };
-  assert.deepEqual([tabs[2], failed].map(excluded.excludes([notes], tabs)), [false, true]);
+  assert.deepEqual([tabs[2], failed].map(excluded.excludes('c', [notes], tabs)), [false, true]);
 });
 
 test('a link that is gone, or not there yet, still names the excluded repository', async t => {
@@ -137,9 +137,64 @@ test('tabs stay out while an excluded path cannot be looked up, and come back on
     fails = true;
     time += 60 * 1000;
     assert.deepEqual(await shown([secret], tabs, excluded), [api]);
-    // A link can change while the app runs. Git is asked once.
-    assert.equal(calls, broken === 'real' ? 3 : 2);
+    // A link can change while the app runs, and a repository can turn up.
+    assert.equal(calls, 3);
   }
+});
+
+test('a new exclusion that is not looked up yet keeps what a client saw, for a while', async () => {
+  const [secret, api, late] = ['secret', 'api', 'late'].map(name => path.resolve('work', name));
+  const tab = folder => ({ id: folder, folder, repo: folder, root: folder });
+  const [alias, stuck] = ['alias', 'stuck'].map(name => path.resolve('work', name));
+  let time = 0;
+  let answer;
+  const real = folder => folder === stuck ? new Promise(() => {}) : new Promise(resolve => { answer = () => resolve(secret); });
+  const excluded = createExcludedFolders({ real, repository: async () => null, now: () => time });
+  const seen = (client, exclude, tabs) => tabs.filter(item => !excluded.excludes(client, exclude, tabs)(item)).map(item => item.folder);
+  const open = [secret, api].map(tab);
+  assert.deepEqual(seen('a', [], open), [secret, api]);
+  // Not what it never saw: a tab opened since, or all of them for another client.
+  assert.deepEqual(seen('a', [alias], [...open, tab(late)]), [secret, api]);
+  assert.deepEqual(seen('b', [alias], open), []);
+  const access = { preset: 'view', exclude: [alias] };
+  assert.deepEqual(expandGrants({ clients: [{ id: 'a', access }, { id: 'b', access }] }, new Map(open.map(item => [item.id, item])), excluded)
+    .clients.map(client => client.workspaces.length), [2, 0]);
+  answer();
+  await excluded.settle([alias], open);
+  assert.deepEqual(seen('a', [alias], open), [api]);
+  assert.deepEqual(seen('b', [alias], open), [api]);
+  // What was out stays out, and a path that names the tab as it is needs no lookup.
+  assert.deepEqual(seen('a', [stuck], open), [api]);
+  assert.deepEqual(seen('a', [stuck, api], open), []);
+  assert.deepEqual(seen('b', [stuck], open), [api]);
+  // Nor does a wait for it last.
+  await excluded.settle([stuck], open, 10);
+  time += 30 * 1000;
+  assert.deepEqual(seen('b', [stuck], open), []);
+});
+
+test('Git is asked again where it found no repository, and where a link leads elsewhere', async () => {
+  const [alias, first, second, api] = ['alias', 'first', 'second', 'api'].map(name => path.resolve('work', name));
+  const tabs = [first, second, api].map(folder => ({ id: folder, folder: folder + '-fix', repo: folder + '.git', root: folder + '-fix' }));
+  let time = 0;
+  let target = first;
+  let repo = null;
+  let calls = 0;
+  const excluded = createExcludedFolders({ now: () => time, real: async () => target, repository: async () => {
+    calls++;
+    return repo;
+  } });
+  const seen = async () => (await shown([alias], tabs, excluded)).map(folder => path.basename(folder));
+  assert.deepEqual(await seen(), ['api-fix', 'first-fix', 'second-fix']);
+  repo = first + '.git';
+  time += 60 * 1000;
+  assert.deepEqual(await seen(), ['api-fix', 'second-fix']);
+  time += 60 * 1000;
+  await seen();
+  assert.equal(calls, 2);
+  [target, repo] = [second, second + '.git'];
+  time += 60 * 1000;
+  assert.deepEqual(await seen(), ['api-fix']);
 });
 
 test('a drive that refuses, or a Git that does not run, is not an answer', async t => {
@@ -171,13 +226,15 @@ test('a path in WSL is looked up only while Git has answered in its distribution
   const waiting = { id: 'w', folder: wsl('Ubuntu', '/data/app-fix'), repo: null, outsideGit: false };
   const debian = { id: 'd', folder: wsl('Debian', '/data/app-fix'), repo: wsl('Debian', '/data/app') };
   const seen = (tabs) => {
-    const out = excluded.excludes([alias], tabs);
+    const out = excluded.excludes('c', [alias], tabs);
     return tabs.filter(tab => !out(tab)).map(tab => tab.id);
   };
   assert.deepEqual(seen([local, waiting, debian]), ['l', 'd']);
   // A destination of a closed tab, whose distribution may be stopped.
-  assert.equal(excluded.excludes([alias], [local])({ folder: waiting.folder, repo: wsl('Ubuntu', '/data/app') }), true);
+  assert.equal(excluded.excludes('c', [alias], [local])({ folder: waiting.folder, repo: wsl('Ubuntu', '/data/app') }), true);
   assert.deepEqual(asked, []);
+  // The name of a distribution has no letter case.
+  assert.equal(excluded.excludes('c', [wsl('ubuntu', '/home/me/alias')], [local])({ folder: waiting.folder, repo: wsl('Ubuntu', '/data/app') }), true);
   const open = [local, debian, { ...waiting, repo: wsl('ubuntu', '/data/app') },
     { id: 'o', folder: wsl('Ubuntu', '/data/App'), repo: wsl('Ubuntu', '/data/App') }];
   assert.deepEqual(seen(open), ['l', 'd']);
@@ -195,7 +252,7 @@ test('a path missing in WSL is looked up again only while the distribution runs 
     calls++;
     return found;
   };
-  const excluded = createExcludedFolders({ real, repository: async () => null, now: () => time });
+  const excluded = createExcludedFolders({ real, repository: async folder => folder, now: () => time });
   const alias = wsl('Ubuntu', '/home/me/alias');
   const tab = { id: 'a', folder: wsl('Ubuntu', '/data/app'), repo: wsl('Ubuntu', '/data/app'), server: 'sleeping' };
   assert.deepEqual(await shown([alias], [tab], excluded), [tab.folder]);

@@ -56,7 +56,7 @@ function expandGrants(config, tabs, excluded = excludedFolders) {
     const { access } = client;
     const actions = presetActions[/** @type {keyof typeof presetActions} */ (access.preset)];
     const providers = actions.includes('start_conversation') ? { providers: mcpAgents() } : {};
-    const out = excluded.excludes(access.exclude, tabs.values());
+    const out = excluded.excludes(client.id, access.exclude, tabs.values());
     return { ...client, workspaces: folders.filter(folder => !out(byFolder.get(folder)))
       .map(folder => ({ folder, alias: names.get(folder), actions: [...actions], conversations: '*', ...providers })) };
   }) };

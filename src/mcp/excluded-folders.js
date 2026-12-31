@@ -17,14 +17,18 @@ const { normalizeFolder, parseLinuxPath, parseWslPath, windowsPath, wslDistro } 
 
 /** @typedef {{ folder: string, root?: string | null, repo?: string | null, outsideGit?: boolean, server?: string }} Tab */
 /**
- * `keys` has every name found for the path. `known` says a lookup finished, and `asked` that Git
- * was asked while the folder was there.
- * @typedef {{ keys: Set<string>, place: string, known: boolean, asked: boolean, at: number, pending: Promise<void> | null }} Entry
+ * `keys` has every name found for the path. `known` says a lookup finished, and `repo` that Git
+ * found a repository in the folder of that name. `since` is when the path first came up.
+ * @typedef {{ keys: Set<string>, place: string, known: boolean, repo: string | null, since: number, at: number, pending: Promise<void> | null }} Entry
  */
 
 // A link on this machine can be pointed elsewhere while Worktabs runs.
 const REFRESH = 60 * 1000;
 const RETRY = 10 * 1000;
+// How long a tab that a client saw stays in its view while a new exclusion is looked up. To hide it
+// at once would end the assignments and reports in progress for good, for an exclusion that most
+// likely means another folder.
+const UNDECIDED = 30 * 1000;
 
 /**
  * One spelling of a folder for comparisons. Linux paths keep their letters: two folders there
@@ -42,8 +46,8 @@ function folderKey(folder, platform = process.platform) {
 const placeOf = (folder) => parseWslPath(normalizeFolder(folder))?.distro.toLowerCase() ?? '';
 
 /**
- * The distributions Git answered in for an open tab, where a first lookup starts none, and whether
- * a server runs there, which also allows later ones.
+ * The distributions Git answered in for an open tab, and whether a server runs there. A first
+ * lookup most likely starts none of them. Later ones need the server.
  * @param {Iterable<Tab>} tabs @returns {Map<string, boolean>}
  */
 function awakeIn(tabs) {
@@ -81,7 +85,8 @@ async function mainRepository(folder) {
   try {
     out = await runGit(folder, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-prefix']);
   } catch (error) {
-    // 128 is Git's own answer: no repository there, or one it does not open for a tab either.
+    // 128 is Git's own answer: no repository there, or one it does not open for a tab either. The
+    // same code stands for a broken configuration, so the folder is asked about again.
     if (/** @type {{ code?: unknown }} */ (error).code === 128) return null;
     throw error;
   }
@@ -95,16 +100,21 @@ async function mainRepository(folder) {
 function createExcludedFolders({ real = realFolder, repository = mainRepository, now = Date.now } = {}) {
   /** @type {Map<string, Entry>} */
   const entries = new Map();
+  /** @type {Map<string, Set<string>>} the tabs each client was last decided to see */
+  const views = new Map();
 
   /** @param {string} folder @param {Entry} entry */
   async function lookUp(folder, entry) {
     try {
       const normal = normalizeFolder(folder);
       const found = await real(normal);
-      const repo = found && !entry.asked ? await repository(normal) : null;
       // Names found before stay: a link that is gone still says what the user excluded.
-      for (const name of [found, repo]) if (name) entry.keys.add(folderKey(name));
-      entry.asked ||= Boolean(found);
+      if (found) entry.keys.add(folderKey(found));
+      const repo = found && entry.repo !== found ? await repository(normal) : null;
+      if (repo) {
+        entry.keys.add(folderKey(repo));
+        entry.repo = found;
+      }
       entry.known = true;
     } catch { /* Tried again later. */ }
     entry.at = now();
@@ -122,12 +132,12 @@ function createExcludedFolders({ real = realFolder, repository = mainRepository,
     const found = folders.map((folder) => {
       /** @type {Entry} */
       const entry = entries.get(folder) ??
-        { keys: new Set([folderKey(folder)]), place: placeOf(folder), known: false, asked: false, at: -Infinity, pending: null };
+        { keys: new Set([folderKey(folder)]), place: placeOf(folder), known: false, repo: null, since: now(), at: -Infinity, pending: null };
       entries.set(folder, entry);
       const { place } = entry;
-      // In WSL, a path that was found is not looked up again, and one that was not only while the
-      // distribution runs anyway.
-      const allowed = !place || (entry.known ? !entry.asked && awake.get(place) : awake.has(place));
+      // In WSL, a path whose repository was found is not looked up again, and any other only while
+      // the distribution runs anyway.
+      const allowed = !place || (entry.known ? !entry.repo && awake.get(place) : awake.has(place));
       if (allowed && !entry.pending && now() - entry.at >= (entry.known ? REFRESH : RETRY)) {
         entry.pending = new Promise((resolve) => { due.push(() => lookUp(folder, entry).then(resolve)); });
       }
@@ -141,31 +151,42 @@ function createExcludedFolders({ real = realFolder, repository = mainRepository,
    * Whether `exclude` keeps a tab out. A tab is shown unless its folder or its repository is
    * excluded. While there are exclusions, a tab whose repository is unknown stays out: one not
    * looked up yet, or one with no repository unless Git said it is in none (a failed lookup could
-   * hide a worktree of an excluded repository). So does every tab on this machine, or in the
-   * distribution, of an excluded path that is not known yet.
-   * @param {string[]} exclude @param {Iterable<Tab>} tabs the open ones
+   * hide a worktree of an excluded repository). Every tab on this machine, or in the distribution,
+   * of an excluded path that is not known yet is undecided: it stays out unless the client saw it
+   * a moment ago (UNDECIDED).
+   * @param {string} client @param {string[]} exclude @param {Iterable<Tab>} tabs the open ones
    * @returns {(tab: Tab) => boolean}
    */
-  function excludes(exclude, tabs) {
-    if (!exclude.length) return () => false;
+  function excludes(client, exclude, tabs) {
+    const view = views.get(client) ?? new Set();
+    views.set(client, view);
     const awake = awakeIn(tabs);
     const paths = look(exclude, awake);
     const keys = new Set(paths.flatMap((entry) => [...entry.keys]));
-    const unknown = new Set(paths.filter((entry) => !entry.known).map((entry) => entry.place));
+    const unknown = paths.filter((entry) => !entry.known);
     return (tab) => {
+      const seen = `${tab.folder}\0${tab.repo ?? ''}`;
+      const decided = (/** @type {boolean} */ out) => {
+        if (out) view.delete(seen);
+        else view.add(seen);
+        return out;
+      };
+      if (!exclude.length) return decided(false);
       if (!tab.repo && tab.outsideGit !== true) return true;
-      if (unknown.has(placeOf(tab.folder))) return true;
       // Git gives a repository and its top folder without links. Outside Git, the folder itself is
       // looked up as an excluded path is.
-      if (tab.repo) return [tab.folder, tab.root, tab.repo].some((name) => name && keys.has(folderKey(name)));
-      const [own] = look([tab.folder], awake);
-      return !own.known || [...own.keys].some((key) => keys.has(key));
+      const own = tab.repo ? [] : look([tab.folder], awake);
+      const names = tab.repo ? [tab.folder, tab.root, tab.repo].map((name) => name && folderKey(name)) : [...own[0].keys];
+      if (names.some((name) => name && keys.has(name))) return decided(true);
+      const place = placeOf(tab.folder);
+      const undecided = [...unknown.filter((entry) => entry.place === place), ...own.filter((entry) => !entry.known)];
+      if (!undecided.length) return decided(false);
+      return !view.has(seen) || undecided.some((entry) => now() - entry.since >= UNDECIDED);
     };
   }
 
   /**
-   * Waits up to `ms` for the lookups that `excludes` needs, so that saving `exclude` does not hide
-   * other tabs for a moment.
+   * Waits up to `ms` for the lookups that `excludes` needs.
    * @param {string[]} exclude @param {Iterable<Tab>} tabs the open ones @param {number} [ms]
    */
   async function settle(exclude, tabs, ms = 3000) {

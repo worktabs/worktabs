@@ -716,12 +716,13 @@ test('excluding a first folder leaves a report on its way to a parent outside Gi
   const event = fields => sessions.handle(folders.kid, { cwd: folders.kid, session_id: 'kid', prompt_id: 'k1', ...fields }, '52');
   event({ hook_event_name: 'UserPromptSubmit', prompt: opened[0].prompt });
   event({ hook_event_name: 'Stop', last_assistant_message: 'Worktabs ' + assignment + ' result: exported' });
-  // What Settings does with the change (localMcpAccess in main.js).
+  // By hand, with no lookup before it is read.
   const file = path.join(dir, 'local-mcp.json');
   const grants = JSON.parse(fs.readFileSync(file, 'utf8'));
   grants.agents.codex.access.exclude = [path.join(dir, 'secret')];
-  await excludedFolders.settle(grants.agents.codex.access.exclude, tabs.values());
   fs.writeFileSync(file, JSON.stringify(grants));
+  router.replies.schedule();
+  await new Promise(setImmediate);
   sessions.handleCodex('b', { threadId: 'boss', turnId: 'turn-1', state: 'done', outcome: 'completed', cwd: folders.boss }, '100');
   router.replies.schedule();
   for (let i = 0; i < 100 && !sent.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
