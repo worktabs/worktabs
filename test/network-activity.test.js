@@ -4,7 +4,7 @@ const { createActivity } = require('../src/network/activity');
 
 const decision = (fields = {}) => ({
   action: 'deny', reason: 'rule-deny', mode: 'standard', rule: 'r1', scope: 'app', addresses: ['192.0.2.1'],
-  unresolved: false, approval: null, via: null, ...fields,
+  unresolved: false, via: null, ...fields,
 });
 const destination = { protocol: 'https', host: 'example.com', port: 443 };
 

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::policy::{LocalService, Source};
 
 /// Bumped whenever a request, reply or event changes shape.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// What this build can do, for the app's coverage report.
 pub const CAPABILITIES: &[&str] = &[
@@ -46,9 +46,8 @@ pub enum Request {
         address: Option<Ipv4Addr>,
         #[serde(default)]
         upstream: Option<String>,
-        /// Who the scope's connections come from. Its launch is the scope itself, so an
-        /// approval never outlives the launch. Without it the connections are unknown: they get
-        /// the app's rules and are never asked about.
+        /// Who the scope's connections come from. Its launch is the scope itself. Without it the
+        /// connections are unknown: they get the app's rules and are never asked about.
         #[serde(default)]
         source: Option<Source>,
         /// Whether the scope's path can enforce (docs/outbound.md#coverage). A scope that
@@ -59,8 +58,8 @@ pub enum Request {
         #[serde(default, rename = "localServices")]
         local_services: Vec<LocalService>,
     },
-    /// Stops accepting for a scope. Connections already open run to their own end; its
-    /// approvals and the questions it is waiting on end now.
+    /// Stops accepting for a scope. Connections already open run to their own end; the
+    /// questions it is waiting on end now.
     CloseScope {
         scope: String,
     },
@@ -87,7 +86,7 @@ pub enum Request {
     },
     /// Decides without connecting, for callers that connect by themselves (#468): a
     /// `connection` (`request` as the app writes one), or a `handoff` to another app
-    /// (`source`). Approvals are neither used nor consumed.
+    /// (`source`).
     Query {
         kind: String,
         #[serde(default)]

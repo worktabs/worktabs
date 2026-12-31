@@ -199,7 +199,7 @@ test('finished connections become activity events with the worktree, the outcome
   const h = harness();
   const a = await h.service.open(tab('a'), {});
   const recorded = (/** @type {object} */ matched) => ({ action: 'allow', reason: 'monitor', mode: 'strict', rule: null, scope: 'app',
-    addresses: [], unresolved: false, approval: null, via: null, matched });
+    addresses: [], unresolved: false, via: null, matched });
   const send = (/** @type {object} */ event) => h.children[0].stdout.write(`${JSON.stringify({ event: 'finished', scope: 'a:1', via: 'direct', ...event })}\n`);
   send({ method: 'CONNECT', host: 'registry.npmjs.org', port: 443, ip: '104.16.0.1', outcome: 'ok', reason: null, up: 10, down: 20, ms: 30, token: 'valid',
     challenged: true, decision: { ...recorded({ action: 'allow', reason: 'rule-allow', rule: 'npm' }), rule: 'npm', addresses: ['104.16.0.1'] } });
@@ -315,7 +315,7 @@ test('of two open connections, a finished one is told by the key its open one ha
   const [one, two] = h.connections.list().map((item) => item.key);
   for (const conn of [2, 1]) {
     send({ event: 'finished', conn, via: 'direct', outcome: 'ok', reason: null, up: 1, down: 1, ms: 1, token: 'valid',
-      decision: { action: 'allow', reason: 'monitor', mode: 'monitor', rule: null, scope: 'app', addresses: [], unresolved: false, approval: null, via: null } });
+      decision: { action: 'allow', reason: 'monitor', mode: 'monitor', rule: null, scope: 'app', addresses: [], unresolved: false, via: null } });
   }
   await tick();
   assert.deepEqual(keys, [two, one]);
@@ -406,7 +406,7 @@ test('open connections follow the core\'s reports, and a restarted core neither 
   push(first, { event: 'pendingEnded', id: 'pending-1', result: 'expired' });
   push(first, { event: 'finished', conn: 1, scope: 'a:1', method: 'CONNECT', host: 'registry.npmjs.org', port: 443, via: 'direct', outcome: 'ok',
     reason: null, up: 100, down: 2000, ms: 50, token: 'valid', decision: { action: 'allow', reason: 'monitor', mode: 'monitor', rule: null, scope: 'app',
-      addresses: [], unresolved: false, approval: null, via: null, matched: { action: 'allow', reason: 'default-allow', rule: null } } });
+      addresses: [], unresolved: false, via: null, matched: { action: 'allow', reason: 'default-allow', rule: null } } });
   await tick();
   assert.deepEqual(h.connections.list().map((item) => [item.key, item.pending]), [['1:2', false]]);
   assert.equal(h.activity.recent().length, 1);
@@ -496,7 +496,7 @@ test('coverage says when connections around the core cannot be seen, and when th
   assert.equal(refused.service.coverage('a').watched, false);
 });
 
-const allowed = { action: 'allow', reason: 'default-allow', mode: 'standard', rule: null, scope: 'app', addresses: [], unresolved: true, approval: null, via: null };
+const allowed = { action: 'allow', reason: 'default-allow', mode: 'standard', rule: null, scope: 'app', addresses: [], unresolved: true, via: null };
 const question = /** @type {const} */ ({ kind: 'connection', source: { kind: 'app' }, destination: { protocol: 'https', host: 'example.com', port: 443 } });
 const answering = (/** @type {any} */ request) => (request.op === 'query' ? { ok: true, decision: allowed } : undefined);
 

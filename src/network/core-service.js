@@ -435,7 +435,7 @@ function createCoreService({
     connections?.ended(run, event.conn);
     activity?.record({
       path: BYPASS, source, destination, connection: keyOf(run, event.conn),
-      decision: { action: 'allow', reason: 'bypass', mode: null, rule: null, scope: null, addresses: [], unresolved: true, approval: null, via: null },
+      decision: { action: 'allow', reason: 'bypass', mode: null, rule: null, scope: null, addresses: [], unresolved: true, via: null },
       outcome: { result: 'ok', reason: null, up: null, down: null, ms: event.ms, token: 'valid' },
     });
   }

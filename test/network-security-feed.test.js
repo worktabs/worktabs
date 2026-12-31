@@ -9,7 +9,7 @@ const { createSecurityFeed, environmentOf, feedRecord } = require('../src/networ
 
 /** @param {Partial<import('../src/network/policy').Decision>} fields */
 const decision = (fields = {}) => /** @type {import('../src/network/policy').Decision} */ ({
-  action: 'allow', reason: 'default-allow', mode: 'standard', rule: null, scope: 'app', addresses: [], unresolved: false, approval: null, via: null, ...fields,
+  action: 'allow', reason: 'default-allow', mode: 'standard', rule: null, scope: 'app', addresses: [], unresolved: false, via: null, ...fields,
 });
 const tree = (/** @type {string} */ worktree) => /** @type {const} */ ({ kind: 'workload', worktree, repository: 'C:/repo', launch: 'x' });
 const npm = { protocol: 'https', host: 'registry.npmjs.org', port: 443 };

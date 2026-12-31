@@ -5,11 +5,10 @@ use std::net::IpAddr;
 
 use serde_json::{Value, json};
 use worktabs_core::policy::addresses::{address_class, format_ip, parse_ip};
-use worktabs_core::policy::approvals::Approvals;
-use worktabs_core::policy::destinations::{destination_from, normalize_host};
+use worktabs_core::policy::destinations::normalize_host;
 use worktabs_core::policy::{
     Context, Decision, LocalService, Policy, Request, Source, Verdict, deny_before_lookup,
-    evaluate, evaluate_handoff, parse_policy, should_close,
+    evaluate, evaluate_handoff, parse_policy,
 };
 
 fn fixtures() -> Value {
@@ -39,7 +38,7 @@ fn ips(value: Option<&Value>) -> Vec<IpAddr> {
         .unwrap_or_default()
 }
 
-fn decide(policy: Option<&Policy>, request: &Value, ctx: &mut Context) -> Value {
+fn decide(policy: Option<&Policy>, request: &Value, ctx: &Context) -> Value {
     let decision = match Request::from_json(request) {
         Ok(request) => evaluate(policy, &request, ctx),
         Err(_) => Decision::invalid(),
@@ -117,29 +116,14 @@ fn decisions() {
             .map(|s| serde_json::from_value(s.clone()).unwrap())
             .unwrap_or_default();
         let host = ips(context.get("hostAddresses"));
-        let mut approvals = Approvals::default();
-        for grant in case
-            .get("grants")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            let source: Source = serde_json::from_value(grant["source"].clone()).unwrap();
-            let destination = destination_from(&grant["destination"]).unwrap();
-            approvals.grant(&source, &destination, grant["expiresAt"].as_i64().unwrap());
-        }
-        if let Some(launch) = case.get("revoke").and_then(Value::as_str) {
-            approvals.revoke_launch(launch);
-        }
+        let ctx = Context {
+            local_services: &services,
+            host_addresses: &host,
+            approved: context["approved"] == true,
+            proxy: None,
+        };
         for (i, step) in case["steps"].as_array().unwrap().iter().enumerate() {
-            let mut ctx = Context {
-                local_services: &services,
-                host_addresses: &host,
-                approvals: Some(&mut approvals),
-                now: context.get("now").and_then(Value::as_i64).unwrap_or(0),
-                proxy: None,
-            };
-            let result = decide(policy.as_ref(), &step["request"], &mut ctx);
+            let result = decide(policy.as_ref(), &step["request"], &ctx);
             assert_eq!(result, step["expect"], "{name} [{i}]");
         }
     }
@@ -161,8 +145,11 @@ fn handoffs_and_closing() {
     for case in all["close"].as_array().unwrap() {
         let policy = policy_of(&case["policy"]);
         let request = Request::from_json(&case["request"]).unwrap();
-        let approved = case["approved"].as_bool().unwrap();
-        let close = should_close(policy.as_ref(), &request, approved, &mut Context::default());
+        let ctx = Context {
+            approved: case["approved"].as_bool().unwrap(),
+            ..Context::default()
+        };
+        let close = evaluate(policy.as_ref(), &request, &ctx).action != Verdict::Allow;
         assert_eq!(json!(close), case["close"], "{}", case["name"]);
     }
 }
@@ -184,12 +171,12 @@ fn a_deny_before_the_lookup_never_refuses_what_the_addresses_would_pass() {
             let Ok(request) = Request::from_json(&step["request"]) else {
                 continue;
             };
-            let mut ctx = Context {
+            let ctx = Context {
                 local_services: &services,
                 host_addresses: &host,
                 ..Context::default()
             };
-            let Some(early) = deny_before_lookup(policy.as_ref(), &request, &mut ctx) else {
+            let Some(early) = deny_before_lookup(policy.as_ref(), &request, &ctx) else {
                 continue;
             };
             refused += 1;
@@ -202,12 +189,12 @@ fn a_deny_before_the_lookup_never_refuses_what_the_addresses_would_pass() {
                     addresses,
                     ..request.clone()
                 };
-                let mut ctx = Context {
+                let ctx = Context {
                     local_services: &services,
                     host_addresses: &host,
                     ..Context::default()
                 };
-                let late = evaluate(policy.as_ref(), &resolved, &mut ctx);
+                let late = evaluate(policy.as_ref(), &resolved, &ctx);
                 assert_eq!(
                     late.action,
                     Verdict::Deny,
@@ -234,11 +221,11 @@ fn a_deny_before_the_lookup_leaves_what_addresses_can_change() {
     };
     let early = |rules: Value, host: &str, services: &[LocalService]| {
         let policy = parse_policy(&rules.to_string()).unwrap();
-        let mut ctx = Context {
+        let ctx = Context {
             local_services: services,
             ..Context::default()
         };
-        deny_before_lookup(Some(&policy), &request(host), &mut ctx).map(|d| d.reason)
+        deny_before_lookup(Some(&policy), &request(host), &ctx).map(|d| d.reason)
     };
     let deny = json!({ "version": 1, "mode": "standard",
         "rules": [{ "id": "d", "action": "deny", "host": "paste.test" }] });

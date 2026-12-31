@@ -39,7 +39,7 @@ const MAX_RULES = 2000;
  * that belong to no worktree). `workload` is code-server, an extension, an agent, a terminal or
  * a Worktabs job for one worktree, such as a fetch, with the scope it was started in. `unknown`
  * is anything that cannot be attributed: it gets the app's rules, never a tab's.
- * `launch` names one start of the workload, so an approval cannot outlive it.
+ * `launch` names one start of the workload.
  * @typedef {{ kind: 'app' | 'workload' | 'unknown', repository?: string, worktree?: string, launch?: string }} Source
  */
 /**
@@ -55,7 +55,7 @@ const MAX_RULES = 2000;
  * when the connection goes to a declared upstream proxy: another app makes the real connection.
  * @typedef {{
  *   action: 'allow' | 'deny' | 'prompt', reason: Reason, mode: Mode | null, rule: string | null,
- *   scope: string | null, addresses: string[], unresolved: boolean, approval: string | null,
+ *   scope: string | null, addresses: string[], unresolved: boolean,
  *   via: 'upstream-proxy' | null, matched?: { action: 'allow' | 'deny', reason: Reason, rule: string | null },
  * }} Decision
  */
@@ -337,7 +337,7 @@ function isLocalService(services, destination) {
  * @returns {Decision}
  */
 function decision(fields) {
-  return { mode: null, rule: null, scope: null, addresses: [], unresolved: false, approval: null, via: null, ...fields };
+  return { mode: null, rule: null, scope: null, addresses: [], unresolved: false, via: null, ...fields };
 }
 
 /**

@@ -16,7 +16,6 @@ use crate::auth::{Token, valid_token};
 use crate::bypass::{self, Names, Tracker};
 use crate::gate::{Guard, Rules, Waiting};
 use crate::net::{Resolve, System};
-use crate::policy::approvals::Approvals;
 use crate::policy::{LocalService, Source};
 use crate::protocol::{CAPABILITIES, Envelope, Request, VERSION, reply_err, reply_ok};
 
@@ -73,7 +72,6 @@ pub struct Core {
     pub(crate) active: Mutex<HashMap<u64, Arc<Live>>>,
     /// Swapped whole, so a decision sees one version of the rules.
     pub(crate) rules: RwLock<Arc<Rules>>,
-    pub(crate) approvals: Mutex<Approvals>,
     pub(crate) pending: Mutex<HashMap<String, Waiting>>,
     pub(crate) next_pending: AtomicU64,
     pub(crate) resolver: Arc<dyn Resolve>,
@@ -111,7 +109,6 @@ impl Core {
             // Until the app sends its rules, no policy applies: the core fails closed where it
             // enforces, and records that on scopes that only record.
             rules: RwLock::new(Arc::new(Rules::default())),
-            approvals: Mutex::new(Approvals::default()),
             pending: Mutex::new(HashMap::new()),
             next_pending: AtomicU64::new(1),
             resolver,

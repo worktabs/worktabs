@@ -6,7 +6,6 @@
 //! shared fixtures in test/fixtures/outbound-policy.json keep the two in step until then.
 
 pub mod addresses;
-pub mod approvals;
 pub mod destinations;
 pub mod rules;
 
@@ -16,7 +15,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use addresses::{address_class, cidr_covers, format_ip, is_host_address, parse_ip};
-use approvals::Approvals;
 use destinations::{Destination, destination_from, host_matches, normalize_host};
 use rules::{Action, Rule};
 pub use rules::{Policy, PolicyError, parse_policy};
@@ -52,7 +50,7 @@ impl Scope {
 /// Who opens a connection. `app` is Worktabs itself, `workload` is code-server, an extension,
 /// an agent, a terminal or a job for one worktree, with the scope it was started in, and
 /// `unknown` is anything that cannot be attributed: it gets the app's rules, never a tab's.
-/// `launch` names one start of the workload, so an approval cannot outlive it.
+/// `launch` names one start of the workload.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Source {
     pub kind: String,
@@ -69,7 +67,7 @@ impl Source {
         matches!(self.kind.as_str(), "app" | "workload" | "unknown")
     }
 
-    /// Only a known source with a launch can be asked about: the approval binds to it.
+    /// Only a known source with a launch can be asked about: a question ends with the launch.
     pub fn approvable(&self) -> bool {
         matches!(self.kind.as_str(), "workload" | "app")
             && self.launch.as_deref().is_some_and(|l| !l.is_empty())
@@ -183,7 +181,6 @@ pub struct Decision {
     pub scope: Option<String>,
     pub addresses: Vec<String>,
     pub unresolved: bool,
-    pub approval: Option<String>,
     pub via: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub matched: Option<Matched>,
@@ -199,7 +196,6 @@ impl Decision {
             scope: None,
             addresses: Vec::new(),
             unresolved: false,
-            approval: None,
             via: None,
             matched: None,
         }
@@ -244,13 +240,14 @@ pub struct LocalService {
 }
 
 /// What a decision may use besides the policy. `proxy` is an upstream proxy that counts as
-/// declared for this request: the one the core itself chains a scope through.
-#[derive(Default)]
+/// declared for this request: the one the core itself chains a scope through. `approved` says that
+/// the user allowed this connection once: what Strict would ask about then passes, and nothing else
+/// changes.
+#[derive(Clone, Copy, Default)]
 pub struct Context<'a> {
     pub local_services: &'a [LocalService],
     pub host_addresses: &'a [IpAddr],
-    pub approvals: Option<&'a mut Approvals>,
-    pub now: i64,
+    pub approved: bool,
     pub proxy: Option<(&'a str, u16)>,
 }
 
@@ -369,7 +366,7 @@ struct Judged {
 /// only the allowed ones are returned, so the caller connects to addresses that were judged and
 /// a second lookup cannot swap in another (DNS rebinding). The local services the tab needs are
 /// allowed in every mode, ahead of any rule, and only as the exact endpoints given.
-pub fn evaluate(policy: Option<&Policy>, request: &Request, ctx: &mut Context) -> Decision {
+pub fn evaluate(policy: Option<&Policy>, request: &Request, ctx: &Context) -> Decision {
     evaluate_with(policy, request, ctx, true)
 }
 
@@ -383,7 +380,7 @@ pub fn evaluate(policy: Option<&Policy>, request: &Request, ctx: &mut Context) -
 pub fn deny_before_lookup(
     policy: Option<&Policy>,
     request: &Request,
-    ctx: &mut Context,
+    ctx: &Context,
 ) -> Option<Decision> {
     let destination = &request.destination;
     if parse_ip(&destination.host).is_some()
@@ -430,7 +427,7 @@ pub fn deny_before_lookup(
 fn evaluate_with(
     policy: Option<&Policy>,
     request: &Request,
-    ctx: &mut Context,
+    ctx: &Context,
     proxies: bool,
 ) -> Decision {
     let destination = &request.destination;
@@ -478,10 +475,6 @@ fn evaluate_with(
     if request.target != Target::None {
         return Decision::invalid();
     }
-    let approval = match (mode, ctx.approvals.as_deref_mut()) {
-        (Mode::Strict, Some(approvals)) => approvals.find(&request.source, destination, ctx.now),
-        _ => None,
-    };
     let strictish = matches!(mode, Mode::Strict | Mode::Offline);
     let judging = if mode == Mode::Monitor {
         Mode::Standard
@@ -506,7 +499,7 @@ fn evaluate_with(
                 judging,
                 found,
                 internal,
-                approval.is_some(),
+                ctx.approved,
                 &request.source,
             )
         })
@@ -520,7 +513,7 @@ fn evaluate_with(
         .copied()
         .or_else(|| judged.iter().find(|j| j.action == Verdict::Prompt))
         .unwrap_or(&judged[0]);
-    let mut result = Decision {
+    let result = Decision {
         mode: Some(mode),
         rule: chosen.rule.clone(),
         scope: Some(chosen.scope.clone().unwrap_or(mode_scope)),
@@ -537,13 +530,6 @@ fn evaluate_with(
             ..result.recorded()
         };
     }
-    // The approval is used when any address returned depends on it, not only the first.
-    if allowed.iter().any(|j| j.reason == "approval")
-        && let (Some(id), Some(approvals)) = (approval, ctx.approvals.as_deref_mut())
-    {
-        approvals.consume(&id);
-        result.approval = Some(id);
-    }
     result
 }
 
@@ -558,7 +544,7 @@ fn evaluate_with(
 fn through_proxy(
     policy: &Policy,
     request: &Request,
-    ctx: &mut Context,
+    ctx: &Context,
     mode: Mode,
     chain: &[Scope],
     addresses: &[Option<IpAddr>],
@@ -617,14 +603,12 @@ fn through_proxy(
                 addresses: Vec::new(),
                 target: Target::None,
             };
-            let mut inner_ctx = Context {
+            let inner_ctx = Context {
                 local_services: &[],
-                host_addresses: ctx.host_addresses,
-                approvals: ctx.approvals.as_deref_mut(),
-                now: ctx.now,
                 proxy: None,
+                ..*ctx
             };
-            let inner = evaluate_with(Some(policy), &inner_request, &mut inner_ctx, false);
+            let inner = evaluate_with(Some(policy), &inner_request, &inner_ctx, false);
             let addresses = if inner.action != Verdict::Allow {
                 Vec::new()
             } else if mode == Mode::Monitor {
@@ -690,7 +674,7 @@ fn judge(
     mode: Mode,
     found: Option<Match>,
     internal: bool,
-    approval: bool,
+    approved: bool,
     source: &Source,
 ) -> Judged {
     let (rule, scope) = match &found {
@@ -734,16 +718,15 @@ fn judge(
     if internal {
         return without(Verdict::Deny, "internal-address");
     }
-    if approval {
-        return without(Verdict::Allow, "approval");
-    }
     if source.kind == "unknown" {
         return without(Verdict::Deny, "unknown-source");
     }
-    if source.approvable() {
-        without(Verdict::Prompt, "not-allowed")
-    } else {
+    if !source.approvable() {
         without(Verdict::Deny, "not-allowed")
+    } else if approved {
+        without(Verdict::Allow, "approval")
+    } else {
+        without(Verdict::Prompt, "not-allowed")
     }
 }
 
@@ -780,28 +763,5 @@ pub fn evaluate_handoff(policy: Option<&Policy>, source: Option<&Source>) -> Dec
             },
             ..base
         },
-    }
-}
-
-/// Whether an open connection must close after the policy changed. It is decided again without
-/// approvals, and closed when it is now denied. One that no rule allows any more but was opened
-/// with an approval stays: the approval was for that operation, until it ends.
-pub fn should_close(
-    policy: Option<&Policy>,
-    request: &Request,
-    approved: bool,
-    ctx: &mut Context,
-) -> bool {
-    let mut ctx = Context {
-        local_services: ctx.local_services,
-        host_addresses: ctx.host_addresses,
-        approvals: None,
-        now: ctx.now,
-        proxy: ctx.proxy,
-    };
-    match evaluate(policy, request, &mut ctx).action {
-        Verdict::Deny => true,
-        Verdict::Prompt => !approved,
-        Verdict::Allow => false,
     }
 }

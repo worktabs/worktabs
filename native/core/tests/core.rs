@@ -710,7 +710,7 @@ async fn protocol_over_stdio() {
     ] {
         replies.push(core.ask(line).await);
     }
-    assert_eq!(replies[0]["version"], 5);
+    assert_eq!(replies[0]["version"], 6);
     assert!(
         replies[0]["capabilities"]
             .as_array()
@@ -1048,7 +1048,6 @@ async fn strict_holds_the_connection_until_the_app_answers() {
     let f = next_finished(&mut events).await;
     assert_eq!(f["decision"]["reason"], "approval", "{f}");
     assert_eq!(f["decision"]["via"], "upstream-proxy");
-    assert!(f["decision"]["approval"].is_string());
 
     // The approval was for that connection only: the next one asks again. Denied, it goes nowhere.
     let held = tokio::spawn(async move { connect_to(port, "new.test:443").await });

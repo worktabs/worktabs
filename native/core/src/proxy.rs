@@ -189,7 +189,7 @@ fn unadmitted(core: &Core, scope: &ScopeInfo, rec: &Record) -> Option<Decision> 
                 addresses: Vec::new(),
                 target: Target::None,
             };
-            core.decide(scope, &request, None)
+            core.decide(scope, &request, None, false)
         }
         None => Decision::invalid(),
     };
@@ -303,7 +303,7 @@ async fn admit(
             match lookup(core, host, port).await {
                 Ok(a) => request.addresses = a,
                 Err(f) => {
-                    let decision = core.decide(scope, &request, None);
+                    let decision = core.decide(scope, &request, None, false);
                     return Err(unreachable(rec, decision, f));
                 }
             }
@@ -312,7 +312,7 @@ async fn admit(
         }
     };
     let proxy_ref = proxy.as_ref().map(|(h, p)| (h.as_str(), *p));
-    let decision = core.decide(scope, &request, proxy_ref);
+    let decision = core.decide(scope, &request, proxy_ref, false);
     if !scope.enforce {
         rec.decision = Some(decision.recorded());
         return Ok(Admitted {
@@ -330,10 +330,10 @@ async fn admit(
         Verdict::Prompt => {
             // The user approves the destination they are shown: through a proxy, the target.
             let asked = match &request.target {
-                Target::Some(target) => target.clone(),
-                _ => request.destination.clone(),
+                Target::Some(target) => target,
+                _ => &request.destination,
             };
-            let blocked = match core.ask(scope, id, &asked).await {
+            let blocked = match core.ask(scope, id, asked).await {
                 Answer::AllowOnce => None,
                 Answer::Deny => Some("approval_denied"),
                 Answer::Expired => Some("approval_expired"),
@@ -349,7 +349,7 @@ async fn admit(
                 });
                 return Err(Stop::Blocked(reason));
             }
-            let again = core.decide_approved(scope, &request, proxy_ref, &asked);
+            let again = core.decide(scope, &request, proxy_ref, true);
             if again.action != Verdict::Allow {
                 rec.decision = Some(again);
                 return Err(Stop::Blocked("policy_denied"));
@@ -408,7 +408,7 @@ fn connected(
             .upstream
             .as_ref()
             .map(|_| (request.destination.host.as_str(), request.destination.port));
-        rec.decision = Some(core.decide(scope, &request, proxy).recorded());
+        rec.decision = Some(core.decide(scope, &request, proxy, false).recorded());
     }
     let Some(mut guard) = admitted.guard else {
         return false;

@@ -4,7 +4,7 @@
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -14,7 +14,7 @@ use crate::policy::addresses::parse_ip;
 use crate::policy::destinations::Destination;
 use crate::policy::{
     Context, Decision, LocalService, Policy, Request, Source, Verdict, deny_before_lookup,
-    evaluate, evaluate_handoff, parse_policy, should_close,
+    evaluate, evaluate_handoff, parse_policy,
 };
 
 /// Questions waiting for the user at once, and per scope. Past either, a connection that would
@@ -24,9 +24,6 @@ pub const MAX_PENDING: usize = 64;
 pub const MAX_PENDING_PER_SCOPE: usize = 8;
 /// How long a connection is held for an answer. Clients time out by themselves around then.
 pub const APPROVAL_WAIT: Duration = Duration::from_secs(60);
-/// An answer grants a one-time approval that the connection it was asked for uses at once; it
-/// expires soon after in case nothing does.
-const APPROVAL_TTL_MS: i64 = 10_000;
 
 /// The rules the app applies. `policy` is None until the app sends rules, and when it has none
 /// it may apply: everything but local services is then denied.
@@ -39,6 +36,8 @@ pub struct Rules {
 /// What it takes to decide an open connection again. Only scopes that enforce keep one.
 pub struct Guard {
     pub request: Request,
+    /// Opened because the user allowed it once. It then stays open when no rule allows it any
+    /// more: the approval was for that operation, until it ends. A deny rule still closes it.
     pub approved: bool,
     pub local_services: Arc<Vec<LocalService>>,
     pub proxy: Option<(String, u16)>,
@@ -73,29 +72,19 @@ pub struct Waiting {
     tx: oneshot::Sender<Answer>,
 }
 
-fn guard_context<'a>(rules: &'a Rules, g: &'a Guard) -> Context<'a> {
-    Context {
+// The decision that closes or refuses a connection under these rules, if they deny it.
+fn denies(rules: &Rules, g: &Guard) -> Option<Decision> {
+    let ctx = Context {
         local_services: &g.local_services,
         host_addresses: &rules.host,
-        approvals: None,
-        now: now_ms(),
+        approved: g.approved,
         proxy: g.proxy.as_ref().map(|(h, p)| (h.as_str(), *p)),
-    }
-}
-
-fn closes(rules: &Rules, g: &Guard) -> bool {
-    should_close(
-        rules.policy.as_ref(),
-        &g.request,
-        g.approved,
-        &mut guard_context(rules, g),
-    )
-}
-
-pub fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
+    };
+    let decision = evaluate(rules.policy.as_ref(), &g.request, &ctx);
+    (decision.action != Verdict::Allow).then_some(Decision {
+        action: Verdict::Deny,
+        ..decision
+    })
 }
 
 impl Core {
@@ -130,7 +119,7 @@ impl Core {
         for live in self.active.lock().unwrap().values() {
             let guard = live.guard.lock().unwrap();
             let Some(g) = guard.as_ref() else { continue };
-            if closes(&rules, g) {
+            if denies(&rules, g).is_some() {
                 live.cancel.notify_one();
             }
         }
@@ -138,20 +127,11 @@ impl Core {
 
     /// The decision that refuses a connection under the rules as they are now, if they deny it.
     pub fn denies_now(&self, g: &Guard) -> Option<Decision> {
-        let rules = Arc::clone(&self.rules.read().unwrap());
-        closes(&rules, g).then(|| {
-            let mut ctx = guard_context(&rules, g);
-            Decision {
-                action: Verdict::Deny,
-                ..evaluate(rules.policy.as_ref(), &g.request, &mut ctx)
-            }
-        })
+        denies(&self.rules.read().unwrap(), g)
     }
 
-    /// A launch ended: its approvals go, and its waiting questions end, so neither can pass to
-    /// whatever runs next.
+    /// A launch ended: its waiting questions end, so none can pass to whatever runs next.
     pub(crate) fn end_launch(&self, scope: &str) {
-        self.approvals.lock().unwrap().revoke_launch(scope);
         // Dropping the sender ends the wait as Closed.
         self.pending.lock().unwrap().retain(|_, w| w.scope != scope);
     }
@@ -180,13 +160,12 @@ impl Core {
         let rules = Arc::clone(&self.rules.read().unwrap());
         match kind {
             "connection" => {
-                let mut ctx = Context {
+                let ctx = Context {
                     host_addresses: &rules.host,
-                    now: now_ms(),
                     ..Context::default()
                 };
                 Ok(match Request::from_json(request) {
-                    Ok(request) => evaluate(rules.policy.as_ref(), &request, &mut ctx),
+                    Ok(request) => evaluate(rules.policy.as_ref(), &request, &ctx),
                     Err(_) => Decision::invalid(),
                 })
             }
@@ -195,66 +174,35 @@ impl Core {
         }
     }
 
-    /// Decides a connection with the rules as they are now. No approval is used: one exists
-    /// only for the connection it was asked for, which `decide_approved` decides.
+    /// Decides a connection with the rules as they are now. `approved` is for the connection the
+    /// user has just allowed once, and only for it: the rules may have changed while the user read
+    /// the prompt, and a deny rule still wins.
     pub fn decide(
         &self,
         scope: &ScopeInfo,
         request: &Request,
         proxy: Option<(&str, u16)>,
+        approved: bool,
     ) -> Decision {
         let rules = Arc::clone(&self.rules.read().unwrap());
-        let mut ctx = Context {
+        let ctx = Context {
             local_services: &scope.local_services,
             host_addresses: &rules.host,
-            approvals: None,
-            now: now_ms(),
+            approved,
             proxy,
         };
-        evaluate(rules.policy.as_ref(), request, &mut ctx)
+        evaluate(rules.policy.as_ref(), request, &ctx)
     }
 
     /// The deny a name gets before it is looked up, if its addresses cannot change it.
     pub fn deny_before_lookup(&self, scope: &ScopeInfo, request: &Request) -> Option<Decision> {
         let rules = Arc::clone(&self.rules.read().unwrap());
-        let mut ctx = Context {
+        let ctx = Context {
             local_services: &scope.local_services,
             host_addresses: &rules.host,
-            approvals: None,
-            now: now_ms(),
-            proxy: None,
+            ..Context::default()
         };
-        deny_before_lookup(rules.policy.as_ref(), request, &mut ctx)
-    }
-
-    /// Decides a connection again after the user allowed it once: grants the approval and
-    /// decides in one step, so the approval is used by this connection and no other. The rules
-    /// may have changed while the user read the prompt; a deny rule still wins.
-    pub fn decide_approved(
-        &self,
-        scope: &ScopeInfo,
-        request: &Request,
-        proxy: Option<(&str, u16)>,
-        approved: &Destination,
-    ) -> Decision {
-        let rules = Arc::clone(&self.rules.read().unwrap());
-        let mut approvals = self.approvals.lock().unwrap();
-        let now = now_ms();
-        let granted = approvals.grant(&scope.source, approved, now + APPROVAL_TTL_MS);
-        let mut ctx = Context {
-            local_services: &scope.local_services,
-            host_addresses: &rules.host,
-            approvals: Some(&mut approvals),
-            now,
-            proxy,
-        };
-        let decision = evaluate(rules.policy.as_ref(), request, &mut ctx);
-        if decision.approval.is_none()
-            && let Some(id) = granted
-        {
-            approvals.consume(&id);
-        }
-        decision
+        deny_before_lookup(rules.policy.as_ref(), request, &ctx)
     }
 
     /// Holds a connection while the app asks the user, and returns the answer. Only the app can
