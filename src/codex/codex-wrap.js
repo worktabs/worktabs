@@ -67,44 +67,37 @@ const TOKEN_ENV = 'WORKTABS_AGENT_MCP_TOKEN';
 const KEY_ENV = 'WORKTABS_CODEX_MCP_KEY';
 const KEY_ENVS = ['WORKTABS_CLAUDE_MCP_KEY', KEY_ENV];
 
-// Asks the app for Codex's local MCP token. Resolves with the token and the arguments to put
-// before app-server, or null: the agent is off, or the app does not answer in time.
-/** @param {string} procId @returns {Promise<{ token: string, args: string[] } | null>} */
-function agentToken(procId, route = 'agent-token') {
+// Posts to a route of the app's hook server. Resolves however it goes, with what `read` makes of
+// the answer or null.
+/** @param {string} route @param {object} body @param {string} procId @param {Record<string, string>} [headers]
+ *  @param {(res: http.IncomingMessage, resolve: (value?: any) => void) => void} [read] @returns {Promise<any>} */
+function post(route, body, procId, headers = {}, read = (res, resolve) => { res.resume(); res.on('end', resolve); }) {
   const { WORKTABS_HOOK_URL: url, WORKTABS_HOOK_TOKEN: token, WORKTABS_TAB_ID: tab } = process.env;
   if (!url || !token || !tab) return Promise.resolve(null);
   return new Promise((resolve) => {
     const req = http.request(new URL(route, url), {
       method: 'POST', timeout: 2000,
-      headers: { 'Content-Type': 'application/json', 'X-Wrapper-Token': token, 'X-Wrapper-Tab': tab, 'X-Wrapper-Proc': procId,
-        'X-Agent-Key': process.env[KEY_ENV] || '' },
-    }, (res) => {
-      let text = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => { if (text.length < 64 * 1024) text += chunk; });
-      res.on('end', () => {
-        const [value, ...args] = text.split('\n');
-        resolve(res.statusCode === 200 && /^[0-9a-f]{64}$/.test(value) ? { token: value, args } : null);
-      });
-      res.on('error', () => resolve(null));
-    });
+      headers: { 'Content-Type': 'application/json', 'X-Wrapper-Token': token, 'X-Wrapper-Tab': tab, 'X-Wrapper-Proc': procId, ...headers },
+    }, (res) => read(res, resolve));
     req.on('error', () => resolve(null));
     req.on('timeout', () => req.destroy());
-    req.end(JSON.stringify({ agent: 'codex' }));
+    req.end(JSON.stringify(body));
   });
 }
 
-function post(event, procId) {
-  const { WORKTABS_HOOK_URL: url, WORKTABS_HOOK_TOKEN: token, WORKTABS_TAB_ID: tab } = process.env;
-  if (!url || !token || !tab) return Promise.resolve();
-  return new Promise((resolve) => {
-    const req = http.request(new URL('/codex', url), {
-      method: 'POST', timeout: 2000,
-      headers: { 'Content-Type': 'application/json', 'X-Wrapper-Token': token, 'X-Wrapper-Tab': tab, 'X-Wrapper-Proc': procId },
-    }, (res) => { res.resume(); res.on('end', resolve); });
-    req.on('error', resolve);
-    req.on('timeout', () => req.destroy());
-    req.end(JSON.stringify(event));
+// Asks the app for Codex's local MCP token. Resolves with the token and the arguments to put
+// before app-server, or null: the agent is off, or the app does not answer in time.
+/** @param {string} procId @returns {Promise<{ token: string, args: string[] } | null>} */
+function agentToken(procId, route = 'agent-token') {
+  return post(route, { agent: 'codex' }, procId, { 'X-Agent-Key': process.env[KEY_ENV] || '' }, (res, resolve) => {
+    let text = '';
+    res.setEncoding('utf8');
+    res.on('data', (chunk) => { if (text.length < 64 * 1024) text += chunk; });
+    res.on('end', () => {
+      const [value, ...args] = text.split('\n');
+      resolve(res.statusCode === 200 && /^[0-9a-f]{64}$/.test(value) ? { token: value, args } : null);
+    });
+    res.on('error', () => resolve(null));
   });
 }
 
@@ -207,7 +200,8 @@ function bridge(WebSocket, file, input, output, observer) {
   });
 }
 
-async function run({ binary, args, input = process.stdin, output = process.stdout, error = process.stderr, send = post, deliveryKey = undefined,
+async function run({ binary, args, input = process.stdin, output = process.stdout, error = process.stderr,
+  send = (event, id) => post('/codex', event, id), deliveryKey = undefined,
   procId = String(process.pid), token = agentToken, ssh = process.env, WebSocket = undefined }) {
   const events = eventQueue((event) => send(event, procId));
   const observer = new CodexObserver(events.push, events.push, !!deliveryKey);
