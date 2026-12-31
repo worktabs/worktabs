@@ -342,6 +342,19 @@ test('a change left after its save failed is asked about when the file changes a
   assert.equal(store.current().policy.mode, 'offline');
 });
 
+test('a version whose copy can be neither saved nor read does not apply later on its own', async (t) => {
+  const { file, trustedFile, store, asked } = confirmedStrict(t, [() => 0, () => 1]);
+  fs.writeFileSync(file, OFFLINE);
+  store.load();
+  // As while another program holds the copy without sharing it.
+  refuse(t, 'renameSync', trustedFile);
+  unreadable(t, trustedFile, () => true);
+  await store.review();
+  assert.equal(asked.length, 2);
+  assert.equal(store.load().status, 'changed');
+  assert.equal(store.current().policy.mode, 'strict');
+});
+
 test('the first rules stay blocked while they cannot be saved', async (t) => {
   const { file, trustedFile } = setup(t);
   fs.writeFileSync(file, STRICT);
@@ -520,15 +533,19 @@ test('only the version that was checked is saved, though the file is replaced me
   await store.review();
   assert.equal(JSON.parse(real(trustedFile, 'utf8')).text, OFFLINE);
   assert.equal(store.current().policy.mode, 'offline');
+  assert.equal(store.current().text, OFFLINE);
   assert.equal(store.current().status, 'changed');
   assert.deepEqual(asked.map(options => options.message), ['Apply the changed outbound rules?', 'Apply the changed outbound rules?']);
 });
 
 test('the text to add a rule to is the applied one, also while the copy cannot be read', (t) => {
-  const { file, trustedFile, store } = confirmedStrict(t, []);
+  const { file, trustedFile, store, nextStart } = confirmedStrict(t, []);
+  const restarted = nextStart();
+  restarted.load();
   let held = true;
   unreadable(t, trustedFile, () => held);
   assert.equal(store.text(), STRICT);
+  assert.equal(restarted.text(), STRICT);
   // Both files restored from a backup, and not looked at yet: a rule is added to those.
   held = false;
   const other = setup(t);
