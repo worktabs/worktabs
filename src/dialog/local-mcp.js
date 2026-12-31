@@ -29,11 +29,10 @@ function mcpVisibleText(visible) {
   return t('{repositories} repositories · {workspaces} workspaces · {conversations} conversations', visible);
 }
 
-const localMcp = {
+// What the page keeps while the dialog is open.
+const emptyLocalMcp = () => ({
   /** @type {McpState | null} */
   state: null,
-  /** @type {HTMLElement} */
-  root: /** @type {HTMLElement} */ (document.getElementById('settings-mcp')),
   /** Tokens issued while this dialog is open, by client ID. */
   tokens: new Map(),
   /** Which agent's settings file the setup help of a client shows, by client ID: none for any other program.
@@ -53,6 +52,11 @@ const localMcp = {
   pasting: new Set(),
   /** @type {string | null} */
   error: null,
+});
+
+const localMcp = {
+  ...emptyLocalMcp(),
+  root: /** @type {HTMLElement} */ (document.getElementById('settings-mcp')),
   run: 0,
   /** Changes whose reply has not come yet. */
   changes: 0,
@@ -62,15 +66,7 @@ const localMcp = {
 };
 
 function resetLocalMcp() {
-  localMcp.state = null;
-  localMcp.tokens.clear();
-  localMcp.setupKind.clear();
-  localMcp.setupOpen.clear();
-  localMcp.results.clear();
-  localMcp.pasting.clear();
-  localMcp.editing = null;
-  localMcp.adding = null;
-  localMcp.error = null;
+  Object.assign(localMcp, emptyLocalMcp());
   localMcp.run++;
   localMcp.root.replaceChildren();
 }

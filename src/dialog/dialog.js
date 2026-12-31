@@ -45,34 +45,28 @@ const buttonsEl = document.getElementById('buttons');
 // answered.
 let shown = null;
 
+// The forms that take the box's place, by the kind of dialog.
+const FORMS = {
+  worktree: { show: showAddForm, hide: hideAddForm, key: addFormKey },
+  clone: { show: showCloneForm, hide: hideCloneForm, key: cloneFormKey },
+  settings: { show: showSettingsForm, hide: hideSettingsForm, key: settingsFormKey },
+};
+
+/** @param {string} [kept] The kind whose form stays as it is. */
+function hideForms(kept) {
+  for (const [kind, { hide }] of Object.entries(FORMS)) if (kind !== kept) hide();
+}
+
 function show(dialog) {
   if (shown && shown.id === dialog.id) return;
   shown = dialog;
   backdropEl.hidden = false;
-  if (dialog.kind === 'worktree') {
+  hideForms(dialog.kind);
+  if (dialog.kind in FORMS) {
     boxEl.hidden = true;
-    hideCloneForm();
-    hideSettingsForm();
-    showAddForm(dialog);
+    FORMS[dialog.kind].show(dialog);
     return;
   }
-  if (dialog.kind === 'clone') {
-    boxEl.hidden = true;
-    hideAddForm();
-    hideSettingsForm();
-    showCloneForm(dialog);
-    return;
-  }
-  if (dialog.kind === 'settings') {
-    boxEl.hidden = true;
-    hideAddForm();
-    hideCloneForm();
-    showSettingsForm(dialog);
-    return;
-  }
-  hideAddForm();
-  hideCloneForm();
-  hideSettingsForm();
   boxEl.className = `box ${dialog.type}`;
   iconEl.replaceChildren();
   for (const [tag, attributes] of DIALOG_ICONS[dialog.type] || []) {
@@ -113,9 +107,7 @@ function answer(response) {
   const checked = checkboxEl.checked;
   shown = null;
   boxEl.hidden = true;
-  hideAddForm();
-  hideCloneForm();
-  hideSettingsForm();
+  hideForms();
   requestAnimationFrame(() => setTimeout(() => window.host.answer(id, response, checked)));
 }
 
@@ -133,16 +125,8 @@ window.addEventListener(
   'keydown',
   (event) => {
     if (!shown) return;
-    if (shown.kind === 'worktree') {
-      addFormKey(event);
-      return;
-    }
-    if (shown.kind === 'clone') {
-      cloneFormKey(event);
-      return;
-    }
-    if (shown.kind === 'settings') {
-      settingsFormKey(event);
+    if (shown.kind in FORMS) {
+      FORMS[shown.kind].key(event);
       return;
     }
     const list = controls();
