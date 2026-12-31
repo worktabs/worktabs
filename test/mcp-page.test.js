@@ -263,7 +263,7 @@ async function openForm(t) {
     box.checked = !box.checked;
     box.dispatchEvent({ type: 'change' });
     await new Promise(setImmediate);
-    // What the page left to a timer.
+    // A focus set from a zero timer would show by now.
     await new Promise(setImmediate);
     assert.equal(settings.status().agents.claude.enabled, box.checked);
   };
