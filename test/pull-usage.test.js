@@ -329,12 +329,12 @@ test('the page reads each field of the rows where pullRows puts it', async (t) =
   ]);
   const summary = (/** @type {any} */ pulls, /** @type {string} */ scope) => {
     const { merged, tiles, repos } = pullModel.summarize(pulls, '2026-12-20', { scope });
-    return { merged: merged.map((item) => [item.number, item.tokens, item.rounds]), inside: tiles.inside, outside: tiles.outside, repos: repos.map((item) => [item.name, item.count]) };
+    return { merged: merged.map((item) => [item.number, item.tokens, item.rounds]), outside: tiles.outside, share: tiles.outsideShare, repos: repos.map((item) => [item.name, item.count]) };
   };
   // PR 10 has all its 43 tokens; the period has the 1 on its merge day, and those in no PR.
-  assert.deepEqual(summary(sent, 'all'), { merged: [[10, 43, 3]], inside: 1, outside: 12, repos: [['app', 1], [null, 0]] });
-  assert.deepEqual(summary(sent, 'repo'), { merged: [[10, 43, 3]], inside: 1, outside: 4, repos: [['app', 1]] });
-  assert.deepEqual(summary(sent, 'worktree'), { merged: [[10, 1, 1]], inside: 1, outside: 4, repos: [['app', 1]] });
+  assert.deepEqual(summary(sent, 'all'), { merged: [[10, 43, 3]], outside: 12, share: 12 / 13, repos: [['app', 1], [null, 0]] });
+  assert.deepEqual(summary(sent, 'repo'), { merged: [[10, 43, 3]], outside: 4, share: 4 / 5, repos: [['app', 1]] });
+  assert.deepEqual(summary(sent, 'worktree'), { merged: [[10, 1, 1]], outside: 4, share: 4 / 5, repos: [['app', 1]] });
   // Rows without a count of fix rounds add none.
   const uncounted = { ...sent, rows: sent.rows.map((/** @type {any[]} */ row) => row.slice(0, 5)) };
   assert.deepEqual(summary(uncounted, 'all').merged, [[10, 43, 0]]);

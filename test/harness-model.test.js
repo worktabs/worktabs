@@ -208,7 +208,7 @@ test('instruction files show how they load, who read them, and their sources', (
   assert.deepEqual(agents.from, { 'CLAUDE.md': 2 });
   // Linked, not imported, and never loaded: it is marked.
   const notes = cards['ctx:docs/notes.md'];
-  assert.deepEqual([notes.style, notes.warn, notes.linkedFrom], ['unused', true, 'CLAUDE.md']);
+  assert.deepEqual([notes.style, notes.warn], ['unused', true]);
   // Loaded but not in the design: auto memory.
   const memory = cards['ctx:~/.claude/projects/x/memory/MEMORY.md'];
   assert.deepEqual([memory.style, memory.scope, memory.how], ['undeclared', 'memory', 'memory']);
@@ -265,7 +265,7 @@ test('potential matches and silent results do not raise findings or imply execut
 test('hooks count possible matches since they were added', () => {
   const cards = byId(buildHarness(harness(), 7, NOW));
   const stop = cards['hook:Stop\tnode check.js\trepo\t'];
-  assert.deepEqual([stop.runs, stop.blocked, stop.expected.n, stop.expected.complete], [5, 1, 6, true]);
+  assert.deepEqual([stop.executions, stop.blocked, stop.expected.n], [5, 1, 6]);
   const fmt = cards['hook:PostToolUse\tnode fmt.js\trepo\tEdit|Write'];
   assert.equal(fmt.expected.n, 6, 'Edit 3 and Edit 2 and Write 1');
   assert.deepEqual(fmt.expected.parts, [['Edit', 5], ['Write', 1]]);
@@ -282,7 +282,7 @@ test('the findings point at their cards', () => {
   const types = view.findings.map((f) => f.type);
   assert.equal(types[0], 'subagents-reload', 'the subagents reloading the instructions come first');
   assert.deepEqual(view.findings[0], { kind: 'warn', type: 'subagents-reload', id: null, agents: 2, loads: 1, tokens: 2000 });
-  assert.ok(types.includes('link-not-import'));
+  assert.equal(view.findings.find((f) => f.type === 'link-not-import').from, 'CLAUDE.md');
   assert.ok(types.includes('loaded-and-read'));
   assert.deepEqual(view.findings.filter((f) => f.type === 'hook-problem'), [
     { kind: 'warn', type: 'hook-problem', id: 'hook:Stop\tnode check.js\trepo\t', event: 'Stop', name: 'check.js', blocked: 1, failed: 0 },

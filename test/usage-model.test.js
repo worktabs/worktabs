@@ -78,14 +78,14 @@ test('Usage, Time and PRs share inclusive periods and scope flags', () => {
         assert.equal(usage.keys[0], monthly ? first.slice(0, 7) : first, label);
         assert.equal(usage.keys.at(-1), monthly ? today.slice(0, 7) : today, label);
         assert.deepEqual(time.keys, usage.keys, label);
-        assert.deepEqual(prs.keys, monthly ? usage.keys : [first], label);
+        assert.deepEqual(prs.keys, usage.keys, label);
         assert.equal(prs.columns.length, monthly ? 12 : 0, label);
         const visible = included.includes(flags);
         assert.equal(usage.tiles.recent.total, visible ? 3 : 0, label);
         assert.equal(time.tiles.work, visible ? 3 : 0, label);
         // The PR merged on the first day includes earlier work. Only one token falls in the period.
         assert.deepEqual(prs.merged.map(pull => pull.tokens), visible ? [43] : [], label);
-        assert.equal(prs.tiles.inside, visible ? 1 : 0, label);
+        assert.equal(prs.tiles.outsideShare, visible ? 2 / 3 : null, label);
         assert.equal(prs.tiles.outside, visible ? 2 : 0, label);
       }
     }
@@ -501,8 +501,8 @@ test('the PR view counts merged PRs of the period with all their tokens, and the
   const daily = pullModel.summarize(pulls, '2026-12-20');
   assert.deepEqual(daily.merged.map((pull) => [pull.number, pull.tokens, pull.name]), [[12, 4_000_000, 'app'], [3, 2_000_000, 'lib']]);
   assert.deepEqual(daily.tiles, {
-    count: 2, median: 3_000_000, max: 4_000_000, outside: 1_000_000, outsideShare: 1 / 6, inside: 5_000_000, insideShare: 5 / 6,
-    rounds: 4, roundsKnown: 1, ci: 2, pushes: 5,
+    count: 2, median: 3_000_000, max: 4_000_000, outside: 1_000_000, outsideShare: 1 / 6,
+    rounds: 4, roundsKnown: 1,
   });
   // Rework not known stays null, never 0.
   assert.deepEqual(daily.merged.map((pull) => [pull.number, pull.rounds, pull.ci, pull.pushes]), [[12, 4, 2, 5], [3, null, 0, null]]);
@@ -530,7 +530,7 @@ test('the PR view counts merged PRs of the period with all their tokens, and the
   const empty = pullModel.summarize({ ...pulls, rows: [], list: [] }, '2026-12-20');
   assert.equal(empty.empty, true);
   assert.deepEqual([empty.tiles.median, empty.tiles.max, empty.tiles.outsideShare], [null, null, null]);
-  assert.deepEqual([empty.tiles.rounds, empty.tiles.ci, empty.tiles.pushes], [null, null, null]);
+  assert.equal(empty.tiles.rounds, null);
   // The worktree scope sums its own rows' fix rounds; the monthly period has PR 5's 0.
   assert.equal(pullModel.summarize(pulls, '2026-12-20', { scope: 'worktree' }).merged[0].rounds, 4);
   assert.equal(monthly.merged.find((pull) => pull.number === 5).rounds, 0);
