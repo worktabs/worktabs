@@ -20,7 +20,7 @@ function setup(overrides = {}, { config: configOverrides = {}, list = [], ghqDis
   const calls = [];
   const opened = [];
   let current = null;
-  const config = { repoSources: ['ghq'], repos: [], hiddenGithubOwners: [], ...configOverrides };
+  const config = { repoSources: ['ghq'], repos: [], githubHosts: [], hiddenGithubOwners: [], ...configOverrides };
   const repositories = {
     owned: [repo],
     ghqDistros: new Map(ghqDistros),
