@@ -256,8 +256,8 @@ test('a rule saved from the Security view applies as Worktabs’ own change, nev
   assert.equal(fs.existsSync(other.file), false);
 });
 
-// Fails one call of `fs` for one file. ENOSPC, because replaceFileSync waits and tries again
-// after EPERM, EACCES or EBUSY on Windows.
+// Fails every call of one `fs` function for one file. ENOSPC, because replaceFileSync waits and
+// tries again after EPERM, EACCES or EBUSY on Windows.
 function refuse(t, name, file) {
   const real = fs[name];
   return t.mock.method(fs, name, (...args) => {
@@ -273,7 +273,6 @@ function answering(answers) {
   return { asked, ask: async (options) => { asked.push(options); return { response: answers[asked.length - 1]() }; } };
 }
 
-// A store that applied STRICT.
 function confirmedStrict(t, answers) {
   const { file, trustedFile, make, asked: askedAtNextStart } = setup(t);
   fs.writeFileSync(file, STRICT);
@@ -464,7 +463,6 @@ test('a removed file does not return to the defaults while the trusted copy cann
   assert.equal(store.current().policy.mode, 'monitor');
 });
 
-// Fails reads of one file while `refused()` says so.
 function unreadable(t, file, refused) {
   const real = fs.readFileSync;
   t.mock.method(fs, 'readFileSync', (...args) => {

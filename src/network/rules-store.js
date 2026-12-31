@@ -164,8 +164,8 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
     : t('Until then, Worktabs keeps the outbound rules it applied last.');
 
   /**
-   * Applies the version the user confirmed. A failure to save it is shown, and the user can try
-   * again. Otherwise the version counts as declined.
+   * Applies the version the user confirmed. A failure to save it is shown with the choice to try
+   * again. Not doing so counts as declining the version.
    * @param {string} key
    * @param {boolean} removed
    */
