@@ -129,6 +129,39 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
     return true;
   }
 
+  /** What applies while the pending version does not, for the dialogs. */
+  const untilThen = () => state.policy === null
+    ? t('Until then, Worktabs blocks connections other than the tabs’ own local services.')
+    : t('Until then, Worktabs keeps the outbound rules it applied last.');
+
+  /**
+   * Applies the version the user confirmed. A failure to save it is shown, and the user can try
+   * again. Otherwise the version counts as declined.
+   * @param {string} key
+   * @param {boolean} removed
+   */
+  async function apply(key, removed) {
+    for (;;) {
+      try {
+        if (!confirm(key)) log('outbound rules: the file changed again before it was confirmed');
+        return;
+      } catch (error) {
+        const { message } = /** @type {Error} */ (error);
+        log(`outbound rules: ${message}`);
+        const { response } = await ask({
+          type: 'warning',
+          message: removed ? t('The default outbound rules were not applied') : t('The changed outbound rules were not applied'),
+          detail: `${removed
+            ? t('Worktabs could not remove its copy of the rules applied before, so the defaults do not apply yet.')
+            : t('Worktabs could not save its copy of the rules, so the change does not apply yet.')} ${untilThen()}\n\n${message}`,
+          buttons: [t('Try again'), t('Not now')],
+          defaultId: 0, cancelId: 1,
+        });
+        if (response !== 0) return;
+      }
+    }
+  }
+
   /**
    * Asks the user about the pending version once. A declined change is asked about again only
    * when the file changes again.
@@ -140,13 +173,10 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
     asking = true;
     try {
       const pending = /** @type {NonNullable<RulesState['pending']>} */ (state.pending);
-      const blocked = state.policy === null
-        ? t('Until then, Worktabs blocks connections other than the tabs’ own local services.')
-        : t('Until then, Worktabs keeps the outbound rules it applied last.');
       if (pending.status === 'invalid') {
         const problems = pending.errors.slice(0, MAX_ERRORS_SHOWN).map(error => `${error.path}: ${error.message}`);
         if (pending.errors.length > MAX_ERRORS_SHOWN) problems.push(t('And {count} more.', { count: pending.errors.length - MAX_ERRORS_SHOWN }));
-        await ask({ type: 'warning', message: t('The outbound rules file has problems'), detail: `${problems.join('\n')}\n\n${t('Worktabs did not apply any of it.')} ${blocked}`, buttons: [t('OK')] });
+        await ask({ type: 'warning', message: t('The outbound rules file has problems'), detail: `${problems.join('\n')}\n\n${t('Worktabs did not apply any of it.')} ${untilThen()}`, buttons: [t('OK')] });
       } else {
         const removed = pending.digest === null;
         const { response } = await ask({
@@ -154,11 +184,11 @@ function createRulesStore({ file, trustedFile, ask, log = () => {}, changed = ()
           message: removed ? t('Use the default outbound rules?') : t('Apply the changed outbound rules?'),
           detail: `${removed
             ? t('The outbound rules file was removed outside Worktabs. Programs running as you can change it, so Worktabs asks before it returns to the defaults.')
-            : t('The outbound rules file changed outside Worktabs. Programs running as you can change it, so Worktabs asks before it applies the change.')} ${blocked}`,
+            : t('The outbound rules file changed outside Worktabs. Programs running as you can change it, so Worktabs asks before it applies the change.')} ${untilThen()}`,
           buttons: [removed ? t('Use the defaults') : t('Apply'), t('Not now')],
           defaultId: 1, cancelId: 1,
         });
-        if (response === 0 && !confirm(key)) log('outbound rules: the file changed again before it was confirmed');
+        if (response === 0) await apply(key, removed);
       }
     } finally {
       asking = false;
