@@ -86,6 +86,15 @@ test('a destination listed before is refused once the request no longer sees its
   assert.deepEqual(sent, []);
 });
 
+test('a message is reviewed only once the exclusions are looked up', async t => {
+  const { delivery, send, args } = await fixture(t, 'claude');
+  assert.equal((await send.run(args)).status, 'review_required');
+  delivery.settled = async () => { delivery.read = () => ({ port: 3000, clients: [{ ...client, workspaces: [] }] }); };
+  delivery.ask = async () => assert.fail('asked about an excluded folder');
+  await delivery.review('tab', 'session');
+  assert.deepEqual(await send.run(args), { status: 'unavailable' });
+});
+
 test('a list explains the first obstacle to delivery without exposing a destination', async t => {
   for (const [reason, change] of [
     ['tab_not_running', f => { f.tab.server = 'sleeping'; f.sessions.procEnded('42'); }],

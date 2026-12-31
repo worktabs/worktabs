@@ -725,13 +725,23 @@ for (const [excluded, reports] of [['another folder', 1], ['the child through a 
   const grants = JSON.parse(fs.readFileSync(file, 'utf8'));
   const exclude = path.join(dir, 'secret');
   if (!reports) fs.symlinkSync(folders.kid, exclude, 'junction');
+  // Slower than the rest of the delivery.
+  const { realpath } = fs.promises;
+  t.mock.method(fs.promises, 'realpath', async folder => {
+    if (folder === exclude) await new Promise(resolve => setTimeout(resolve, 100));
+    return realpath(folder);
+  });
   grants.agents.codex.access.exclude = [exclude];
   fs.writeFileSync(file, JSON.stringify(grants));
   router.replies.schedule();
   await new Promise(setImmediate);
   sessions.handleCodex('b', { threadId: 'boss', turnId: 'turn-1', state: 'done', outcome: 'completed', cwd: folders.boss }, '100');
   router.replies.schedule();
-  for (let i = 0; i < 100 && ['queued', 'sending'].includes(reply().state); i++) await new Promise(resolve => setTimeout(resolve, 10));
+  await new Promise(setImmediate);
+  for (let i = 0; i < 100 && router.replies.busy.size; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  // As the next change of a session does.
+  router.replies.schedule();
+  await new Promise(setImmediate);
   assert.deepEqual([reply().state, sent.length], [reports ? 'delivered' : 'revoked', reports]);
 });
 

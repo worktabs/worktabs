@@ -279,9 +279,9 @@ test('a request with a wrong token looks up no excluded folder', async t => {
 test('the first request after an edit by hand sees no excluded tab, however the path is spelled', async t => {
   const token = 'ab'.repeat(32);
   const dir = fs.realpathSync.native(tempDir(t));
-  const [secret, api, alias, stuck] = ['secret', 'api', 'alias', 'stuck'].map(name => path.join(dir, name));
+  const [secret, api, alias, other, stuck] = ['secret', 'api', 'alias', 'other', 'stuck'].map(name => path.join(dir, name));
   for (const folder of [secret, api]) fs.mkdirSync(folder);
-  fs.symlinkSync(secret, alias, 'junction');
+  for (const link of [alias, other]) fs.symlinkSync(secret, link, 'junction');
   const tabs = new Map([secret, api].map(folder => [folder, { id: folder, folder, repo: folder, root: folder, server: 'running' }]));
   const file = path.join(dir, 'local-mcp.json');
   const probe = http.createServer().listen(0, '127.0.0.1');
@@ -303,6 +303,12 @@ test('the first request after an edit by hand sees no excluded tab, however the 
   assert.deepEqual(await list(), ['api', 'secret']);
   save([alias]);
   assert.deepEqual(await list(), ['api']);
+  // Delivery waits for the lookup as well before it sends.
+  save([]);
+  assert.deepEqual(await list(), ['api', 'secret']);
+  save([other]);
+  await hooks.delivery.settled();
+  assert.deepEqual(hooks.delivery.read().clients[0].workspaces.map(scope => scope.alias), ['api']);
   // With no answer for the path, a request sees nothing, while a report on its way is not withdrawn.
   const { realpath } = fs.promises;
   t.mock.method(fs.promises, 'realpath', folder => folder === stuck ? new Promise(() => {}) : realpath(folder));
