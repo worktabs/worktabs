@@ -165,11 +165,6 @@ function taskEnds(text) {
   return ends;
 }
 
-// The IDs of the tasks whose end `text` reports.
-function endedTasks(text) {
-  return taskEnds(text).map((end) => end.id);
-}
-
 // The background task a tool result started, if any, and when it ends at the latest (null when
 // nothing limits it). Subagents are tracked by their own hooks, and a subagent's tasks report to
 // that subagent, so only the main agent's tasks count.
@@ -215,7 +210,9 @@ function claudeBackground(session, input, now) {
     const id = input.tool_input?.task_id;
     if (typeof id === 'string' && TASK_ID.test(id)) endBackground(session, [id]);
   }
-  if (input.hook_event_name === 'UserPromptSubmit' && !input.agent_id) endBackground(session, endedTasks(input.prompt));
+  if (input.hook_event_name === 'UserPromptSubmit' && !input.agent_id) {
+    endBackground(session, taskEnds(input.prompt).map((end) => end.id));
+  }
 }
 
 // The process that ran the tasks has gone, and the tasks went with it.
@@ -224,4 +221,4 @@ function resetBackground(session) {
   session.endedTasks = null;
 }
 
-module.exports = { nextState, claudeState, claudeChildren, childEnds, settleChildren, resetClaudeWork, taskEnds, endedTasks, endBackground, expireBackground, claudeBackground, resetBackground };
+module.exports = { nextState, claudeState, claudeChildren, childEnds, settleChildren, resetClaudeWork, taskEnds, endBackground, expireBackground, claudeBackground, resetBackground };

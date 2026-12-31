@@ -100,8 +100,8 @@ const {
   signedInHosts,
 } = require('./repos/github');
 const { checksUrl, mergedAtHead } = require('./repos/github-queries');
-const { HookServer, nextConversation } = require('./conversations/hooks');
-const { ConversationStore } = require('./conversations/conversation-store');
+const { HookServer } = require('./conversations/hooks');
+const { ConversationStore, nextConversation } = require('./conversations/conversation-store');
 const { RolloutProgress } = require('./conversations/activity-recovery');
 const { ClaudeObserver } = require('./conversations/claude-observer');
 const { HarnessRecord } = require('./harness/harness-record');
@@ -1699,7 +1699,7 @@ function dismissSubagent(tabId, sessionId, seq) {
   if (sessions.dismissSubagent(tabId, sessionId, seq)) pushState();
 }
 
-// Takes a conversation off the side bar's list. Its claude goes on (see SessionTracker.archive).
+// Takes a conversation off the side bar's list. Its claude goes on (see ConversationStore.archive).
 function archiveSession(tabId, sessionId) {
   if (sessions.archive(tabId, sessionId)) {
     syncActivity();

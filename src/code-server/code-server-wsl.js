@@ -232,7 +232,7 @@ class WslCodeServerManager extends InstanceManager {
     close?.();
   }
 
-  // A claude process in this distribution, as the SessionTracker names it: its pid alone
+  // A claude process in this distribution, as the ConversationStore names it: its pid alone
   // could be a process of Windows or of another distribution.
   procId(pid) {
     return `wsl:${this.distro}:${pid}`;

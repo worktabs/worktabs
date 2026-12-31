@@ -3,19 +3,14 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
-const { HookServer, SessionTracker, hookSettings, nextConversation, nextState } = require('../src/conversations/hooks');
+const { nextState } = require('../src/conversations/claude-events');
+const { HookServer, hookSettings } = require('../src/conversations/hooks');
 const { sessionRisks } = require('../src/conversations/session-risks');
-const { tempDir } = require('./support');
-const { ConversationStore } = require('../src/conversations/conversation-store');
+const { observedStore, tempDir } = require('./support');
+const { ConversationStore, nextConversation } = require('../src/conversations/conversation-store');
 
 function makeTracker() {
   return new ConversationStore();
-}
-
-function makeObserved(t) {
-  const tracker = new SessionTracker();
-  t.after(() => tracker.close());
-  return tracker;
 }
 
 // A hook input as claude sends it.
@@ -374,7 +369,7 @@ test('Claude rows are saved without runtime state, come back idle and archived a
 });
 
 test('poll ends the sessions whose processes have exited', async (t) => {
-  const tracker = makeObserved(t);
+  const tracker = observedStore(t);
   const changes = [];
   tracker.on('change', (tabId) => changes.push(tabId));
   tracker.handle('tab1', hook('UserPromptSubmit', { session_id: 'alive' }), String(process.pid));
@@ -388,7 +383,7 @@ test('poll ends the sessions whose processes have exited', async (t) => {
 });
 
 test('poll leaves processes of WSL alone, and endProc ends their sessions', async (t) => {
-  const tracker = makeObserved(t);
+  const tracker = observedStore(t);
   const changes = [];
   tracker.on('change', (tabId) => changes.push(tabId));
   tracker.handle('tab1', hook('UserPromptSubmit', { session_id: 'wsl' }), 'wsl:Ubuntu:4242');
@@ -406,7 +401,7 @@ test('poll leaves processes of WSL alone, and endProc ends their sessions', asyn
 test('the title comes from the transcript, a renamed one over the generated one', async (t) => {
   const dir = tempDir(t);
   const transcript = path.join(dir, 's1.jsonl');
-  const tracker = makeObserved(t);
+  const tracker = observedStore(t);
   tracker.handle('tab1', hook('UserPromptSubmit', { transcript_path: transcript }));
 
   fs.appendFileSync(transcript, `${JSON.stringify({ type: 'ai-title', aiTitle: 'Generated' })}\n`);
@@ -427,7 +422,7 @@ test('an interruption in the transcript makes a working session idle', async (t)
   const transcript = path.join(dir, 's1.jsonl');
   fs.writeFileSync(transcript, `${JSON.stringify({ type: 'user', text: '[Request interrupted by user] earlier' })}\n`);
   t.mock.timers.enable({ apis: ['Date'], now: 1000 });
-  const tracker = makeObserved(t);
+  const tracker = observedStore(t);
   const states = recordStates(tracker);
   tracker.handle('tab1', hook('UserPromptSubmit', { transcript_path: transcript }));
   // An interruption from before the turn does not count.

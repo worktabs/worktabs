@@ -3,6 +3,8 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { ClaudeObserver } = require('../src/conversations/claude-observer');
+const { ConversationStore } = require('../src/conversations/conversation-store');
 const { TabLifecycle } = require('../src/tabs/tab-lifecycle');
 
 // A new empty folder, removed after the test. The real path (on Windows, without 8.3 short
@@ -37,6 +39,14 @@ function makeRepo(dir, name = 'repo') {
 function runCheckOf(tabs, runs) {
   const lifecycle = Object.assign(new TabLifecycle({}), { tabs, runs });
   return (tab) => lifecycle.runCheck(tab);
+}
+
+// A store with the observer that polls its processes and reads its transcripts, until the test ends.
+function observedStore(t, options) {
+  const store = new ConversationStore(options);
+  const observer = new ClaudeObserver(store).start();
+  t.after(() => observer.stop());
+  return Object.assign(store, { poll: () => observer.poll() });
 }
 
 // A stand-in for a distribution's agent (wsl-agent.js) whose Linux paths are under `root` on this
@@ -89,4 +99,4 @@ function coreBinary() {
     .filter((file) => fs.existsSync(file)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
 }
 
-module.exports = { coreBinary, fakeAgent, git, inZone, makeRepo, runCheckOf, tempDir };
+module.exports = { coreBinary, fakeAgent, git, inZone, makeRepo, observedStore, runCheckOf, tempDir };

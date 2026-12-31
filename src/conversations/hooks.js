@@ -3,9 +3,7 @@ const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const fs = require('fs');
 const http = require('http');
-const { ConversationStore, PRIORITY, nextConversation } = require('./conversation-store');
-const { nextState } = require('./claude-events');
-const { ClaudeObserver } = require('./claude-observer');
+const { PRIORITY } = require('./conversation-values');
 
 const HOOK_EVENTS = [
   'SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest',
@@ -264,17 +262,4 @@ function hookSettings(url, command) {
   return { hooks };
 }
 
-// Existing callers can keep the combined API while new code attaches runtime observation
-// explicitly. State-only callers should construct ConversationStore instead.
-class SessionTracker extends ConversationStore {
-  constructor(options = {}) {
-    super(options);
-    this.observer = new ClaudeObserver(this, options.observer).start();
-  }
-  get timer() { return this.observer.timer; }
-  poll() { return this.observer.poll(); }
-  readTranscript(session, options) { return this.observer.readTranscript(session, options); }
-  close() { this.observer.stop(); }
-}
-
-module.exports = { HookServer, SessionTracker, RECORD_ONLY_EVENTS, hookSettings, nextConversation, nextState };
+module.exports = { HookServer, RECORD_ONLY_EVENTS, hookSettings };
