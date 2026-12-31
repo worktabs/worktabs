@@ -1,10 +1,10 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { mountReact } = require('./fixtures/react-tree');
-const { reactMountedProps } = require('../src/conversations/webview-react');
+const { reactAncestors, reactMountedProps } = require('../src/conversations/webview-react');
 const { visibleCodexThread } = require('../src/conversations/conversation-navigation');
 const { ConversationStore } = require('../src/conversations/conversation-store');
-const { SeenConversations, seenConversationIds, composerProps, shownConversation,
+const { SeenConversations, seenConversationIds, shownConversation,
   shownConversationScript, VISIBLE_CHAT_FRAMES_SCRIPT } = require('../src/conversations/seen-conversations');
 
 const conversations = [
@@ -33,10 +33,10 @@ const claudeProps = (id) => ({ session: { sessionId: { value: id }, isLoading: {
 
 test('webview reads the mounted composer after switching an already loaded conversation', () => {
   const tree = inputTree(claudeProps('new'), claudeProps('old'));
-  assert.equal(composerProps(tree.element)[0].session.sessionId.value, 'new');
-  assert.deepEqual(shownConversation('claude', tree.document, composerProps), { agent: 'claude', id: 'new' });
+  assert.equal(reactAncestors(tree.element)[0].session.sessionId.value, 'new');
+  assert.deepEqual(shownConversation('claude', tree.document, reactAncestors), { agent: 'claude', id: 'new' });
   tree.context.memoizedProps = claudeProps('next');
-  assert.deepEqual(shownConversation('claude', tree.document, composerProps), { agent: 'claude', id: 'next' });
+  assert.deepEqual(shownConversation('claude', tree.document, reactAncestors), { agent: 'claude', id: 'next' });
 });
 
 test('loading, failed, hidden, unknown, and ambiguous Claude composers keep unread results', () => {
@@ -44,30 +44,30 @@ test('loading, failed, hidden, unknown, and ambiguous Claude composers keep unre
     { session: { ...claudeProps('old').session, isLoading: { value: true } } },
     { session: { ...claudeProps('old').session, loadFailed: { value: true } } }]) {
     const tree = inputTree(props);
-    assert.equal(shownConversation('claude', tree.document, composerProps), null);
+    assert.equal(shownConversation('claude', tree.document, reactAncestors), null);
   }
   const tree = inputTree(claudeProps('one'));
   tree.element.checkVisibility = () => false;
-  assert.equal(shownConversation('claude', tree.document, composerProps), null);
-  assert.equal(shownConversation('claude', { querySelectorAll: () => [] }, composerProps), null);
+  assert.equal(shownConversation('claude', tree.document, reactAncestors), null);
+  assert.equal(shownConversation('claude', { querySelectorAll: () => [] }, reactAncestors), null);
   assert.equal(shownConversation('claude', { querySelectorAll: () => [inputTree(claudeProps('one')).element,
-    inputTree(claudeProps('two')).element] }, composerProps), null);
-  assert.deepEqual(composerProps({}), []);
+    inputTree(claudeProps('two')).element] }, reactAncestors), null);
+  assert.deepEqual(reactAncestors({}), []);
 });
 
 test('Codex requires a local conversation in the mounted composer', () => {
   for (const props of [{}, { conversationId: null, hostId: 'local' }, { conversationId: 'one', hostId: 'remote' }]) {
     const tree = inputTree({ triggerButton: {}, ...props });
-    assert.equal(shownConversation('codex', tree.document, composerProps), null);
+    assert.equal(shownConversation('codex', tree.document, reactAncestors), null);
   }
   const tree = inputTree({ triggerButton: {}, conversationId: 'two', hostId: 'local' }, { conversationId: 'one', hostId: 'local' });
   const result = new Function('document', `return ${shownConversationScript('codex')}`)(tree.document);
   assert.deepEqual(result, { agent: 'codex', id: 'two' });
   tree.context.memoizedProps.disabled = true;
-  assert.equal(shownConversation('codex', tree.document, composerProps), null);
+  assert.equal(shownConversation('codex', tree.document, reactAncestors), null);
   tree.context.memoizedProps.disabled = false;
   tree.element.disabled = true;
-  assert.equal(shownConversation('codex', tree.document, composerProps), null);
+  assert.equal(shownConversation('codex', tree.document, reactAncestors), null);
   const claude = inputTree(claudeProps('one'));
   assert.deepEqual(new Function('document', `return ${shownConversationScript('claude')}`)(claude.document), { agent: 'claude', id: 'one' });
 });
@@ -263,12 +263,12 @@ test('a subagent open in the Codex subagents panel is the conversation shown, no
   for (const script of [false, true]) {
     const read = (document) => (script
       ? new Function('document', `return ${shownConversationScript('codex')}`)(document)
-      : shownConversation('codex', document, composerProps, reactMountedProps));
+      : shownConversation('codex', document, reactAncestors, reactMountedProps));
     assert.deepEqual(read(panelTree('child')), { agent: 'codex', id: 'child' });
     assert.deepEqual(read(panelTree(null)), { agent: 'codex', id: 'parent' });
     assert.deepEqual(read(panelTree('child', { visible: false })), { agent: 'codex', id: 'parent' });
   }
   // A subagent row click is confirmed by the same panel.
-  assert.equal(visibleCodexThread(panelTree('child'), composerProps, reactMountedProps), 'child');
-  assert.equal(visibleCodexThread(panelTree(null), composerProps, reactMountedProps), 'parent');
+  assert.equal(visibleCodexThread(panelTree('child'), reactAncestors, reactMountedProps), 'child');
+  assert.equal(visibleCodexThread(panelTree(null), reactAncestors, reactMountedProps), 'parent');
 });
