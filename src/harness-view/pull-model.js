@@ -34,10 +34,6 @@ const pullModel = (() => {
     const known = values.filter((value) => value !== null);
     return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null;
   };
-  const sumOf = (values) => {
-    const known = values.filter((value) => value !== null);
-    return known.length ? known.reduce((sum, value) => sum + value, 0) : null;
-  };
 
   /**
    * @param {{ repos: string[], list: { key: string, repo: number, number: number, title: string, merged: string,
@@ -47,7 +43,7 @@ const pullModel = (() => {
    * @param {{ scope?: string, period?: 'daily' | 'monthly' }} options
    */
   function summarize(pulls, today, { scope = 'all', period = 'daily' } = {}) {
-    const { monthly, keys, inPeriod } = periodRange(today, period, { dailyColumns: false });
+    const { monthly, keys, inPeriod } = periodRange(today, period);
     const rows = pulls.rows.filter((row) => inScope(row[ROW.flags], scope));
 
     // Each pull request's tokens in the scope, from all its days: work on it can start before
@@ -116,17 +112,14 @@ const pullModel = (() => {
         median: median(amounts),
         max: amounts.length ? Math.max(...amounts) : null,
         outside, outsideShare: total ? outside / total : null,
-        inside: total - outside, insideShare: total ? (total - outside) / total : null,
-        // The mean fix rounds of the PRs with them known, and the rework totals that are known.
+        // The mean fix rounds of the PRs with them known.
         rounds: mean(merged.map((pull) => pull.rounds)),
         roundsKnown: merged.filter((pull) => pull.rounds !== null).length,
-        ci: sumOf(merged.map((pull) => pull.ci)),
-        pushes: sumOf(merged.map((pull) => pull.pushes)),
       },
       empty: total === 0 && merged.length === 0,
     };
   }
 
-  return { summarize, chips, ALERTS };
+  return { summarize, chips };
 })();
 if (typeof module === 'object') module.exports = pullModel;

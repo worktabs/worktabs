@@ -80,6 +80,6 @@ const timeModel = (() => {
     };
   }
 
-  return { PARTS, HOUR, summarize, median };
+  return { HOUR, summarize, median };
 })();
 if (typeof module === 'object') module.exports = timeModel;

@@ -76,8 +76,7 @@ const harnessModel = (() => {
       delete s.toolsByDay[d].tools[HANDBACK];
       for (const name of ['tools', 'skills', 'agents', 'commands', 'reads', 'mcp', 'rereads']) for (const [key, n] of Object.entries(day[name] || {})) add(s[name], key, n);
       for (const [key, v] of Object.entries(day.instructions || {})) {
-        const e = (s.instructions[key] ||= { type: v.type, n: 0 });
-        e.n += v.sessions || 0;
+        s.instructions[key] ||= { type: v.type };
       }
       // How often each file loaded, each day the larger of two counts: InstructionsLoaded, which
       // says why but is not sent for every file (auto memory) nor by an older Claude Code, and the
@@ -164,15 +163,15 @@ const harnessModel = (() => {
       const scope = node ? node.scope : type === 'AutoMem' ? 'memory' : key.startsWith('~/') ? 'user' : 'repo';
       const warn = Boolean(node && !loaded && linked && !imported);
       const card = {
-        id: `ctx:${key}`, lane: 'context', key, node: node || null, scope, type,
+        id: `ctx:${key}`, lane: 'context', key, node: node || null, scope,
         how: node ? node.how : type === 'AutoMem' ? 'memory' : type === 'Nested' ? 'nested' : 'loaded',
         style: !node ? 'undeclared' : loaded || reads || subagents ? 'used' : 'unused', warn,
         loaded, reads, subagents, sessions: s.sessions,
         reasons: s.loads[key]?.reasons || {}, from: s.loads[key]?.from || {},
-        importedFrom: imported ? imported.from.slice(4) : null, linkedFrom: linked && !imported ? linked.from.slice(4) : null,
+        importedFrom: imported ? imported.from.slice(4) : null,
       };
       lanes.context.push(card);
-      if (warn) findings.push({ kind: 'warn', type: 'link-not-import', id: card.id, key, from: card.linkedFrom });
+      if (warn) findings.push({ kind: 'warn', type: 'link-not-import', id: card.id, key, from: linked.from.slice(4) });
       if (node && reads && !loaded && !s.rereads[key]) findings.push({ kind: 'info', type: 'read-not-loaded', id: card.id, key, reads, tokens: node.tokens });
       if (s.rereads[key]) findings.push({ kind: 'info', type: 'loaded-and-read', id: card.id, key, reads: s.rereads[key] });
     };
@@ -216,10 +215,10 @@ const harnessModel = (() => {
     // one taken out since. The record names a server as its tools are named.
     const declaredMcp = new Set(nodes.filter((x) => x.lane === 'skills' && x.kind === 'mcp').flatMap((x) => [x.name, x.name.replace(/[^\w-]/g, '_')]));
     for (const [name, n] of Object.entries(s.mcp)) {
-      if (!declaredMcp.has(name)) lanes.skills.push({ id: `mcp:${name}`, lane: 'skills', kind: 'mcp', name, node: null, scope: 'unknown', style: 'undeclared', used: n, viaTool: 0, typed: 0, mentions: [] });
+      if (!declaredMcp.has(name)) lanes.skills.push({ id: `mcp:${name}`, lane: 'skills', kind: 'mcp', name, node: null, scope: 'unknown', style: 'undeclared', used: n, mentions: [] });
     }
     for (const [name, n] of Object.entries(s.skills)) {
-      if (!designed.has(`skill:${name}`)) lanes.skills.push({ id: `skill:${name}`, lane: 'skills', kind: 'skill', name, node: null, scope: 'builtin', style: 'undeclared', used: n, viaTool: n, typed: 0, mentions: [] });
+      if (!designed.has(`skill:${name}`)) lanes.skills.push({ id: `skill:${name}`, lane: 'skills', kind: 'skill', name, node: null, scope: 'builtin', style: 'undeclared', used: n, mentions: [] });
     }
 
     // Matcher counts describe possible events. Only Stop summaries enumerate
@@ -231,7 +230,7 @@ const harnessModel = (() => {
       const failed = sum(['hook_non_blocking_error', 'hook_error', 'hook_failed', 'hook_failure'].map((name) => obs.results[name] || 0));
       const stop = card.event === 'Stop';
       lanes.hooks.push({
-        ...card, key, runs: obs.runs, timing: obs.timing, blocked, failed, warn: Boolean(blocked || failed),
+        ...card, key, timing: obs.timing, blocked, failed, warn: Boolean(blocked || failed),
         executions: stop && obs.runs ? obs.runs : null,
         observations: stop ? null : obs.runs,
       });
@@ -266,12 +265,11 @@ const harnessModel = (() => {
           re = /$^/;
         }
         const parts = Object.entries(tally.tools).filter(([tool]) => all || re.test(tool));
-        expected = { n: sum(parts.map(([, c]) => c)), parts, per: 'calls', since, complete: false };
+        expected = { n: sum(parts.map(([, c]) => c)), parts, since };
       } else if (n.event === 'Stop') {
-        // Every Stop hook run is in the transcript (stop_hook_summary), silent or not.
-        expected = { n: tally.turns, parts: [['turns', tally.turns]], per: 'turns', since, complete: true };
+        expected = { n: tally.turns, parts: [['turns', tally.turns]], since };
       } else if (n.event === 'SessionStart') {
-        expected = { n: tally.sessions, parts: [['sessions', tally.sessions]], per: 'sessions', since, complete: false };
+        expected = { n: tally.sessions, parts: [['sessions', tally.sessions]], since };
       }
       addHook({
         id: `${n.id}\t${n.scope}\t${n.matcher || ''}`, lane: 'hooks', event: n.event, name: n.name, matcher: n.matcher || '', command: n.command, node: n, scope: n.scope,
@@ -359,7 +357,7 @@ const harnessModel = (() => {
     // inventory, Claude Code's hook times and denial outcomes.
     const shown = (id) => coverage.some((row) => row.agent === id);
     const usage = codexTokens(shown('codex') ? picked.map((day) => record.codexDays?.[day]).filter(Boolean) : []);
-    const a = { coverage, selected: picked.length, days: 0, active: 0, startsOnly: 0, sessions: 0, turns: 0, tools: 0, agents: 0, skills: 0, mcp: 0,
+    const a = { coverage, selected: picked.length, days: 0, active: 0, turns: 0, tools: 0, skills: 0,
       tokens: usage.total, timing: hookTotals(record, shown('claude') ? picked : []), approvals: {}, history: [], codex: { usage, days: 0, tools: {}, mcp: {}, skills: {} } };
     for (const day of picked) {
       const recorded = coverage.map((row) => ({ row, source: record[daysKeys.get(row.agent)]?.[day] })).filter(({ source }) => source);
@@ -409,9 +407,7 @@ const harnessModel = (() => {
       }
       if (daily.requests || daily.denials || daily.questions) a.history.push(daily);
     }
-    for (const key of ['sessions', 'startsOnly', 'turns', 'tools', 'agents', 'skills', 'mcp']) {
-      a[key] = sum(coverage.map((row) => row[key]));
-    }
+    for (const key of ['turns', 'tools', 'skills']) a[key] = sum(coverage.map((row) => row[key]));
     return a;
   }
 

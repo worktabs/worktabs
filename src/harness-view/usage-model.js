@@ -34,12 +34,11 @@ const usageModel = (() => {
   // Scope flags come from repoIndex in usage-view.js. Each view stores them in its own column.
   const inScope = (flags, scope) => (scope === 'repo' ? (flags & 1) !== 0 : scope === 'worktree' ? (flags & 2) !== 0 : true);
 
-  // The PR view draws a chart only for months. For days it needs just the start of the period.
-  function periodRange(today, period, { dailyColumns = true } = {}) {
+  function periodRange(today, period) {
     const monthly = period === 'monthly';
     const keys = monthly
       ? Array.from({ length: 12 }, (_, i) => shiftMonth(monthOf(today), i - 11))
-      : Array.from({ length: dailyColumns ? 30 : 1 }, (_, i) => shiftDay(today, i - 29));
+      : Array.from({ length: 30 }, (_, i) => shiftDay(today, i - 29));
     const first = monthly ? keys[0] + '-01' : keys[0];
     const inPeriod = (day) => day >= first && day <= today;
     return { monthly, keys, first, inPeriod };
@@ -196,6 +195,6 @@ const usageModel = (() => {
     };
   }
 
-  return { PARTS, summarize, hitRate, formatTokens, axis, shiftDay, shiftMonth, dateOf, inScope, periodRange };
+  return { summarize, hitRate, formatTokens, axis, shiftDay, shiftMonth, dateOf, inScope, periodRange };
 })();
 if (typeof module === 'object') module.exports = usageModel;

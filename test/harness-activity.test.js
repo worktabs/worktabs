@@ -153,7 +153,7 @@ test('the provider comparison keeps the denominators of both single reports', ()
   for (const row of all.coverage) {
     const single = activity(record, picked, row.agent);
     assert.deepEqual(single.coverage, [row]);
-    assert.deepEqual([single.turns, single.tools, single.mcp], [row.turns, row.tools, row.mcp]);
+    assert.deepEqual([single.turns, single.tools], [row.turns, row.tools]);
   }
 });
 
@@ -174,7 +174,7 @@ test('coverage counts dates once and keeps starts separate from turns and tools'
   const picked = periodDays(30, now);
   const report = (provider) => activity(record, picked, provider, excludedDays);
   const all = report('all');
-  assert.deepEqual([all.selected, all.days, all.active, all.startsOnly], [30, 6, 4, 6]);
+  assert.deepEqual([all.selected, all.days, all.active], [30, 6, 4]);
   for (const row of all.coverage) {
     const single = report(row.agent);
     assert.deepEqual(single.coverage, [row]);
@@ -258,8 +258,8 @@ test('missing days, questions, missing timings and provider counts remain distin
       denials: { Bash: 1 }, timings: { Stop: { ms: 20, n: 2 } } },
   }, codexDays: { [days[2]]: { tools: { mcpToolCall: 2 }, turns: 2, permissions: { fileChange: 1 }, mcp: { github: 2 } } } };
   const all = activity(record, days, 'all');
-  assert.deepEqual([all.days, all.startsOnly, all.turns, all.tools, all.timing.total.samples, all.timing.total.measured], [2, 3, 5, 6, 2, 20]);
-  assert.deepEqual(all.coverage.map((row) => row.requests), [2, 1]);
+  assert.deepEqual([all.days, all.turns, all.tools, all.timing.total.samples, all.timing.total.measured], [2, 5, 6, 2, 20]);
+  assert.deepEqual(all.coverage.map((row) => [row.requests, row.startsOnly]), [[2, 3], [1, 0]]);
   assert.equal(all.approvals['Claude Code · Bash'].requests, 2);
   assert.equal(all.approvals['Claude Code · AskUserQuestion'].requests, 0);
   assert.equal(all.approvals['Codex · fileChange'].requests, 1);
