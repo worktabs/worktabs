@@ -64,7 +64,7 @@ test('SSH quit and connection loss detach a running job, explicit close stops it
     wsl.program = 'env';
     wsl.wslArgs = (command, args) => ['XDG_RUNTIME_DIR=' + home, 'PATH=' + home + ':' + process.env.PATH, command, ...args];
     const manager = new WslCodeServerManager({ distro, wsl, dataDir, persistent: true, hooks: { token },
-      version: () => 'test', extensions: [], runtime: {
+      version: () => 'test', runtime: {
         prepare: () => null, pickPort: () => 5123, health: () => 200,
         forward: (host, port, socket, lost) => {
           sockets.push({ socket, lost });

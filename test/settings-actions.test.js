@@ -21,7 +21,7 @@ function setup(overrides = {}) {
   const actions = createSettingsActions({
     config, saveConfig: (c, keys) => calls.push(['save', keys]), tabs: new Map([['t1', tab]]),
     servers: () => local, wslServers: new Map([['ubuntu', wsl]]), managedSettings: () => ({ managed: true }),
-    extensionSpecs: () => ['spec'], helperExtensions: () => ['helper.vsix'],
+    extensionSpecs: () => ['spec'],
     refreshResolvedExtensions: record('refreshResolved'), usagePolling: { refresh: record('usage') },
     pushState: record('push'), messageBox: record('messageBox'),
     showOpenDialog: async () => ({ canceled: false, filePaths: [path.resolve('picked')] }),
@@ -37,7 +37,7 @@ function setup(overrides = {}) {
 }
 
 test('saving settings takes the agents, tells open Codex chats, and updates the servers', async () => {
-  const { actions, calls, config, local, wsl } = setup();
+  const { actions, calls, config, local } = setup();
   assert.deepEqual(await actions.saveSettings({ agents: ['claude', 'codex'], defaultAgent: 'codex', codexApprovalMode: 'auto' }), { ok: true });
   assert.deepEqual(config.agents, ['claude', 'codex']);
   assert.equal(config.defaultAgent, 'codex');
@@ -47,7 +47,6 @@ test('saving settings takes the agents, tells open Codex chats, and updates the 
   assert.equal(told.length, 1);
   assert.match(told[0][1], new RegExp(`setPreference\\(${JSON.stringify(config.codexApprovalMode)}\\)`));
   assert.deepEqual(local.managedSettings, { managed: true });
-  assert.deepEqual(wsl.extensions, ['a.b', 'helper.vsix']);
   assert.deepEqual(calls.filter((call) => call[0] === 'usage').map((call) => call[1]), ['claude', 'codex']);
 });
 
@@ -108,18 +107,16 @@ test('background setup tries both agents even when one is unavailable', async ()
 });
 
 test('Save retries unfinished agent setup even when the choices have already been saved', async () => {
-  const { actions, calls, local, wsl } = setup();
+  const { actions, calls, local } = setup();
   let installs = 0;
   local.ensureExtensions = async () => {
     if (++installs === 1) throw new Error('Open VSX unavailable');
   };
   const input = { agents: ['claude', 'codex'], defaultAgent: 'codex', editorSettings: {} };
   await assert.rejects(actions.saveSettings(input), /Open VSX unavailable/);
-  assert.equal(wsl.extensions, undefined);
   assert.equal(calls.some(([key]) => key === 'push'), false);
   assert.deepEqual(await actions.saveSettings(input), { ok: true });
   assert.equal(installs, 2);
-  assert.deepEqual(wsl.extensions, ['a.b', 'helper.vsix']);
   assert.equal(calls.filter(([key]) => key === 'push').length, 1);
   await actions.saveSettings(input);
   assert.equal(installs, 2);
@@ -360,7 +357,7 @@ test('the update check at start is saved at once and only as a boolean', () => {
 
 test('an extra extension is saved without the agents, installed as at start, and removed without uninstalling', async () => {
   const written = [];
-  const { actions, calls, config, wsl } = setup({
+  const { actions, calls, config } = setup({
     saveConfig: (next, keys) => written.push(Object.fromEntries(keys.map((key) => [key, next[key]]))),
     refreshResolvedExtensions: () => { config.resolvedExtensions = [...config.extensions, 'MS-CEINTL.vscode-language-pack-ja']; },
   });
@@ -370,7 +367,7 @@ test('an extra extension is saved without the agents, installed as at start, and
   assert.deepEqual(config.extensions, ['Anthropic.claude-code', 'acme.tools', 'esbenp.prettier-vscode']);
   assert.deepEqual(calls.map(([name]) => name), ['ensure', 'push']);
   // WSL tabs install it at their next start.
-  assert.ok(wsl.extensions.includes('esbenp.prettier-vscode'));
+  assert.ok(config.resolvedExtensions.includes('esbenp.prettier-vscode'));
   await assert.rejects(actions.addExtension('ACME.tools'), /already in the list/);
   await assert.rejects(actions.addExtension('anthropic.claude-code'), /managed by Worktabs/);
   await assert.rejects(actions.addExtension('not an id'), /extension ID/);

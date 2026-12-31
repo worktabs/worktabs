@@ -983,7 +983,6 @@ function createWslServers(distro) {
     dataDir,
     version: () => config.codeServerVersion,
     download: (options) => downloadRelease({ dataDir, lookupSha256: lookupCodeServerSha256, ...options }),
-    extensions: [...config.resolvedExtensions, ...helperExtensions()],
     extensionSpecs: (target) => extensionSpecs(target),
     // A Linux package is prepared per architecture and installed by the distribution.
     // A failed download should not keep a tab of the other agent from opening.
@@ -1362,7 +1361,7 @@ const sourcesPane = createSourcesPane({
 // Settings, the repositories added by hand, and extensions picked by hand.
 const { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
   config, saveConfig, applySettings, applyButtons: applyLaunchButtons, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
-  extensionSpecs, helperExtensions, refreshResolvedExtensions, ensureAgent, log: logUpdate,
+  extensionSpecs, refreshResolvedExtensions, ensureAgent, log: logUpdate,
   usagePolling, pushState, messageBox, showOpenDialog: (options) => dialog.showOpenDialog(win, options),
   openPath: (target) => shell.openPath(target), repositories, refreshRepos, repoRoot,
   rememberCandidate, readVsix, localExtensions, saveSources: sourcesPane.save,

@@ -543,13 +543,13 @@ test('a missing snapshot install retries without the stale entry and retains unr
   assert.ok(fs.existsSync(path.join(root, leftover)));
 });
 
-test('WSL selects Linux imports, leaves busy installs alone, and refreshes unpinned Claude on demand', async (t) => {
+test('WSL selects Linux imports, leaves busy installs alone, and refreshes one Windows has no version of on demand', async (t) => {
   const root = fixture(t);
   const calls = [];
   const have = JSON.stringify([{ identifier: { id: 'acme.agent' }, version: '1.0.0' }, { identifier: { id: 'anthropic.claude-code' }, version: '1.0.0' }]);
   const manager = {
     target: 'linux-x64', base: '/home/me/.worktabs', extensionsDir: '/ext', windowsExtensionsDir: root,
-    instances: new Map([['busy', {}]]), unpinnedExtensions: ['anthropic.claude-code'],
+    instances: new Map([['busy', {}]]),
     extensionSpecs: (target) => { assert.equal(target, 'linux-x64'); return ['acme.agent-2.0.0.vsix', 'anthropic.claude-code']; },
     wsl: {
       readFile: async () => have,

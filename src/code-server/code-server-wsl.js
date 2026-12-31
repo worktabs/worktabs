@@ -16,7 +16,6 @@ const { parseExtensionIndex, pendingExtensions, readExtensionIndex, vsixIdentity
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const semver = require('semver');
 const { pipeline, Readable } = require('stream');
 const { browserRelease } = require('../wsl/ssh-browser');
 const {
@@ -41,20 +40,6 @@ function installedVersions(text) {
   try { return parseExtensionIndex(text).versions; } catch { return new Map(); }
 }
 
-// What unpinned-extensions.json records: lowercase id -> the Windows tabs' version when the
-// distribution last took the latest release of that extension.
-function takenVersions(text) {
-  let value = null;
-  try { value = JSON.parse(text); } catch { /* none recorded yet */ }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return new Map();
-  return new Map(Object.entries(value).filter(([, version]) => typeof version === 'string'));
-}
-
-// Whether an installed version is older than the Windows tabs' one.
-function olderThan(version, windows) {
-  return Boolean(semver.valid(version) && semver.valid(windows) && semver.lt(version, windows));
-}
-
 // What went wrong in a failed command: its first error line, else its first line.
 function firstError(error) {
   return firstErrorLine(error.stderr, error.message);
@@ -66,7 +51,7 @@ function firstError(error) {
 class WslCodeServerManager extends InstanceManager {
   // options: distro (its name), dataDir (the app's, on Windows: downloads and logs), version()
   // (the code-server version the tabs run), download({ version, name, onProgress })
-  // (resolves the archive's path on Windows), extensions (ids, and VSIX files on Windows),
+  // (resolves the archive's path on Windows), extensionSpecs(target) (ids, VSIX files on Windows and snapshots),
   // windowsExtensionsDir (the extension versions to install: those the Windows tabs have),
   // hooks (the HookServer), locale, managedSettings (as for CodeServerManager, without the
   // claude wrapper, which is this distribution's), log(line) (what went wrong without stopping
@@ -76,7 +61,7 @@ class WslCodeServerManager extends InstanceManager {
   /**
    * @param {{ distro: string, dataDir: string, version?: () => string,
    *   download?: (options: { version: string, name: string, onProgress: (mb: number, totalMb: number) => void }) => Promise<string>,
-   *   extensions?: string[], extensionSpecs?: (target: string) => import('./extension-index').ExtensionSpec[], unpinnedExtensions?: string[],
+   *   extensionSpecs?: (target: string) => import('./extension-index').ExtensionSpec[],
    *   beforeSync?: (target: string, onProgress: (text: string) => void) => Promise<void> | void,
    *   galleryInstallSpec?: (id: string, target: string) => Promise<string | null>, galleryInstalled?: (id: string, target: string, distro: string) => void,
    *   galleryFailed?: (id: string, target: string, version: string | null, error: Error, distro: string) => void,
@@ -95,8 +80,7 @@ class WslCodeServerManager extends InstanceManager {
     this.dataDir = options.dataDir;
     this.version = options.version;
     this.download = options.download;
-    this.extensions = options.extensions;
-    this.extensionSpecs = options.extensionSpecs;
+    this.extensionSpecs = options.extensionSpecs || (() => []);
     // Readies the snapshots of the distribution's target (agents from Open VSX) before the
     // extensions are synced. Known only once the distribution has said its architecture.
     this.beforeSync = options.beforeSync;
@@ -108,7 +92,6 @@ class WslCodeServerManager extends InstanceManager {
     this.galleryInstalled = options.galleryInstalled;
     // Told of each gallery extension whose lookup or install failed: the sync goes on (#400).
     this.galleryFailed = options.galleryFailed;
-    this.unpinnedExtensions = options.unpinnedExtensions;
     this.windowsExtensionsDir = options.windowsExtensionsDir;
     this.hooks = options.hooks;
     this.locale = options.locale;
@@ -446,13 +429,6 @@ class WslCodeServerManager extends InstanceManager {
   // obsolete, and the next code-server that serves a page deletes it, even while another tab
   // still runs it. The helper extension goes in at the app's version.
   //
-  // Unpinned gallery extensions take the latest release from Open VSX instead: when
-  // missing, and with `force`. An update skips a distribution not used in its run, so while no
-  // tab runs here, one older than the Windows tabs' version also takes the latest (#88). That
-  // happens once for each Windows version (unpinned-extensions.json), so a distribution whose
-  // newest release is still older does not take it again at every start. If it fails, the tab
-  // starts with the version it has, and the next start tries again.
-  //
   // One sync runs at a time, as prepare does. The tabs that waited on prepare reach this all at
   // once, and an update's forced sync can come with them. Each would install the same missing
   // extension into the shared extensions folder, where code-server extracts it beside its place
@@ -496,10 +472,8 @@ class WslCodeServerManager extends InstanceManager {
     }
     const wanted = installedVersions(windowsList);
     const have = installedVersions(await this.wsl.readFile(`${this.extensionsDir}/extensions.json`));
-    const takenFile = `${this.base}/unpinned-extensions.json`;
-    const taken = takenVersions(await this.wsl.readFile(takenFile));
     const replace = force || !this.instances.size;
-    const specs = this.extensionSpecs ? this.extensionSpecs(this.target) : this.extensions;
+    const specs = this.extensionSpecs(this.target);
     // Leave gallery lookups and arbitrary configured VSIX files to an actual start.
     const extensions = staging ? specs.filter((spec) => typeof spec !== 'string' ||
       vsixIdentity(spec)?.id === 'worktabs.worktabs-helper') : specs;
@@ -511,13 +485,10 @@ class WslCodeServerManager extends InstanceManager {
       const current = have.get(id);
       if (!current) return true;
       if (!replace) return false;
-      if (this.unpinnedExtensions?.includes(id)) {
-        return force || (olderThan(current, wanted.get(id)) && taken.get(id) !== wanted.get(id));
-      }
       return wanted.has(id) ? wanted.get(id) !== current : force;
     });
     const queue = plan.map((file) => vsixIdentity(file)?.id || path.basename(file));
-    // A VSIX that fails (a snapshot, the helper, one from `extensions`) fails the sync, once the
+    // A VSIX that fails (a snapshot, the helper, a configured one) fails the sync, once the
     // rest are tried. A gallery extension that fails is recorded for Settings instead (#400); SSH
     // hosts only log it, as Settings shows WSL distributions alone.
     const blocking = [];
@@ -555,9 +526,7 @@ class WslCodeServerManager extends InstanceManager {
         continue;
       }
       const id = extension.toLowerCase();
-      const unpinned = Boolean(this.unpinnedExtensions?.includes(id));
-      const version = unpinned ? null : wanted.get(id);
-      const behind = unpinned && have.has(id) && !force;
+      const version = wanted.get(id);
       // Without a version from Windows, code-server would take the latest release. A failed
       // lookup or install leaves this extension out of this sync, not the ones after it.
       let spec = version ? `${extension}@${version}` : extension;
@@ -567,17 +536,12 @@ class WslCodeServerManager extends InstanceManager {
         onStage({ phase: 'install', ...item });
         await this.installExtension(spec);
       } catch (error) {
-        if (behind) this.log?.(`WSL ${this.distro}: ${extension} not updated: ${sanitizedError(error.message)}`);
-        else if (this.host) this.log?.(`WSL ${this.distro}: ${extension} not installed: ${sanitizedError(error.message)}`);
+        if (this.host) this.log?.(`WSL ${this.distro}: ${extension} not installed: ${sanitizedError(error.message)}`);
         else if (this.galleryFailed) this.galleryFailed(id, this.target, spec?.split('@')[1] || null, error, this.distro);
         else blocking.push(error);
         continue;
       }
       if (!this.host) this.galleryInstalled?.(id, this.target, this.distro);
-      if (unpinned && wanted.has(id)) {
-        taken.set(id, wanted.get(id));
-        await this.wsl.writeFile(takenFile, `${JSON.stringify(Object.fromEntries(taken), null, 2)}\n`);
-      }
     }
     if (blocking.length) throw new Error(blocking.map((error) => error.message).join('\n'), { cause: blocking[0] });
     if (this.host && !this.instances.size) await this.syncTerminalProfile(!!service?.terminalProfile);
@@ -721,7 +685,7 @@ class WslCodeServerManager extends InstanceManager {
           ...(terminals && { 'terminal.integrated.defaultProfile.linux': 'Worktabs SSH' }) },
       }) : await this.runtime.prepare({
         files: this.files, extensionsDir: this.extensionsDir, ...storage,
-        gallerySpecs: () => this.extensionSpecs?.(this.target) || this.extensions || [],
+        gallerySpecs: () => this.extensionSpecs(this.target),
         managed, shareSettings, sshTerminal: this.host ? terminals : undefined,
         wrapperOptions: { node: this.nodeExe, platform: 'linux', arch: this.arch === 'amd64' ? 'x64' : 'arm64', deliveryKey: this.deliveryKey?.(tabId) },
       });
