@@ -5,7 +5,7 @@
 // once for each version of its extension, with the previous version to go back to when there is
 // one. Electron's frames and the dialog are injected, so fakes test it.
 const { t } = require('../i18n');
-const { within } = require('../util');
+const { sleep: pause, within } = require('../util');
 const { AGENTS } = require('../agents/agents');
 const { providerOf } = require('../agents/providers');
 const { waitInPage } = require('./page-wait');
@@ -39,7 +39,7 @@ async function notAnswering(frames, answerTimeout) {
 // runs on across them. `leaveStandIn`: the agent's own way past a page it shows before its chat
 // (ChatRules), used once.
 async function chatStartup(framesNow, { current, started = reactChatStarted, leaveStandIn = null, timeout = 60000, answerTimeout = 10000, pageWait = 5000,
-  interval = 1000, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now = Date.now }) {
+  interval = 1000, sleep = pause, now = Date.now }) {
   const deadline = now() + timeout;
   let left = !leaveStandIn;
   for (;;) {

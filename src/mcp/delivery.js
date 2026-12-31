@@ -5,6 +5,7 @@ const { shownPanels } = require('../conversations/chat-frames');
 const { t } = require('../i18n');
 const { withParent } = require('./agent-tokens');
 const { conversationIdOf, mcpOf } = require('../agents/providers');
+const { within } = require('../util');
 
 const inputSchema = {
   type: 'object', required: ['destination', 'requestId', 'message'], additionalProperties: false,
@@ -28,18 +29,9 @@ function valid(args) {
     typeof args.message === 'string' && args.message.length <= 4096 && !!args.message.trim() && plainText(args.message);
 }
 
-async function visible(contents) {
-  let timer;
-  try {
-    return await Promise.race([shownPanels(contents), new Promise(resolve => {
-      timer = setTimeout(resolve, 1000, []);
-    })]);
-  } finally { clearTimeout(timer); }
-}
-
 async function panel(target, probes = new Map()) {
   const contents = target.tab.view.webContents;
-  if (!probes.has(contents)) probes.set(contents, visible(contents));
+  if (!probes.has(contents)) probes.set(contents, within(shownPanels(contents), 1000, []));
   const panels = await probes.get(contents);
   const matches = panels.filter(({ conversation: c }) =>
     c?.agent === target.provider && c?.id === conversationIdOf(target.row));

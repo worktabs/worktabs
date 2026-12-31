@@ -17,6 +17,7 @@ const { harnessAgents } = require('../agents/providers');
 const { repoIdFor } = require('../code-server/settings-sync');
 const { dayOf } = require('../local-date');
 const { readSavedSync } = require('../read-saved');
+const { within } = require('../util');
 const { parseLinuxPath } = require('../wsl/wsl');
 const { readRange } = require('../wsl/wsl-files');
 
@@ -374,9 +375,7 @@ class HarnessRecord {
   // Waits for the subagent transcripts still being read, for at most `timeout` ms: quitting calls
   // it before flush(), and a WSL distribution that does not answer cannot hold the quit.
   settle(timeout = 2000) {
-    let timer;
-    const limit = new Promise((resolve) => { timer = setTimeout(resolve, timeout); });
-    return Promise.race([Promise.all([...this.reading]), limit]).finally(() => clearTimeout(timer));
+    return within(Promise.all([...this.reading]), timeout);
   }
 
   /**

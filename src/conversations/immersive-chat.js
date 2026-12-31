@@ -7,7 +7,7 @@
 // one with the chat shows it alone in Review and Code too, and the other one shows no chat. The
 // choice, the tabs, their pages and the helper extension are injected.
 const { t } = require('../i18n');
-const { within } = require('../util');
+const { sleep, within } = require('../util');
 const { openedChatFile } = require('./chat-file-links');
 const { PANEL_WIDTHS_SCRIPT } = require('./panel-widths');
 const { createReviewView } = require('./review-view');
@@ -350,7 +350,7 @@ function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, se
       // Waiting for a layout event inside a remote call would hit the SSH timeout.
       let page;
       if (state.css?.hosted) {
-        await new Promise(resolve => setTimeout(resolve, 500));
+        await sleep(500);
         if (!current() || !state.css) return;
         if (!inView(tab)) continue;
         page = await chatRequest(tab, 'state')?.catch(() => null);

@@ -3,11 +3,12 @@
 // does not, so its release is a tar.gz. Cannot be loaded without Electron.
 const { execFile } = require('child_process');
 const fs = require('fs');
-const { Readable, Transform } = require('stream');
+const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const { net } = require('electron');
 const { t } = require('../i18n');
 const { tarCommand } = require('../code-server/install');
+const { countingStream } = require('../util');
 
 async function fetchText(url) {
   const res = await net.fetch(url, { signal: AbortSignal.timeout(20000) });
@@ -20,16 +21,8 @@ async function download(url, file, onProgress) {
   const res = await net.fetch(url);
   if (!res.ok || !res.body) throw new Error(t('Could not download {url} (HTTP {status})', { url, status: res.status }));
   const total = Number(res.headers.get('content-length')) || 0;
-  let received = 0;
-  const progress = new Transform({
-    transform(chunk, _encoding, callback) {
-      received += chunk.length;
-      onProgress(received / 2 ** 20, total / 2 ** 20);
-      callback(null, chunk);
-    },
-  });
   const partial = `${file}.part`;
-  await pipeline(Readable.fromWeb(/** @type {any} */ (res.body)), progress, fs.createWriteStream(partial));
+  await pipeline(Readable.fromWeb(/** @type {any} */ (res.body)), countingStream(total, onProgress), fs.createWriteStream(partial));
   fs.renameSync(partial, file);
 }
 

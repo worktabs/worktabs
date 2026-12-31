@@ -3,6 +3,7 @@
 // fakes test it.
 const { t } = require('../i18n');
 const { unproxiedUrl } = require('../code-server/code-server-launch');
+const { sleep: wait } = require('../util');
 const { providerOf } = require('../agents/providers');
 const { CHAT_FOCUS_GUARD, chatAgent, pageFocusScript } = require('../conversations/chat-frames');
 const { CHAT_FILE_LINKS, followPageLinks } = require('../conversations/chat-file-links');
@@ -113,7 +114,7 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
 // the focus, not as the page goes away: with code-server 4.143.1, what it starts saving on
 // beforeunload is never written. A page that leaves the window, or whose window closes, loses the
 // focus, and stays for `settle` so that the save that starts can finish. Resolves once closed.
-async function closeTabPage(contents, { settle = 500, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+async function closeTabPage(contents, { settle = 500, sleep = wait } = {}) {
   if (contents.isDestroyed()) return;
   await sleep(settle);
   if (!contents.isDestroyed()) contents.close();

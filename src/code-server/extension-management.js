@@ -5,7 +5,7 @@ const { t } = require('../i18n');
 const { AGENTS, agentFor, isAgentExtension, UNSUPPORTED_EXTENSIONS } = require('../agents/agents');
 const imports = require('./extension-imports');
 const obsolete = require('./obsolete');
-const { mapLimit, progressReporter } = require('../util');
+const { mapLimit, progressReporter, sleep: wait } = require('../util');
 const { oldEnough, releaseAgeDays } = require('./release-age');
 const { createMissingExtensions } = require('./missing-extensions');
 
@@ -20,7 +20,7 @@ const IDLE_WAIT = 30 * 60 * 1000;
 function createExtensionManagement({ config, extensionImports, updateCoordinator, getServers,
   wslServers = new Map(), helperExtensions, vscodeVersion, probeInstance, afterRepair = async () => {}, refreshResolvedExtensions, setUpdate, startUpdate,
   checkError = () => '', log = (_line) => {}, changed = () => {}, openVsx = null, platform = process.platform, newKey = crypto.randomUUID,
-  schedule = (fn) => setTimeout(fn, 0), now = Date.now, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), localTarget = imports.localTarget,
+  schedule = (fn) => setTimeout(fn, 0), now = Date.now, sleep = wait, localTarget = imports.localTarget,
   discoverDesktop = imports.discoverDesktop, localExtensions = imports.workingExtensions,
   validateBatch = imports.validateBatch, readVsix = imports.readVsix, applyImportBatch = imports.applyImportBatch }) {
   const extensionCandidates = new Map();
