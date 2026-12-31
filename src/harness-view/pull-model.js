@@ -106,7 +106,7 @@ const pullModel = (() => {
       .map((item) => ({ ...item, name: pulls.repos[item.repo] ?? null }));
 
     return {
-      today, monthly, keys, merged, repos, series, columns, top, ticks, status,
+      monthly, keys, merged, repos, series, columns, top, ticks, status,
       tiles: {
         count: merged.length,
         median: median(amounts),

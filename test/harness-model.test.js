@@ -282,7 +282,7 @@ test('the findings point at their cards', () => {
   const types = view.findings.map((f) => f.type);
   assert.equal(types[0], 'subagents-reload', 'the subagents reloading the instructions come first');
   assert.deepEqual(view.findings[0], { kind: 'warn', type: 'subagents-reload', id: null, agents: 2, loads: 1, tokens: 2000 });
-  assert.ok(types.includes('link-not-import'));
+  assert.equal(view.findings.find((f) => f.type === 'link-not-import').from, 'CLAUDE.md');
   assert.ok(types.includes('loaded-and-read'));
   assert.deepEqual(view.findings.filter((f) => f.type === 'hook-problem'), [
     { kind: 'warn', type: 'hook-problem', id: 'hook:Stop\tnode check.js\trepo\t', event: 'Stop', name: 'check.js', blocked: 1, failed: 0 },

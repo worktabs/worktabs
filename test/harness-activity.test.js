@@ -181,7 +181,7 @@ test('coverage counts dates once and keeps starts separate from turns and tools'
     assert.deepEqual([single.days, single.active], [row.days, row.active]);
   }
   const [claude, codex] = all.coverage;
-  assert.deepEqual([claude.days, claude.active, claude.comparable, claude.excluded], [6, 3, 3, excludedDays]);
+  assert.deepEqual([claude.days, claude.active, claude.startsOnly, claude.comparable, claude.excluded], [6, 3, 6, 3, excludedDays]);
   assert.deepEqual([codex.days, codex.active, codex.comparable, codex.excluded], [2, 2, 1, []]);
   assert.equal(codex.start, Date.parse(record.counting.codex));
   assert.deepEqual(activity(record, periodDays(7, now), 'claude', excludedDays).coverage[0].excluded, []);

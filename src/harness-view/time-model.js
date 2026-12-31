@@ -69,7 +69,7 @@ const timeModel = (() => {
       .sort((a, b) => b.waiting - a.waiting || String(a.name).localeCompare(String(b.name)));
 
     return {
-      today, monthly, keys, series, columns, top, ticks, repos,
+      monthly, keys, series, columns, top, ticks, repos,
       tiles: {
         work: total.work, workPerDay: total.work / days,
         waiting, waitingShare: total.work ? waiting / total.work : null,
