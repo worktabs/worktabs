@@ -9,6 +9,7 @@ The main process's modules are grouped by what they deal with, one folder each u
 - `src/util.js`: Small helpers several modules share (`sleep`, `oneLine`, `samePath`, `coalesce`, `mapLimit`, `progressReporter`, `countingStream`, `own`, `setOwn`). `wsl/wsl-agent.js` keeps its own, as it runs inside WSL by itself
 - `src/local-date.js`: The local days and month starts that records are kept and shown by, for the main process and the Harness view's page. How many months to keep or show is up to each caller
 - `src/button-feedback.js`: The pressed look for keyboard activation and the pending state of buttons (`runPending`), shared by the sidebar, dialog and Harness view pages. Their look is in `src/ui.css`
+- `src/stored-choice.js`: What a page remembers for its viewer in `localStorage` (`loadStored`, `store`), shared by the sidebar and Harness view pages
 - `src/window/`: The window and what the side bar asks of it. Testable without Electron
   - `window-startup.js` creates the main window, loads its persistent pages, restores the session and connects layout saving to the close guard.
   - `window-layout.js`: Laying out the views, dragging the side bar's edge, and window.json. `sidebar-width.js`: the side bar's width (minimum, maximum, and the width that fits the window). `pair-divider.js`: the view of the divider between two tabs that share the window, with its page `divider.html`, `divider.css` and `divider-preload.js`

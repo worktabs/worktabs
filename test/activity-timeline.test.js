@@ -160,7 +160,9 @@ function fixture(DateClass = Date, stored = {}) {
       unobserve(node) { running.delete(node); }
     },
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/harness-view/overview.js'), 'utf8'), context);
+  for (const file of ['stored-choice.js', 'harness-view/overview.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../src', file), 'utf8'), context);
+  }
   const view = context.createSessionList((key) => opened.push(key), (key) => dismissed.push(key));
   const show = (count = running.size) => observer([...running].slice(0, count).map((target) => ({ target, isIntersecting: true })));
   return { document, list, scope, periods, createScopeControls: context.createScopeControls, opened, dismissed, view, show, localStorage, clock: () => clock, resize: () => resized() };
