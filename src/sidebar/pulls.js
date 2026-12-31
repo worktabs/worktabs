@@ -26,7 +26,7 @@ function createPullSelectors({ state, model, checks, clock = Date.now }) {
   // The pull requests of one's own approved and not merged in a repository, from the main process,
   // but for those its worktree rows have seen merged or closed (or made a draft) since: the main
   // process reads them every few minutes, the rows as soon as something is done in the repository
-  // (see loadPulls in sidebar.js).
+  // (see pulls in data.js).
   function approvedOf(group) {
     const approved = (group.git && state.approved[group.key]) || [];
     const known = state.pulls.get(group.key)?.result?.pulls;
