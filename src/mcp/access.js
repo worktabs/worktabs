@@ -42,8 +42,10 @@ function aliases(folders) {
 /**
  * @param {any} config the result of readGrants
  * @param {Map<string, import('./excluded-folders').Tab>} tabs
+ * @param {boolean} [inProgress] whether work in progress may go on, rather than what a client may
+ *   see or start: they differ while an exclusion is looked up (excluded-folders.js)
  */
-function expandGrants(config, tabs, excluded = excludedFolders) {
+function expandGrants(config, tabs, excluded = excludedFolders, inProgress = false) {
   if (!config || !config.clients.some(client => client.access)) return config;
   const folders = [...new Set([...tabs.values()].map(tab => tab.folder))]
     .filter(folder => typeof folder === 'string' && path.isAbsolute(folder)).sort();
@@ -56,11 +58,18 @@ function expandGrants(config, tabs, excluded = excludedFolders) {
     const { access } = client;
     const actions = presetActions[/** @type {keyof typeof presetActions} */ (access.preset)];
     const providers = actions.includes('start_conversation') ? { providers: mcpAgents() } : {};
-    const out = excluded.excludes(client.id, access.exclude, tabs.values());
+    const out = excluded.excludes(client.id, access.exclude, tabs.values(), inProgress);
     return { ...client, workspaces: folders.filter(folder => !out(byFolder.get(folder)))
       .map(folder => ({ folder, alias: names.get(folder), actions: [...actions], conversations: '*', ...providers })) };
   }) };
 }
+
+/**
+ * Waits a moment for the lookups of these clients' exclusions, which reading the grants only starts.
+ * @param {any[] | undefined} clients @param {Map<string, import('./excluded-folders').Tab>} tabs
+ */
+const settleGrants = (clients = [], tabs, excluded = excludedFolders) =>
+  excluded.settle(clients.flatMap(client => client.access?.exclude ?? []), tabs.values());
 
 /**
  * What Settings offers to exclude: known repositories, open folders that are
@@ -84,7 +93,7 @@ async function exclusionTargets(known, tabs, exclude, excluded = excludedFolders
     return item;
   };
   const repositories = known.filter(item => item.git && path.isAbsolute(item.path)).map(item => item.path);
-  await excluded.settle(exclude, tabs.values());
+  await excluded.settle(exclude, tabs.values(), 3000);
   // A drive that does not answer leaves the spelling as it is. Folders in WSL and on SSH hosts are
   // not looked up, which could start a distribution or a connection.
   const real = await mapLimit(repositories, 16, folder =>
@@ -99,4 +108,4 @@ async function exclusionTargets(known, tabs, exclude, excluded = excludedFolders
   return [...new Set(items.values())].sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
 }
 
-module.exports = { expandGrants, exclusionTargets, presetActions };
+module.exports = { expandGrants, exclusionTargets, presetActions, settleGrants };

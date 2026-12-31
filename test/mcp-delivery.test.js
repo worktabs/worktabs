@@ -78,6 +78,14 @@ test('MCP sending needs a separate action, bound panel and a stable request ID',
   assert.equal((await send.run(next)).status, 'uncertain');
 });
 
+test('a destination listed before is refused once the request no longer sees its folder', async t => {
+  const { delivery, sent, args } = await fixture(t);
+  // The grant that delivery reads for work in progress still has the folder.
+  const [, send] = delivery.discover.tools({ ...client, workspaces: [{ ...client.workspaces[0], folder: path.resolve('other') }] }, delivery);
+  assert.deepEqual(await send.run(args), { status: 'unavailable' });
+  assert.deepEqual(sent, []);
+});
+
 test('a list explains the first obstacle to delivery without exposing a destination', async t => {
   for (const [reason, change] of [
     ['tab_not_running', f => { f.tab.server = 'sleeping'; f.sessions.procEnded('42'); }],

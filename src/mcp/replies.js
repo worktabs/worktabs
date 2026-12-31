@@ -96,6 +96,7 @@ class Replies {
 
   async deliver(entry, parent) {
     const frame = await this.delivery.inspect(parent).catch(() => null);
+    await this.delivery.settled();
     const client = this.client(entry);
     const target = this.target(entry, client);
     const destination = frame && target && this.delivery.address(target, frame);

@@ -45,7 +45,8 @@ test('an excluded repository keeps its worktrees out, however its path is spelle
   const spellings = [repo, repo + path.sep, path.join(alias, 'app')];
   if (process.platform === 'win32') {
     const drive = repo[0] === repo[0].toLowerCase() ? repo[0].toUpperCase() : repo[0].toLowerCase();
-    spellings.push(drive + repo.slice(1), repo.toUpperCase(), repo.replaceAll('\\', '/'));
+    spellings.push(drive + repo.slice(1), repo.toUpperCase(), repo.replaceAll('\\', '/'),
+      repo + '.', repo + '. .', repo + '.\\', home + '.\\app', path.join(alias, 'app') + '.');
   }
   for (const spelling of spellings) assert.deepEqual(await shown([spelling], tabs), [other], spelling);
 });
@@ -142,7 +143,7 @@ test('tabs stay out while an excluded path cannot be looked up, and come back on
   }
 });
 
-test('a new exclusion that is not looked up yet keeps what a client saw, for a while', async () => {
+test('a new exclusion that is not looked up yet hides every tab, but leaves work in progress for a while', async () => {
   const [secret, api, late] = ['secret', 'api', 'late'].map(name => path.resolve('work', name));
   const tab = folder => ({ id: folder, folder, repo: folder, root: folder });
   const [alias, stuck] = ['alias', 'stuck'].map(name => path.resolve('work', name));
@@ -150,14 +151,16 @@ test('a new exclusion that is not looked up yet keeps what a client saw, for a w
   let answer;
   const real = folder => folder === stuck ? new Promise(() => {}) : new Promise(resolve => { answer = () => resolve(secret); });
   const excluded = createExcludedFolders({ real, repository: async () => null, now: () => time });
-  const seen = (client, exclude, tabs) => tabs.filter(item => !excluded.excludes(client, exclude, tabs)(item)).map(item => item.folder);
+  const seen = (client, exclude, tabs, inProgress = true) =>
+    tabs.filter(item => !excluded.excludes(client, exclude, tabs, inProgress)(item)).map(item => item.folder);
   const open = [secret, api].map(tab);
-  assert.deepEqual(seen('a', [], open), [secret, api]);
+  assert.deepEqual(seen('a', [], open, false), [secret, api]);
+  assert.deepEqual(seen('a', [alias], open, false), []);
   // Not what it never saw: a tab opened since, or all of them for another client.
   assert.deepEqual(seen('a', [alias], [...open, tab(late)]), [secret, api]);
   assert.deepEqual(seen('b', [alias], open), []);
   const access = { preset: 'view', exclude: [alias] };
-  assert.deepEqual(expandGrants({ clients: [{ id: 'a', access }, { id: 'b', access }] }, new Map(open.map(item => [item.id, item])), excluded)
+  assert.deepEqual(expandGrants({ clients: [{ id: 'a', access }, { id: 'b', access }] }, new Map(open.map(item => [item.id, item])), excluded, true)
     .clients.map(client => client.workspaces.length), [2, 0]);
   answer();
   await excluded.settle([alias], open);
@@ -173,7 +176,7 @@ test('a new exclusion that is not looked up yet keeps what a client saw, for a w
   assert.deepEqual(seen('b', [stuck], open), []);
 });
 
-test('a lookup that fails again and again does not extend how long a tab stays', async () => {
+test('a lookup that fails again and again does not extend how long work goes on', async () => {
   const [secret, api] = ['secret', 'api'].map(name => path.resolve('work', name));
   const tabs = [{ id: 'a', folder: api, repo: api, root: api }];
   let time = 0;
@@ -183,10 +186,26 @@ test('a lookup that fails again and again does not extend how long a tab stays',
     throw Object.assign(new Error('busy'), { code: 'EBUSY' });
   } });
   assert.deepEqual(await shown([], tabs, excluded), [api]);
-  for (time of [0, 10_000, 20_000, 29_999]) assert.deepEqual(await shown([secret], tabs, excluded), [api], String(time));
+  const goesOn = async () => {
+    await excluded.settle([secret], tabs);
+    return !excluded.excludes(undefined, [secret], tabs, true)(tabs[0]);
+  };
+  for (time of [0, 10_000, 20_000, 29_999]) assert.equal(await goesOn(), true, String(time));
   time = 30_000;
-  assert.deepEqual(await shown([secret], tabs, excluded), []);
+  assert.equal(await goesOn(), false);
   assert.equal(calls, 4);
+});
+
+test('a lookup that does not end is waited for once', async () => {
+  let time = 0;
+  const excluded = createExcludedFolders({ now: () => time, real: () => new Promise(() => {}) });
+  const wait = async () => {
+    const waited = excluded.settle(['/stuck'], [], 30).then(() => 'ended');
+    return Promise.race([waited, new Promise(resolve => setImmediate(resolve, 'waits'))]);
+  };
+  assert.equal(await wait(), 'waits');
+  time = 30;
+  assert.equal(await wait(), 'ended');
 });
 
 test('Git is asked again where it found no repository, and where a link leads elsewhere', async () => {
