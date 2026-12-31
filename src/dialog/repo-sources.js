@@ -15,15 +15,15 @@
 
 const SOURCE_CHECK = 'M3.5 8.5 6.5 11.5 12.5 4.75';
 
-const sourcesPage = {
-  root: /** @type {HTMLElement} */ (document.getElementById('settings-repos')),
+// What the page keeps while the dialog is open.
+const emptySourcesPage = (platform = '') => ({
   /** @type {SourcesState | null} */
   state: null,
   /** @type {string | null} */
   error: null,
   loading: false,
   /** The platform the dialog was opened on, for the sections shown while the page loads. */
-  platform: '',
+  platform,
   /** What the user checked, by row: 'ghq', 'wsl:<name>', 'ssh:<alias>'. */
   /** @type {Map<string, boolean>} */
   checks: new Map(),
@@ -42,21 +42,16 @@ const sourcesPage = {
   hostText: '',
   /** @type {string | null} */
   hostError: null,
+});
+
+const sourcesPage = {
+  ...emptySourcesPage(),
+  root: /** @type {HTMLElement} */ (document.getElementById('settings-repos')),
   run: 0,
 };
 
 function resetRepoSources(platform = '') {
-  sourcesPage.state = null;
-  sourcesPage.error = null;
-  sourcesPage.loading = false;
-  sourcesPage.platform = platform;
-  sourcesPage.checks.clear();
-  sourcesPage.adding = null;
-  sourcesPage.addError = null;
-  sourcesPage.draft = { removedRepos: new Set(), shownOwners: new Set(), uncloned: null, githubHosts: null };
-  sourcesPage.repoError = null;
-  sourcesPage.hostText = '';
-  sourcesPage.hostError = null;
+  Object.assign(sourcesPage, emptySourcesPage(platform));
   sourcesPage.run++;
   sourcesPage.root.replaceChildren();
 }
