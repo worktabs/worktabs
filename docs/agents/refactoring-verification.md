@@ -30,7 +30,9 @@ If both versions miss the expected value, that is an existing bug. In a refactor
 Use mutation testing. Confirm that the check passes, then plant one mistake in an isolated copy and run the same check. Examples are a shifted boundary, a flipped comparison, two swapped columns, UTC in place of local time, or a missing state update.
 
 - The check must fail because of the planted mistake. A syntax error, a failed start or a timeout is not a catch.
+- Look at the result of the unchanged copy first. If it fails, no catch in that run means anything.
 - If the mistake survives, check that the input reaches the changed line and that the result depends on it. Then add the missing case.
+- Do not call a surviving mistake harmless from reading the code. Run the changed copy in the situation where it would do the most harm, and compare the results with the original. If nothing differs, name that run in the report. In [#774](https://github.com/worktabs/worktabs/issues/774) one was reported as having no visible effect, and it would have undone a user's setting.
 - Set a time limit, because a planted mistake can hang a test. If the defect itself is a hang, make the test fail with a message instead of a timeout. For a promise that never settles, race it against a short timer and assert which one finished. No timer fires during a busy loop, so run that in a child process with a time limit.
 - Plant mistakes in a copy, never in the task worktree. Confirm with `git status` that nothing is left behind.
 
@@ -44,6 +46,10 @@ Use fault injection. With at least three targets, compare success of all with a 
 
 Fail what the code relies on too, not only its targets. Let a check, a read or a write fail once and then work again, fail every time, and never answer. For a file, try missing, damaged and unreadable separately. A check that guards against a loss must not pass when it could not run ([#765](https://github.com/worktabs/worktabs/issues/765)). After the failure is over, confirm that the next operation works and that nothing good was overwritten.
 
+Add situations of a real machine to random runs, not only failures in a clean one: a clock that was set back, a line cut off in the middle, a file that can be appended to but not replaced, a folder that is deleted while it is listed, and a source that is away and comes back. Say in the report which of these the runs leave out.
+
+A fix is new code that can fail too. Let each step that it adds fail, and count the cases where only the new code loses or changes something. Those are defects of the fix, even if the old code failed in more cases ([#774](https://github.com/worktabs/worktabs/issues/774)).
+
 Record the actual state of every target, notifications, cleanup, targets that were not attempted, and what a retry repeats. The return value alone hides partial success ([#731](https://github.com/worktabs/worktabs/issues/731)). Whether partial success is acceptable is a question of behavior, so follow [decisions](../../.agents/playbooks/refactoring-round.md#decisions). Say whether you used a simulator or a real host, and never inject faults into a real service.
 
 ## V5. Measure the whole operation
@@ -56,6 +62,21 @@ Measure the old code before editing, and the new code under the same conditions.
 - Time from the user's action to the finished display, in the real Electron page when users should notice. Check that the page is in view and has a size. A hidden page skips layout and drawing, and its times look too good
 
 Use a small and a large input. Report the data size, machine, warm-up, number of runs, median, spread and the cases that did not improve. Check the steps before and after, because the cost can move: after [#696](https://github.com/worktabs/worktabs/issues/696) made unchanged redraws fast, adding a row still copied the whole history ([#710](https://github.com/worktabs/worktabs/issues/710)). Guard the gain with a test that counts work instead of time. Claim only what you measured.
+
+## Keep the evidence
+
+`scripts/evidence.js` stores each result with the exact content that it ran on, and prints the table for the [readiness report](../../.agents/playbooks/refactoring-round.md#readiness-report). Run it in the task worktree. Keep its folder outside, for example `.audit/issue<number>` in the main worktree.
+
+```sh
+node scripts/evidence.js run <folder> "npm test" -- npm test
+node scripts/evidence.js run <folder> "Old and new" -- node <folder>/compare.js
+node scripts/evidence.js add <folder> "Comment review" "2 findings, both fixed"
+node scripts/evidence.js table <folder>
+```
+
+- `run` keeps the whole output and takes the counts of `node --test` from it. `add` is for a check without a command, such as a review or a verdict. Use the name `macOS` for the result of `mac.yml`. A second result under the same name replaces the first in the table.
+- The column **Files changed since** compares the content that the check saw with the current commit. Repeat `npm test` and the static checks if it names any file. For another check, repeat it if it runs or reads one of these files, or if you cannot tell. Otherwise give the reason in the report.
+- The script asks for a run of `mac.yml` when a changed test has new lines that start or end a process, change file modes, make links or ask for the system. A test like that from [#782](https://github.com/worktabs/worktabs/pull/782) passed on Windows and Ubuntu and never ended on macOS.
 
 ## Traps in this repository
 
