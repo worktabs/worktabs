@@ -68,7 +68,7 @@ You may send traffic through a proxy of your own, such as a corporate proxy or a
 
 In Strict, a connection from a known source to a new destination asks the user. Allowing it once is a one-time approval:
 
-- It is for the connection that waits for the answer, and for no other. The next connection asks again, even one to the same destination.
+- It is only for connections that wait when the user answers: those that share the [card](#answering). The next connection asks again, even one to the same destination.
 - It never opens an internal address, and an explicit deny still wins.
 - A question ends without an approval when nobody answers in time, when it is dismissed and when its launch ends.
 - Only Worktabs' own UI grants approvals. Nothing a workload sends, prints or writes can create one.
