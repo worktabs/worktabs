@@ -233,7 +233,7 @@ const skip = process.platform !== 'win32' || !fs.existsSync(CSC) ? 'needs Window
 test('the Windows Codex launcher inherits the extension pipes and posts with its watched PID', { skip, timeout: 20000 }, async (t) => {
   const f = fixture(t);
   const native = path.join(f.dir, 'launcher.exe');
-  execFileSync(CSC, ['-nologo', '-target:exe', '-platform:x64', '-r:System.Web.Extensions.dll', `-out:${native}`, path.join(__dirname, '..', 'native', 'CodexWrap.cs')]);
+  execFileSync(CSC, ['-nologo', '-target:exe', '-platform:x64', '-r:System.Web.Extensions.dll', `-out:${native}`, path.join(__dirname, '..', 'native', 'CodexWrap.cs'), path.join(__dirname, '..', 'native', 'ChildProcess.cs')]);
   const extensions = path.join(f.dir, 'extensions');
   fs.mkdirSync(extensions);
   fs.writeFileSync(path.join(extensions, 'extensions.json'), JSON.stringify([{ identifier: { id: 'openai.chatgpt' }, relativeLocation: 'openai.chatgpt-1' }]));
@@ -268,7 +268,7 @@ test('the Windows Codex launcher inherits the extension pipes and posts with its
 test('killing the Windows Codex launcher stops node and the app-server process tree', { skip, timeout: 15000 }, async (t) => {
   const dir = tempDir(t);
   const exe = path.join(dir, 'codex-wrap.exe');
-  execFileSync(CSC, ['-nologo', '-target:exe', '-platform:x64', '-r:System.Web.Extensions.dll', `-out:${exe}`, path.join(__dirname, '..', 'native', 'CodexWrap.cs')]);
+  execFileSync(CSC, ['-nologo', '-target:exe', '-platform:x64', '-r:System.Web.Extensions.dll', `-out:${exe}`, path.join(__dirname, '..', 'native', 'CodexWrap.cs'), path.join(__dirname, '..', 'native', 'ChildProcess.cs')]);
   for (const name of ['codex-wrap.js', 'codex-events.js', 'codex-quota.js']) fs.copyFileSync(path.join(__dirname, '..', 'src', 'codex', name), path.join(dir, name));
   fs.writeFileSync(path.join(dir, 'codex-launch.json'), JSON.stringify({ node: process.execPath, binary: process.execPath }));
   const script = path.join(dir, 'app-server.js');

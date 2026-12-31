@@ -30,16 +30,16 @@ function buildWrapper() {
 }
 
 function buildWindowsWrapper(csc, name, binary, refs) {
-  const source = path.join(nativeDir, name);
+  const sources = [name, 'ChildProcess.cs'];
   const output = path.join(nativeDir, binary);
   // Skip when up to date: a running app keeps the exe open, so it could not be replaced anyway.
-  if (fs.existsSync(output) && fs.statSync(output).mtimeMs >= fs.statSync(source).mtimeMs) {
+  if (fs.existsSync(output) && sources.every((source) => fs.statSync(output).mtimeMs >= fs.statSync(path.join(nativeDir, source)).mtimeMs)) {
     console.log(`up to date: ${output}`);
     return;
   }
   execFileSync(
     csc,
-    ['-nologo', '-target:exe', '-platform:x64', ...refs, `-out:${binary}`, name],
+    ['-nologo', '-target:exe', '-platform:x64', ...refs, `-out:${binary}`, ...sources],
     { cwd: nativeDir, stdio: 'inherit' },
   );
   console.log(`built ${output}`);

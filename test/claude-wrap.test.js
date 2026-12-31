@@ -15,7 +15,7 @@ const skip = process.platform !== 'win32' || !fs.existsSync(CSC) ? 'needs Window
 
 function buildWrapper(dir) {
   const exe = path.join(dir, 'claude-wrap.exe');
-  execFileSync(CSC, ['-nologo', '-target:exe', '-platform:x64', `-out:${exe}`, path.join(__dirname, '..', 'native', 'ClaudeWrap.cs')]);
+  execFileSync(CSC, ['-nologo', '-target:exe', '-platform:x64', `-out:${exe}`, path.join(__dirname, '..', 'native', 'ClaudeWrap.cs'), path.join(__dirname, '..', 'native', 'ChildProcess.cs')]);
   return exe;
 }
 
