@@ -38,8 +38,8 @@ async function fixture(t, grant, { recording = true } = {}) {
   const { port } = /** @type {import('node:net').AddressInfo} */ (probe.address());
   await new Promise((resolve) => probe.close(resolve));
   fs.writeFileSync(file, JSON.stringify({ port, clients: [{ id: 'c', tokenHash: crypto.createHash('sha256').update(token).digest('hex'), ...grant }] }));
-  const tabs = new Map([['a', { id: 'a', folder: fix, repo: api, linkedWorktree: true, server: 'running' }],
-    ['s', { id: 's', folder: secret, repo: secret, server: 'running' }]]);
+  const tabs = new Map([['a', { id: 'a', folder: fix, root: fix, repo: api, linkedWorktree: true, server: 'running' }],
+    ['s', { id: 's', folder: secret, root: secret, repo: secret, server: 'running' }]]);
   const hosts = createNewHosts({ dir, schedule: () => 1, cancel: () => {} });
   hosts.load();
   for (const seen of [row('pypi.org', tab(fix, api)), row('PyPI.org', tab(fix, api)), row('hidden.example', tab(secret)),
@@ -157,14 +157,15 @@ test('an excluded worktree stays hidden once its tab is closed, however the tab 
     const [list] = destinations({ tabs, hosts: from, recording: () => true }).tools({ id: 'closed', access: { preset: 'send', exclude }, workspaces: [] });
     return list.run({}).destinations.map((/** @type {any} */ item) => item.host.replace('.example', '')).sort();
   };
-  const keptHosts = ['kept-own', 'kept-own-old', 'kept-subfolder', 'kept-subfolder-old'];
+  // Of an old entry, only a tab on the top folder itself tells which worktree it was.
+  const keptHosts = ['kept-own', 'kept-own-old', 'kept-subfolder'];
   const all = Object.keys(opened).flatMap((name) => [name, `${name}-old`]).sort();
   assert.deepEqual(await listed([out]), keptHosts);
   tabs.clear();
-  // Of a closed tab, an old entry does not tell which worktree it was.
   assert.deepEqual(await listed([out]), ['kept-own', 'kept-subfolder']);
   assert.deepEqual(await listed([]), all);
   assert.deepEqual(await listed([repo]), []);
+  assert.deepEqual(await listed([path.join(out, 'src')]), ['kept-own', 'kept-subfolder', 'link', 'own']);
   // A whole repository is told by what an old entry has too.
   const other = makeRepo(dir, 'other');
   assert.deepEqual(await listed([other]), all);
@@ -176,7 +177,7 @@ test('an excluded worktree stays hidden once its tab is closed, however the tab 
   hosts.seen({ ...row('early.example', tab(kept, null)), root: kept });
   assert.deepEqual(await listed([out]), ['kept-own', 'kept-subfolder']);
   tabs.set('early', { id: 'early', folder: kept, repo, root: kept });
-  assert.deepEqual(await listed([out]), ['early', 'kept-own', 'kept-own-old', 'kept-subfolder']);
+  assert.deepEqual(await listed([out]), ['early', ...keptHosts]);
   tabs.clear();
   hosts.check({ host: 'early.example' });
 
@@ -184,13 +185,57 @@ test('an excluded worktree stays hidden once its tab is closed, however the tab 
   fs.rmSync(link);
   fs.symlinkSync(kept, link, 'junction');
   tabs.set('link', { id: 'link', folder: link, repo, root: kept });
-  assert.deepEqual(await listed([out]), ['kept-own', 'kept-subfolder', 'link-old']);
+  assert.deepEqual(await listed([out]), ['kept-own', 'kept-subfolder']);
+  // Git gave no top folder for the open tab.
+  tabs.set('link', { id: 'link', folder: link, repo, root: null });
+  assert.deepEqual(await listed([out]), ['kept-own', 'kept-subfolder']);
   tabs.clear();
   git(repo, 'worktree', 'remove', '--force', out);
   hosts.close();
   const again = createNewHosts({ dir, schedule: () => 1, cancel: () => {} });
   again.load();
   assert.deepEqual(await listed([out], again), ['kept-own', 'kept-subfolder']);
+});
+
+test('a folder outside Git has its destinations listed while its tab is open', async (t) => {
+  const dir = fs.realpathSync.native(tempDir(t));
+  const [plain, other] = ['plain', 'other'].map((name) => path.join(dir, name));
+  for (const folder of [plain, other]) fs.mkdirSync(folder);
+  const hosts = createNewHosts({ dir, schedule: () => 1, cancel: () => {} });
+  hosts.load();
+  hosts.seen({ ...row('plain.example', tab(plain, null)), root: null });
+  const tabs = new Map([['plain', { id: 'plain', folder: plain, repo: null, root: null, outsideGit: true }]]);
+  const listed = async (/** @type {string[]} */ exclude) => {
+    await excludedFolders.settle(exclude, tabs.values(), 30000);
+    const [list] = destinations({ tabs, hosts, recording: () => true }).tools({ id: 'plain', access: { preset: 'send', exclude }, workspaces: [] });
+    return list.run({}).destinations.map((/** @type {any} */ item) => item.host);
+  };
+  // Reached while the same path led to a repository.
+  hosts.seen({ ...row('before.example', tab(plain, other)), root: null });
+  assert.deepEqual(await listed([other]), ['plain.example']);
+  assert.deepEqual(await listed([plain]), []);
+  tabs.clear();
+  assert.deepEqual(await listed([other]), []);
+});
+
+test('listing destinations does not change which work in progress goes on', async (t) => {
+  const dir = fs.realpathSync.native(tempDir(t));
+  const repo = makeRepo(dir);
+  const [out, link] = ['out', 'link'].map((name) => path.join(dir, name));
+  git(repo, 'worktree', 'add', '-q', '-b', 'out', out);
+  const hosts = createNewHosts({ dir, schedule: () => 1, cancel: () => {} });
+  hosts.load();
+  // Reached while the link led to the excluded worktree. It leads to the main one now.
+  hosts.seen({ ...row('link.example', tab(link, repo)), root: out });
+  const open = { id: 'link', folder: link, repo, root: repo };
+  const tabs = new Map([['link', open]]);
+  await excludedFolders.settle([out], tabs.values(), 30000);
+  assert.equal(excludedFolders.excludes('work', [out], tabs.values())(open), false);
+  const [list] = destinations({ tabs, hosts, recording: () => true }).tools({ id: 'work', access: { preset: 'send', exclude: [out] }, workspaces: [] });
+  assert.deepEqual(list.run({}).destinations, []);
+  // The next exclusion is not looked up yet.
+  assert.equal(excludedFolders.excludes('work', [out, path.join(dir, 'new')], tabs.values(), true)(open), false);
+  await excludedFolders.settle([path.join(dir, 'new')], tabs.values(), 30000);
 });
 
 test('View only lists them without marking, and a grant made by hand gets neither', async (t) => {
