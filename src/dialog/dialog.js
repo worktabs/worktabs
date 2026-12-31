@@ -84,13 +84,9 @@ function show(dialog) {
   checkboxLabelEl.textContent = dialog.checkboxLabel;
   buttonsEl.replaceChildren(
     ...dialog.buttons.map((label, index) => {
-      const button = document.createElement('button');
-      button.type = 'button';
       // The one Enter presses looks it.
-      button.className = index === dialog.defaultId ? 'button primary' : 'button';
-      button.textContent = label;
+      const button = dialogButton(label, () => answer(index), index === dialog.defaultId ? 'button primary' : 'button');
       button.dataset.index = String(index);
-      button.addEventListener('click', () => answer(index));
       return button;
     }),
   );

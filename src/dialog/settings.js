@@ -32,25 +32,12 @@ let editorInputs = [];
 
 // One checkbox of "Agents to use" per agent (agent-names.js).
 function agentRow(id) {
-  const svg = (name, attributes) => {
-    const node = document.createElementNS('http://www.w3.org/2000/svg', name);
-    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-    return node;
-  };
-  const input = document.createElement('input');
-  input.type = 'checkbox';
+  const box = dialogCheckbox();
+  const input = box.querySelector('input');
   input.name = 'settings-agents';
   input.value = id;
-  const check = svg('svg', { class: 'check', viewBox: '0 0 16 16', 'aria-hidden': 'true' });
-  check.append(svg('path', { d: 'M3.5 8.5 6.5 11.5 12.5 4.75' }));
-  const box = document.createElement('span');
-  box.className = 'checkbox';
-  box.append(input, check);
-  const label = document.createElement('span');
-  label.textContent = AGENT_NAMES[id].label;
-  const row = document.createElement('label');
-  row.className = 'agent-row';
-  row.append(box, label);
+  const row = el('label', 'agent-row');
+  row.append(box, el('span', '', AGENT_NAMES[id].label));
   return row;
 }
 
@@ -62,9 +49,8 @@ function agentInputs() {
 }
 
 function option(value, label) {
-  const node = document.createElement('option');
+  const node = el('option', '', label);
   node.value = value;
-  node.textContent = label;
   return node;
 }
 
@@ -114,15 +100,10 @@ function selectShown(select, value, aliases = {}) {
 }
 
 function selectField({ key, label, choices, help }, value) {
-  const row = document.createElement('label');
-  row.className = 'editor-field';
-  const title = document.createElement('span');
-  title.textContent = label;
-  const name = document.createElement('small');
-  name.textContent = help || key;
-  title.append(name);
-  const select = document.createElement('select');
-  select.className = 'field';
+  const row = el('label', 'editor-field');
+  const title = el('span', '', label);
+  title.append(el('small', '', help || key));
+  const select = el('select', 'field');
   for (const [choice, text] of choices) select.append(option(String(choice), text));
   row.append(title, select);
   const set = (next) => { select.value = String(next); };
@@ -135,32 +116,24 @@ function selectField({ key, label, choices, help }, value) {
 // A theme is a card with a small picture of its window: title bar, activity
 // bar, side bar, editor and status bar, in the theme's own colors.
 function themeCards({ key, label, choices }, value) {
-  const row = document.createElement('fieldset');
-  row.className = 'theme-cards';
-  const legend = document.createElement('legend');
-  legend.textContent = label;
-  row.append(legend);
+  const row = el('fieldset', 'theme-cards');
+  row.append(el('legend', '', label));
   const radios = choices.map(([name, text, [bars, side, editor, accent, fg]]) => {
-    const card = document.createElement('label');
-    card.className = 'theme-card';
-    const radio = document.createElement('input');
+    const card = el('label', 'theme-card');
+    const radio = el('input');
     radio.type = 'radio';
     radio.name = key;
     radio.value = name;
-    const preview = document.createElement('span');
-    preview.className = 'theme-preview';
+    const preview = el('span', 'theme-preview');
     preview.setAttribute('aria-hidden', 'true');
     // The page's policy blocks style attributes, but not the CSSOM.
     for (const [prop, color] of Object.entries({ bars, side, editor, accent, fg })) preview.style.setProperty(`--${prop}`, color);
     for (const part of ['title', 'activity', 'side', 'editor', 'status']) {
-      const node = document.createElement('span');
-      node.className = `theme-${part}`;
-      if (part === 'editor') for (let i = 0; i < 3; i++) node.append(document.createElement('i'));
+      const node = el('span', `theme-${part}`);
+      if (part === 'editor') for (let i = 0; i < 3; i++) node.append(el('i'));
       preview.append(node);
     }
-    const caption = document.createElement('span');
-    caption.textContent = text;
-    card.append(radio, preview, caption);
+    card.append(radio, preview, el('span', '', text));
     row.append(card);
     return radio;
   });
@@ -214,23 +187,14 @@ function showCredits() {
   const list = document.getElementById('project-list');
   list.replaceChildren();
   for (const [id, project] of Object.entries(toolCredits)) {
-    const row = document.createElement('div');
-    row.className = 'project-credit';
-    const info = document.createElement('div');
-    const name = document.createElement('strong');
-    name.textContent = project.name;
+    const row = el('div', 'project-credit');
+    const info = el('div');
     const version = id === 'server' ? settingsDialog.codeServerVersion : settingsDialog.visualizerVersions[id];
-    const detail = document.createElement('div');
-    detail.textContent = [project.repo, version, project.license].filter(Boolean).join(' · ');
-    info.append(name, detail);
+    info.append(el('strong', '', project.name), el('div', '', [project.repo, version, project.license].filter(Boolean).join(' · ')));
     row.append(info);
     const link = (label, action) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'button';
-      button.textContent = label;
+      const button = dialogButton(label, () => window.host.openTool(id, action));
       button.setAttribute('aria-label', t('{action} ({project})', { action: label, project: project.name }));
-      button.addEventListener('click', () => window.host.openTool(id, action));
       row.append(button);
     };
     link(t('☆ Star on GitHub ↗'), 'repo');

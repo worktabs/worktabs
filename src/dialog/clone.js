@@ -58,7 +58,7 @@ function showCloneForm(dialog) {
   cloneRootEl.value = byUrl ? '' : dialog.root;
   if (byUrl) {
     cloneUrlEl.value = '';
-    clonePlaceEl.replaceChildren(...dialog.places.map((label) => Object.assign(document.createElement('option'), { textContent: label })));
+    clonePlaceEl.replaceChildren(...dialog.places.map((label) => el('option', '', label)));
     clonePlaceEl.selectedIndex = 0;
     // On macOS, and on Windows without WSL, there is nowhere else to clone to.
     const one = dialog.places.length < 2;
@@ -97,22 +97,14 @@ function showChoices() {
 
 // A root the listed repositories are in, and how many are there; ~/ghq without any is "New".
 function choiceButton({ root, count }) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'choice';
-  const where = document.createElement('span');
-  where.className = 'choice-path';
-  where.textContent = root;
-  const many = document.createElement('span');
-  many.className = 'choice-count';
-  many.textContent = count === 0 ? t('New') : count === 1 ? t('1 repo') : t('{count} repos', { count });
-  button.title = `${root}\n${t('Repositories here: {count}', { count })}`;
-  button.append(where, many);
-  button.addEventListener('click', () => {
+  const button = dialogButton('', () => {
     if (!cloneForm || cloneForm.busy) return;
-    setCloneRoot(button.querySelector('.choice-path').textContent);
+    setCloneRoot(root);
     cloneRootEl.focus();
-  });
+  }, 'choice');
+  button.title = `${root}\n${t('Repositories here: {count}', { count })}`;
+  button.append(el('span', 'choice-path', root),
+    el('span', 'choice-count', count === 0 ? t('New') : count === 1 ? t('1 repo') : t('{count} repos', { count })));
   return button;
 }
 

@@ -37,13 +37,9 @@ function showAccountProfiles(dialog) {
   const { agentIcon, icon } = createIcons({ document });
 
   function button(label, click, accessibleName = label) {
-    const el = document.createElement('button');
-    el.type = 'button';
-    el.className = 'button';
-    el.textContent = label;
-    el.setAttribute('aria-label', accessibleName);
-    el.addEventListener('click', click);
-    return el;
+    const node = dialogButton(label, click);
+    node.setAttribute('aria-label', accessibleName);
+    return node;
   }
 
   /** @param {AccountEdit} change */
@@ -74,8 +70,7 @@ function showAccountProfiles(dialog) {
     const label = AGENT_NAMES[agent].label;
     const cancel = button(t('Cancel'), () => render(profile?.id || agent));
     cancel.classList.add('account-cancel');
-    const input = document.createElement('input');
-    input.className = 'field';
+    const input = el('input', 'field');
     input.autocomplete = 'off';
     input.spellcheck = false;
     input.maxLength = 40;
@@ -104,8 +99,7 @@ function showAccountProfiles(dialog) {
     if (profile) {
       const title = t('Remove {agent} account {name}', { agent: label, name: profile.name });
       const remove = button(t('Remove'), () => {
-        const warning = document.createElement('span');
-        warning.textContent = t('Remove {name}? Its files stay on disk. Choose another account for each affected project.', { name: profile.name });
+        const warning = el('span', '', t('Remove {name}? Its files stay on disk. Choose another account for each affected project.', { name: profile.name }));
         const confirm = button(t('Remove'), () => save({ action: 'remove', id: profile.id }, agent), title);
         confirm.classList.add('account-remove');
         row.replaceChildren(warning, confirm, cancel);
@@ -124,34 +118,26 @@ function showAccountProfiles(dialog) {
     // A group per agent that has sign-ins of its own.
     for (const agent of Object.keys(AGENT_NAMES).filter((id) => !dialog.noAccounts?.includes(id))) {
       const label = AGENT_NAMES[agent].label;
-      const group = document.createElement('section');
-      group.className = 'account-group';
+      const group = el('section', 'account-group');
       group.setAttribute('aria-label', label);
-      const heading = document.createElement('h4');
+      const heading = el('h4');
       const add = button(t('Add'), () => {
-        const row = document.createElement('div');
-        row.className = 'account-row';
+        const row = el('div', 'account-row');
         group.append(row);
         edit(agent, row);
       }, t('Add {agent} account', { agent: label }));
       add.classList.add('account-add');
       add.prepend(icon('add'));
       heading.append(agentIcon(agent), label, add);
-      const standard = document.createElement('div');
-      standard.className = 'account-row account-default';
-      standard.textContent = t('Default');
-      group.append(heading, standard);
+      group.append(heading, el('div', 'account-row account-default', t('Default')));
       list.append(group);
       if (focus === agent) add.focus();
       for (const profile of dialog.accountProfiles) {
         if (profile.agent !== agent) continue;
-        const row = document.createElement('div');
-        row.className = 'account-row';
+        const row = el('div', 'account-row');
         const rename = button(t('Edit'), () => edit(agent, row, profile), t('Edit {agent} account {name}', { agent: label, name: profile.name }));
         rename.classList.add('account-edit');
-        const name = document.createElement('span');
-        name.textContent = profile.name;
-        row.append(name, rename);
+        row.append(el('span', '', profile.name), rename);
         group.append(row);
         if (focus === profile.id) rename.focus();
       }

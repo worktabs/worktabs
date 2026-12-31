@@ -11,7 +11,7 @@ function dialog(document) {
   const html = fs.readFileSync(path.join(directory, 'index.html'), 'utf8');
   const context = vm.createContext({ document, t: translator() });
   for (const [, script] of html.matchAll(/<script src="([^"]+)"/g)) {
-    if (!['../text-element.js', 'local-mcp.js', 'repo-sources.js'].includes(script)) continue;
+    if (!['../text-element.js', 'elements.js', 'local-mcp.js', 'repo-sources.js'].includes(script)) continue;
     const filename = path.resolve(directory, script);
     vm.runInContext(fs.readFileSync(filename, 'utf8'), context, { filename });
   }
@@ -22,13 +22,11 @@ test('page elements assign literal text unless it was omitted and set only nonem
   const document = new Document();
   document.createElement = tag => ({ tag });
   const page = dialog(document);
-  for (const name of ['mcpEl', 'srcEl']) {
-    const make = vm.runInContext(name, page);
-    assert.deepEqual(make('input'), { tag: 'input' });
-    assert.deepEqual(make('span', '', undefined), { tag: 'span' });
-    for (const text of [null, '', 0, '<b>1 & 2</b>']) {
-      assert.deepEqual(make('span', 'hint error', text), { tag: 'span', className: 'hint error', textContent: text });
-    }
+  const make = vm.runInContext('el', page);
+  assert.deepEqual(make('input'), { tag: 'input' });
+  assert.deepEqual(make('span', '', undefined), { tag: 'span' });
+  for (const text of [null, '', 0, '<b>1 & 2</b>']) {
+    assert.deepEqual(make('span', 'hint error', text), { tag: 'span', className: 'hint error', textContent: text });
   }
 });
 

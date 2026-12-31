@@ -13,7 +13,7 @@ const SIDEBAR_SHARED = [
 const DIALOG_SHARED = [
   'listText', 'createAppUpdateCard', 'createUpdateCard', 'followSettingsUpdates',
   'extensionAction', 'extensionNode', 'extensionUpdateChanged', 'extensionBusyListeners',
-  'answer', 'dialogKey', 'formKey', 'addFormKey', 'cloneFormKey', 'settingsFormKey', 'settingsDialog',
+  'el', 'dialogButton', 'dialogCheckbox', 'answer', 'dialogKey', 'formKey', 'addFormKey', 'cloneFormKey', 'settingsFormKey', 'settingsDialog',
   'createIcons', 'createPageTheme', 'showAccountProfiles', 'readAgentChoices', 'showAddForm', 'hideAddForm', 'showCloneForm', 'hideCloneForm',
   'showSettingsForm', 'hideSettingsForm', 'showExtensionManager', 'hideExtensionManager',
   'mcpSetup', 'showLocalMcp', 'resetLocalMcp', 'changedSources', 'showRepoSources', 'resetRepoSources', 'repoSourceChoices', 'repoLocationChanges', 'takeTypedGithubHost', 'changedLocations', 'githubHostEntry',

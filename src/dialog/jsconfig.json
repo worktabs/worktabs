@@ -15,6 +15,7 @@
     "../button-feedback.js",
     "../text-element.js",
     "../tool-credits.js",
+    "elements.js",
     "keys.js",
     "add-worktree.js",
     "clone.js",
