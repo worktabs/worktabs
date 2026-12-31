@@ -113,23 +113,17 @@ function usageScanner(onLine) {
 }
 
 // Posts to a route of the app's hook server (WORKTABS_HOOK_URL is its /hook), with the same
-// headers the http hooks send. Resolves however it goes: the app being down must never fail or
-// delay the session.
-/** @returns {Promise<void>} */
-// inbox: also pass the session's cross-session inbox (its socket and token), which Claude Code
-// exports only to hooks and Bash. The app keeps them in memory to deliver agent messages.
-function post(route, body, procId, inbox = false) {
+// headers the http hooks send. Resolves however it goes, with what `read` makes of the answer or
+// null: the app being down must never fail or delay the session.
+/** @param {string} route @param {Buffer} body @param {string | undefined} procId @param {Record<string, string>} [headers]
+ *  @param {(res: http.IncomingMessage, resolve: (value?: any) => void) => void} [read] @returns {Promise<any>} */
+function post(route, body, procId, headers = {}, read = (res, resolve) => { res.resume(); res.on('end', resolve); }) {
   return new Promise((resolve) => {
-    const base = process.env.WORKTABS_HOOK_URL;
-    if (!base) {
-      resolve();
-      return;
-    }
     let url;
     try {
-      url = new URL(route, base);
+      url = new URL(route, process.env.WORKTABS_HOOK_URL);
     } catch {
-      resolve();
+      resolve(null);
       return;
     }
     const req = http.request(url, {
@@ -141,17 +135,11 @@ function post(route, body, procId, inbox = false) {
         'X-Wrapper-Token': process.env.WORKTABS_HOOK_TOKEN || '',
         'X-Wrapper-Tab': process.env.WORKTABS_TAB_ID || '',
         'X-Wrapper-Proc': procId || '',
-        ...(inbox && process.env.CLAUDE_CODE_MESSAGING_SOCKET && process.env.CLAUDE_CODE_MESSAGING_TOKEN ? {
-          'X-Claude-Inbox': process.env.CLAUDE_CODE_MESSAGING_SOCKET,
-          'X-Claude-Inbox-Token': process.env.CLAUDE_CODE_MESSAGING_TOKEN,
-        } : {}),
+        ...headers,
       },
-    }, (res) => {
-      res.resume();
-      res.on('end', resolve);
-    });
+    }, (res) => read(res, resolve));
     req.on('timeout', () => req.destroy());
-    req.on('error', () => resolve());
+    req.on('error', () => resolve(null));
     req.end(body);
   });
 }
@@ -160,40 +148,25 @@ function post(route, body, procId, inbox = false) {
 // before claude's own, or null: the agent is off, or the app does not answer in time.
 /** @param {string} procId @returns {Promise<{ token: string, args: string[] } | null>} */
 function agentToken(procId, route = 'agent-token') {
-  return new Promise((resolve) => {
-    let url;
-    try {
-      url = new URL(route, process.env.WORKTABS_HOOK_URL);
-    } catch {
-      resolve(null);
-      return;
-    }
-    const body = Buffer.from(JSON.stringify({ agent: 'claude' }));
-    const req = http.request(url, {
-      method: 'POST',
-      timeout: POST_TIMEOUT,
-      headers: {
-        'Content-Type': 'application/json',
-        'Content-Length': body.length,
-        'X-Wrapper-Token': process.env.WORKTABS_HOOK_TOKEN || '',
-        'X-Wrapper-Tab': process.env.WORKTABS_TAB_ID || '',
-        'X-Wrapper-Proc': procId,
-        'X-Agent-Key': process.env[KEY_ENV] || '',
-      },
-    }, (res) => {
-      let text = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => { if (text.length < 64 * 1024) text += chunk; });
-      res.on('end', () => {
-        const [token, ...args] = text.split('\n');
-        resolve(res.statusCode === 200 && /^[0-9a-f]{64}$/.test(token) ? { token, args } : null);
-      });
-      res.on('error', () => resolve(null));
+  const body = Buffer.from(JSON.stringify({ agent: 'claude' }));
+  return post(route, body, procId, { 'X-Agent-Key': process.env[KEY_ENV] || '' }, (res, resolve) => {
+    let text = '';
+    res.setEncoding('utf8');
+    res.on('data', (chunk) => { if (text.length < 64 * 1024) text += chunk; });
+    res.on('end', () => {
+      const [token, ...args] = text.split('\n');
+      resolve(res.statusCode === 200 && /^[0-9a-f]{64}$/.test(token) ? { token, args } : null);
     });
-    req.on('timeout', () => req.destroy());
-    req.on('error', () => resolve(null));
-    req.end(body);
+    res.on('error', () => resolve(null));
   });
+}
+
+// The session's cross-session inbox (its socket and token), which Claude Code exports only to
+// hooks and Bash. The app keeps them in memory to deliver agent messages.
+/** @returns {Record<string, string>} */
+function inboxHeaders() {
+  const { CLAUDE_CODE_MESSAGING_SOCKET: socket, CLAUDE_CODE_MESSAGING_TOKEN: token } = process.env;
+  return socket && token ? { 'X-Claude-Inbox': socket, 'X-Claude-Inbox-Token': token } : {};
 }
 
 // --hook: the hook's input reaches the app unchanged, and claude is never told to wait.
@@ -204,7 +177,7 @@ function postHook() {
   process.stdin.on('error', done);
   process.stdin.on('data', (chunk) => chunks.push(chunk));
   process.stdin.on('end', () => {
-    post('hook', Buffer.concat(chunks), process.env.WORKTABS_PROC_ID, true).then(done, done);
+    post('hook', Buffer.concat(chunks), process.env.WORKTABS_PROC_ID, inboxHeaders()).then(done, done);
   });
 }
 
