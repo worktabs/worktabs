@@ -13,8 +13,6 @@
  *   view: { local: { chosen: boolean, count: number }, wsl: { known: boolean, distros: SourceDistro[] } | null, ssh: SourceHost[], unknown: string[] },
  * } & import('./sources-choice.js').LocationLists} SourcesState */
 
-const SOURCE_CHECK = 'M3.5 8.5 6.5 11.5 12.5 4.75';
-
 // What the page keeps while the dialog is open.
 const emptySourcesPage = (platform = '') => ({
   /** @type {SourcesState | null} */
@@ -103,34 +101,17 @@ function repoLocationChanges() {
   return state ? changedLocations(state, sourcesPage.draft) : null;
 }
 
-const srcEl = textElementFor(document);
-
-/** @param {string} label @param {(event: MouseEvent) => any} onClick @param {string} [className] */
-function srcButton(label, onClick, className = 'button') {
-  const button = srcEl('button', className, label);
-  button.type = 'button';
-  button.addEventListener('click', onClick);
-  return button;
-}
-
 /**
  * @param {string} key
  * @param {boolean} checked
  * @param {(checked: boolean) => void} [onChange] in place of keeping the check by `key`
  */
 function srcCheckbox(key, checked, onChange) {
-  const box = srcEl('span', 'checkbox');
-  const input = srcEl('input');
-  input.type = 'checkbox';
-  input.checked = checked;
-  input.dataset.source = key;
-  input.addEventListener('change', () => {
-    if (onChange) onChange(input.checked);
-    else sourcesPage.checks.set(key.toLowerCase(), input.checked);
-    input.closest('.src-row')?.classList.toggle('off', !input.checked);
+  const box = dialogCheckbox(checked, (on) => {
+    if (onChange) onChange(on);
+    else sourcesPage.checks.set(key.toLowerCase(), on);
+    box.closest('.src-row')?.classList.toggle('off', !on);
   });
-  box.innerHTML = `<svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="${SOURCE_CHECK}" /></svg>`;
-  box.prepend(input);
   return box;
 }
 
@@ -141,15 +122,15 @@ function srcCount(count) {
 
 /** @param {string} title @param {HTMLElement} [action] @returns {HTMLElement} */
 function srcSection(title, action) {
-  const head = srcEl('div', 'src-section');
-  head.append(srcEl('strong', '', title));
+  const head = el('div', 'src-section');
+  head.append(el('strong', '', title));
   if (action) head.append(action);
   return head;
 }
 
 /** @param {(HTMLElement | string)[]} rows */
 function srcList(rows) {
-  const list = srcEl('div', 'src-list');
+  const list = el('div', 'src-list');
   list.append(...rows);
   return list;
 }
@@ -159,18 +140,18 @@ function srcList(rows) {
  * @param {{ key: string, name: string, checked: boolean, badges?: [string, string][], why?: string, count?: number }} row
  */
 function srcCheckRow({ key, name, checked, badges = [], why, count }) {
-  const row = srcEl('label', checked ? 'src-row' : 'src-row off');
-  row.append(srcCheckbox(key, checked), srcEl('span', 'name', name));
-  for (const [kind, text] of badges) row.append(srcEl('span', `badge ${kind}`, text));
-  if (why) row.append(srcEl('span', 'why', why));
-  if (count) row.append(srcEl('span', 'count', srcCount(count)));
+  const row = el('label', checked ? 'src-row' : 'src-row off');
+  row.append(srcCheckbox(key, checked), el('span', 'name', name));
+  for (const [kind, text] of badges) row.append(el('span', `badge ${kind}`, text));
+  if (why) row.append(el('span', 'why', why));
+  if (count) row.append(el('span', 'count', srcCount(count)));
   return row;
 }
 
 /** @param {string} text */
-const srcEmpty = (text) => srcEl('div', 'src-empty', text);
+const srcEmpty = (text) => el('div', 'src-empty', text);
 /** @param {string} text */
-const srcError = (text) => srcEl('div', 'src-error', text);
+const srcError = (text) => el('div', 'src-error', text);
 
 /** @param {string} platform */
 function srcPlaceTitle(platform) {
@@ -217,36 +198,36 @@ async function addSourceRoot(button) {
 function srcLocalSection(/** @type {SourcesState | null} */ state, /** @type {string} */ platform) {
   const roots = state?.roots;
   const fixed = Boolean(roots && ('error' in roots || roots.from === 'env'));
-  const add = srcButton(t('Add a root…'), browseSourceRoot);
+  const add = dialogButton(t('Add a root…'), browseSourceRoot);
   add.disabled = !state || fixed;
   const nodes = [srcSection(srcPlaceTitle(platform), add)];
-  const toggle = srcEl('label', 'src-check');
-  toggle.append(srcCheckbox('ghq', sourcesPage.checks.get('ghq') ?? state?.view.local.chosen ?? true), srcEl('span', '', t('List repositories under these roots')));
+  const toggle = el('label', 'src-check');
+  toggle.append(srcCheckbox('ghq', sourcesPage.checks.get('ghq') ?? state?.view.local.chosen ?? true), el('span', '', t('List repositories under these roots')));
   if (!state) toggle.querySelector('input').disabled = true;
   nodes.push(toggle);
   if (!roots) nodes.push(srcList([srcEmpty(t('Loading…'))]));
   else if ('error' in roots) nodes.push(srcList([srcError(roots.error)]));
   else {
     nodes.push(srcList(roots.rows.map(({ path, primary, count }) => {
-      const row = srcEl('div', 'src-row');
-      row.append(srcEl('span', 'path', path));
-      if (primary) row.append(srcEl('span', 'badge here', t('New clones go here')));
-      row.append(srcEl('span', 'count', srcCount(count)));
+      const row = el('div', 'src-row');
+      row.append(el('span', 'path', path));
+      if (primary) row.append(el('span', 'badge here', t('New clones go here')));
+      row.append(el('span', 'count', srcCount(count)));
       return row;
     })));
-    nodes.push(srcEl('div', 'hint src-note', srcRootsNote(roots.from, state.ghq)));
+    nodes.push(el('div', 'hint src-note', srcRootsNote(roots.from, state.ghq)));
   }
   if (sourcesPage.adding) {
     const { root, command } = sourcesPage.adding;
-    const confirm = srcEl('div', 'src-confirm');
-    const actions = srcEl('div', 'actions');
-    actions.append(srcButton(t('Add root'), (event) => addSourceRoot(/** @type {HTMLButtonElement} */ (event.currentTarget)), 'button primary'),
-      srcButton(t('Cancel'), () => { sourcesPage.adding = null; sourcesPage.addError = null; renderRepoSources(); }));
-    confirm.append(srcEl('div', '', t('{path} becomes where new clones go. The current roots are still read; nothing is moved.', { path: root })),
-      srcEl('div', 'command', t('Runs: {command}', { command })), actions);
+    const confirm = el('div', 'src-confirm');
+    const actions = el('div', 'actions');
+    actions.append(dialogButton(t('Add root'), addSourceRoot, 'button primary'),
+      dialogButton(t('Cancel'), () => { sourcesPage.adding = null; sourcesPage.addError = null; renderRepoSources(); }));
+    confirm.append(el('div', '', t('{path} becomes where new clones go. The current roots are still read; nothing is moved.', { path: root })),
+      el('div', 'command', t('Runs: {command}', { command })), actions);
     nodes.push(confirm);
   }
-  if (sourcesPage.addError) nodes.push(srcEl('div', 'hint error', sourcesPage.addError));
+  if (sourcesPage.addError) nodes.push(el('div', 'hint error', sourcesPage.addError));
   return nodes;
 }
 
@@ -273,8 +254,8 @@ function srcWslSection(/** @type {SourcesState | null} */ state) {
   }
   if (!rows.length) rows.push(srcEmpty(t('No WSL distributions on this PC.')));
   nodes.push(srcList(rows));
-  if (state.wslError) nodes.push(srcEl('div', 'hint src-note', t('Showing only the distributions in the settings.')));
-  else if (wsl.distros.length) nodes.push(srcEl('div', 'hint src-note', t('Checked distributions are scanned. Unchecked ones are not asked about in the sidebar.')));
+  if (state.wslError) nodes.push(el('div', 'hint src-note', t('Showing only the distributions in the settings.')));
+  else if (wsl.distros.length) nodes.push(el('div', 'hint src-note', t('Checked distributions are scanned. Unchecked ones are not asked about in the sidebar.')));
   return nodes;
 }
 
@@ -289,7 +270,7 @@ function srcSshSection(/** @type {SourcesState | null} */ state) {
     return srcCheckRow({ key, name: host.alias, checked: sourcesPage.checks.get(key.toLowerCase()) ?? host.chosen, badges: host.inConfig ? [] : [['warn', t('Not in ~/.ssh/config')]], count: host.count });
   });
   nodes.push(srcList(rows.length ? rows : [srcEmpty(t('No Host entries in ~/.ssh/config.'))]));
-  nodes.push(srcEl('div', 'hint src-note', t('Chosen from Host entries in ~/.ssh/config. Only checked hosts are connected to.')));
+  nodes.push(el('div', 'hint src-note', t('Chosen from Host entries in ~/.ssh/config. Only checked hosts are connected to.')));
   return nodes;
 }
 
@@ -299,10 +280,10 @@ function srcSshSection(/** @type {SourcesState | null} */ state) {
  * @param {{ text: string, className: string, removed: boolean, action: string, onToggle: () => void }} row
  */
 function srcListRow({ text, className, removed, action, onToggle }) {
-  const row = srcEl('div', removed ? 'src-row removed' : 'src-row');
-  const button = srcButton(removed ? t('Undo') : action, onToggle);
+  const row = el('div', removed ? 'src-row removed' : 'src-row');
+  const button = dialogButton(removed ? t('Undo') : action, onToggle);
   button.setAttribute('aria-label', `${removed ? t('Undo') : action}: ${text}`);
-  row.append(srcEl('span', className, text), button);
+  row.append(el('span', className, text), button);
   return row;
 }
 
@@ -330,7 +311,7 @@ async function addRepoFromSettings(button) {
 }
 
 function srcReposSection(/** @type {SourcesState | null} */ state) {
-  const add = srcButton(t('Add…'), (event) => addRepoFromSettings(/** @type {HTMLButtonElement} */ (event.currentTarget)));
+  const add = dialogButton(t('Add…'), addRepoFromSettings);
   add.disabled = !state;
   const nodes = [srcSection(t('Repositories added by hand'), add)];
   if (!state) {
@@ -343,8 +324,8 @@ function srcReposSection(/** @type {SourcesState | null} */ state) {
     onToggle: () => srcToggle(removedRepos, repo),
   }));
   nodes.push(srcList(rows.length ? rows : [srcEmpty(t('No repositories added by hand.'))]));
-  if (sourcesPage.repoError) nodes.push(srcEl('div', 'hint error', sourcesPage.repoError));
-  nodes.push(srcEl('div', 'hint src-note', t('Added with “+ > Add repository…”. Removing one from the list does not delete its folder.')));
+  if (sourcesPage.repoError) nodes.push(el('div', 'hint error', sourcesPage.repoError));
+  nodes.push(el('div', 'hint src-note', t('Added with “+ > Add repository…”. Removing one from the list does not delete its folder.')));
   return nodes;
 }
 
@@ -391,19 +372,19 @@ function srcGithubSection(/** @type {SourcesState | null} */ state) {
     return nodes;
   }
   const { draft } = sourcesPage;
-  const toggle = srcEl('label', 'src-check');
+  const toggle = el('label', 'src-check');
   toggle.append(srcCheckbox('uncloned', draft.uncloned ?? state.uncloned, (on) => { draft.uncloned = on; }),
-    srcEl('span', '', t('Show repositories not cloned')));
-  nodes.push(toggle, srcEl('div', 'hint src-note', t('Lists the repositories of the accounts and organizations gh is signed in to under “Repositories not cloned” in the sidebar. When off, gh is not asked.')));
+    el('span', '', t('Show repositories not cloned')));
+  nodes.push(toggle, el('div', 'hint src-note', t('Lists the repositories of the accounts and organizations gh is signed in to under “Repositories not cloned” in the sidebar. When off, gh is not asked.')));
 
-  nodes.push(srcEl('div', 'label src-label', t('Hidden owners')));
+  nodes.push(el('div', 'label src-label', t('Hidden owners')));
   const owners = state.hiddenOwners.map((owner) => srcListRow({
     text: owner, className: 'name', removed: draft.shownOwners.has(owner), action: t('Show'),
     onToggle: () => srcToggle(draft.shownOwners, owner),
   }));
   nodes.push(srcList(owners.length ? owners : [srcEmpty(t('No owners hidden. “Hide this owner” on an owner row adds one.'))]));
 
-  nodes.push(srcEl('div', 'label src-label', t('GitHub Enterprise Server hosts')));
+  nodes.push(el('div', 'label src-label', t('GitHub Enterprise Server hosts')));
   const hosts = draft.githubHosts ?? state.githubHosts;
   const rows = hosts.map((host) => srcListRow({
     text: host, className: 'name', removed: false, action: t('Remove'),
@@ -413,8 +394,8 @@ function srcGithubSection(/** @type {SourcesState | null} */ state) {
     },
   }));
   nodes.push(srcList(rows.length ? rows : [srcEmpty(t('No hosts added.'))]));
-  const add = srcEl('div', 'field-row src-add');
-  const input = srcEl('input', 'field src-host-field');
+  const add = el('div', 'field-row src-add');
+  const input = el('input', 'field src-host-field');
   input.type = 'text';
   input.spellcheck = false;
   input.placeholder = 'git.example.co.jp';
@@ -426,10 +407,10 @@ function srcGithubSection(/** @type {SourcesState | null} */ state) {
     event.preventDefault();
     addGithubHost();
   });
-  add.append(input, srcButton(t('Add'), () => addGithubHost()));
+  add.append(input, dialogButton(t('Add'), () => addGithubHost()));
   nodes.push(add);
-  if (sourcesPage.hostError) nodes.push(srcEl('div', 'hint error', sourcesPage.hostError));
-  nodes.push(srcEl('div', 'hint src-note', t("Add only GitHub Enterprise Server hosts gh is not signed in to. github.com and gh's hosts need no entry.")));
+  if (sourcesPage.hostError) nodes.push(el('div', 'hint error', sourcesPage.hostError));
+  nodes.push(el('div', 'hint src-note', t("Add only GitHub Enterprise Server hosts gh is not signed in to. github.com and gh's hosts need no entry.")));
   return nodes;
 }
 
@@ -437,14 +418,14 @@ function renderRepoSources() {
   const { state, error } = sourcesPage;
   const platform = state?.platform || sourcesPage.platform;
   /** @type {HTMLElement[]} */
-  const nodes = [srcEl('div', 'note', t('Choose where the sidebar lists repositories from.'))];
-  if (error) nodes.push(srcEl('div', 'hint error', error));
+  const nodes = [el('div', 'note', t('Choose where the sidebar lists repositories from.'))];
+  if (error) nodes.push(el('div', 'hint error', error));
   nodes.push(...srcLocalSection(state, platform));
   if (platform === 'win32') nodes.push(...srcWslSection(state));
   nodes.push(...srcSshSection(state));
   if (state?.view.unknown.length) {
-    const strip = srcEl('div', 'src-unknown', t('Entries not recognized (kept in the settings file):'));
-    for (const entry of state.view.unknown) strip.append(' ', srcEl('code', '', entry));
+    const strip = el('div', 'src-unknown', t('Entries not recognized (kept in the settings file):'));
+    for (const entry of state.view.unknown) strip.append(' ', el('code', '', entry));
     nodes.push(strip);
   }
   nodes.push(...srcReposSection(state), ...srcGithubSection(state));

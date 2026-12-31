@@ -10,8 +10,6 @@
  *   clients: McpClient[], agents: Record<string, McpAgent>, agentWords: Record<string, McpAgentWords>,
  *   targets: { path: string, name: string, kind: string, open: number, paths: string[] }[] }} McpState */
 
-const MCP_CHECK = 'M3.5 8.5 6.5 11.5 12.5 4.75';
-
 function mcpPresetLabel(preset) {
   if (preset === 'delegate') return t('View, send and delegate');
   return preset === 'send' ? t('View and send') : t('View only');
@@ -103,32 +101,6 @@ async function changeLocalMcp(change) {
   return reply;
 }
 
-const mcpEl = textElementFor(document);
-
-/**
- * @param {string} label
- * @param {(button: HTMLButtonElement) => any} onClick
- * @param {string} [className]
- */
-function mcpButton(label, onClick, className = 'button') {
-  const button = mcpEl('button', className, label);
-  button.type = 'button';
-  button.addEventListener('click', () => onClick(button));
-  return button;
-}
-
-/** @param {boolean} checked @param {(checked: boolean) => void} onChange */
-function mcpCheckbox(checked, onChange) {
-  const box = mcpEl('span', 'checkbox');
-  const input = mcpEl('input');
-  input.type = 'checkbox';
-  input.checked = checked;
-  input.addEventListener('change', () => onChange(input.checked));
-  box.innerHTML = `<svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="${MCP_CHECK}" /></svg>`;
-  box.prepend(input);
-  return box;
-}
-
 /**
  * A button that asks for a second click before an action that cannot be undone.
  * @param {string} label
@@ -139,7 +111,7 @@ function mcpConfirmButton(label, confirm, action) {
   let armed = false;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
-  return mcpButton(label, (button) => {
+  return dialogButton(label, (button) => {
     if (!armed) {
       armed = true;
       button.textContent = confirm;
@@ -168,51 +140,51 @@ function renderLocalMcp() {
   const focused = /** @type {HTMLElement} */ (document.activeElement);
   root.replaceChildren();
   if (!state) {
-    if (localMcp.error) root.append(mcpEl('div', 'hint error', localMcp.error));
+    if (localMcp.error) root.append(el('div', 'hint error', localMcp.error));
     return;
   }
-  const top = mcpEl('div', 'mcp-top');
-  const enable = mcpEl('label', 'mcp-enable');
-  enable.append(mcpCheckbox(state.enabled, (on) => changeLocalMcp(() => window.host.mcp.enable(on))),
-    mcpEl('span', '', t('Turn on local MCP')));
+  const top = el('div', 'mcp-top');
+  const enable = el('label', 'mcp-enable');
+  enable.append(dialogCheckbox(state.enabled, (on) => changeLocalMcp(() => window.host.mcp.enable(on))),
+    el('span', '', t('Turn on local MCP')));
   if (state.file === 'invalid') enable.querySelector('input').disabled = true;
   const [label, tone] = mcpStateLabel(state.state);
-  const status = mcpEl('span', 'mcp-state');
-  status.append(mcpEl('span', `mcp-dot ${tone}`), label);
+  const status = el('span', 'mcp-state');
+  status.append(el('span', `mcp-dot ${tone}`), label);
   top.append(enable, status);
   root.append(top);
-  if (localMcp.error) root.append(mcpEl('div', 'hint error', localMcp.error));
+  if (localMcp.error) root.append(el('div', 'hint error', localMcp.error));
   if (state.file === 'invalid') {
-    root.append(mcpEl('div', 'note', t('local-mcp.json has an entry Worktabs cannot read, so local MCP refuses every request. Open the file to fix or remove it.')));
+    root.append(el('div', 'note', t('local-mcp.json has an entry Worktabs cannot read, so local MCP refuses every request. Open the file to fix or remove it.')));
     return;
   }
   if (!state.enabled) {
-    root.append(mcpEl('div', 'note', t('Lets Claude Code, Codex and other clients on this computer read the state of your Worktabs conversations and send them messages. Worktabs listens on 127.0.0.1 only.')));
+    root.append(el('div', 'note', t('Lets Claude Code, Codex and other clients on this computer read the state of your Worktabs conversations and send them messages. Worktabs listens on 127.0.0.1 only.')));
     root.append(mcpPortRow(state));
-    root.append(mcpEl('div', 'hint mcp-gap', state.clients.length
+    root.append(el('div', 'hint mcp-gap', state.clients.length
       ? t('Your clients and their tokens are kept while local MCP is off.')
       : t('After turning it on, choose which agents can use Worktabs tools.')));
     return;
   }
   root.append(mcpBanner(state));
   root.append(mcpPortRow(state));
-  const agents = mcpEl('div', 'mcp-section');
-  agents.append(mcpEl('strong', '', t('Which agents can use Worktabs tools?')));
-  root.append(agents, mcpEl('div', 'hint mcp-lead', t('Only the agent that asks needs access. For example, if Codex asks Claude Code to work on a task, turn on Codex with View and send. Claude Code receives the task without access of its own. Turn on both if both ask. SSH tabs are not connected yet.')));
+  const agents = el('div', 'mcp-section');
+  agents.append(el('strong', '', t('Which agents can use Worktabs tools?')));
+  root.append(agents, el('div', 'hint mcp-lead', t('Only the agent that asks needs access. For example, if Codex asks Claude Code to work on a task, turn on Codex with View and send. Claude Code receives the task without access of its own. Turn on both if both ask. SSH tabs are not connected yet.')));
   for (const agent of Object.keys(state.agents)) root.append(mcpAgentCard(state, agent));
   if (state.clients.length && Object.values(state.agents).some((info) => info.enabled)) {
-    root.append(mcpEl('div', 'mcp-conflict', t('You also have clients below. If Claude Code or Codex is set up with one of their tokens, for example a "worktabs" entry in its settings, it sees the Worktabs tools twice. Worktabs does not change those settings. To use only the automatic connection, remove that entry from the agent\'s settings, then remove the client here.')));
+    root.append(el('div', 'mcp-conflict', t('You also have clients below. If Claude Code or Codex is set up with one of their tokens, for example a "worktabs" entry in its settings, it sees the Worktabs tools twice. Worktabs does not change those settings. To use only the automatic connection, remove that entry from the agent\'s settings, then remove the client here.')));
   }
-  const section = mcpEl('div', 'mcp-section');
-  section.append(mcpEl('strong', '', t('Other MCP clients')));
-  if (!localMcp.adding) section.append(mcpButton(t('+ Add client'), () => {
+  const section = el('div', 'mcp-section');
+  section.append(el('strong', '', t('Other MCP clients')));
+  if (!localMcp.adding) section.append(dialogButton(t('+ Add client'), () => {
     localMcp.adding = mcpAddForm();
     renderLocalMcp();
     localMcp.adding.querySelector('input').focus();
   }));
-  root.append(section, mcpEl('div', 'hint mcp-lead', t('For other programs. Each gets a token that you add to its settings.')));
+  root.append(section, el('div', 'hint mcp-lead', t('For other programs. Each gets a token that you add to its settings.')));
   if (localMcp.adding) root.append(localMcp.adding);
-  if (!state.clients.length && !localMcp.adding) root.append(mcpEl('div', 'hint', t('None.')));
+  if (!state.clients.length && !localMcp.adding) root.append(el('div', 'hint', t('None.')));
   for (const client of state.clients) root.append(localMcp.editing === client.id ? mcpEditCard(client) : mcpCard(client));
   // An element loses the focus when it leaves the page, also if it comes back.
   if (localMcp.adding?.contains(focused)) focused.focus({ preventScroll: true });
@@ -229,29 +201,29 @@ function mcpAgentCard(state, agent) {
   const words = state.agentWords[agent];
   const change = (/** @type {{ enabled?: boolean, preset?: string, read?: string, exclude?: string[] }} */ changes) =>
     changeLocalMcp(() => window.host.mcp.agent(agent, changes));
-  const card = mcpEl('div', `mcp-agent${info.enabled ? ' on' : ''}`);
-  const head = mcpEl('div', 'mcp-agent-head');
-  const label = mcpEl('label', 'agent-name');
-  label.append(mcpCheckbox(info.enabled, (on) => change({ enabled: on })), words.allow);
+  const card = el('div', `mcp-agent${info.enabled ? ' on' : ''}`);
+  const head = el('div', 'mcp-agent-head');
+  const label = el('label', 'agent-name');
+  label.append(dialogCheckbox(info.enabled, (on) => change({ enabled: on })), words.allow);
   // Only the agents can delegate: Worktabs knows which conversation makes each of their calls.
   const preset = mcpSelect(info.preset, (value) => change({ preset: value }), ['view', 'send', 'delegate']);
   preset.disabled = !info.enabled;
   preset.setAttribute('aria-label', t('Access for {agent}', { agent: AGENT_NAMES[agent].label }));
   head.append(label, preset);
   card.append(head);
-  const facts = mcpEl('div', 'facts');
+  const facts = el('div', 'facts');
   card.append(facts, mcpReadField(info.read, (read) => change({ read }), AGENT_NAMES[agent].label));
   if (!info.enabled) {
-    facts.append(mcpEl('span', 'muted', words.off));
+    facts.append(el('span', 'muted', words.off));
     return card;
   }
-  facts.append(mcpEl('span', '', mcpPresetHelp(info.preset)));
+  facts.append(el('span', '', mcpPresetHelp(info.preset)));
   const key = 'agent:' + agent;
-  const scope = mcpEl('span', 'muted');
+  const scope = el('span', 'muted');
   scope.append(t('Scope: {scope}', { scope: info.exclude.length
     ? t('Everything except {count} excluded', { count: info.exclude.length })
     : t('All repositories and folders') }), ' · ',
-  mcpButton(localMcp.editing === key ? t('Done') : t('Choose exclusions…'), () => {
+  dialogButton(localMcp.editing === key ? t('Done') : t('Choose exclusions…'), () => {
     localMcp.editing = localMcp.editing === key ? null : key;
     renderLocalMcp();
   }, 'link'));
@@ -265,24 +237,24 @@ function mcpAgentCard(state, agent) {
  * @param {McpState} state @param {McpAgentWords} words @param {McpAgent} info
  */
 function mcpAgentStatus(state, words, info) {
-  const line = mcpEl('span', 'mcp-agent-status');
+  const line = el('span', 'mcp-agent-status');
   if (state.state !== 'listening') {
-    line.append(mcpEl('span', 'mcp-dot warn'), t('Connects once Worktabs is listening.'));
+    line.append(el('span', 'mcp-dot warn'), t('Connects once Worktabs is listening.'));
     return line;
   }
   const parts = [t('{count} connected', { count: info.connected })];
   if (info.earlier) parts.push(words.earlier);
   else if (!info.connected) parts.push(words.none);
-  line.append(mcpEl('span', `mcp-dot ${info.earlier ? 'warn' : info.connected ? 'on' : ''}`), parts.join(' · '));
+  line.append(el('span', `mcp-dot ${info.earlier ? 'warn' : info.connected ? 'on' : ''}`), parts.join(' · '));
   return line;
 }
 
 /** @param {McpState} state */
 function mcpBanner(state) {
   if (state.state === 'listening') {
-    const row = mcpEl('div', 'mcp-status');
-    row.append(mcpEl('span', 'mcp-code', state.endpoint), mcpButton(t('Copy'), () => window.host.mcp.copy(state.endpoint)),
-      mcpEl('span', 'hint', t('Turning it off refuses connections at once. Your clients are kept.')));
+    const row = el('div', 'mcp-status');
+    row.append(el('span', 'mcp-code', state.endpoint), dialogButton(t('Copy'), () => window.host.mcp.copy(state.endpoint)),
+      el('span', 'hint', t('Turning it off refuses connections at once. Your clients are kept.')));
     return row;
   }
   const messages = {
@@ -292,19 +264,19 @@ function mcpBanner(state) {
     'control-port': t('Port {port} is Worktabs\' control port. Choose another port.', { port: state.port }),
     failed: t('Worktabs could not listen on port {port}. Choose another port, then restart.', { port: state.port }),
   };
-  const banner = mcpEl('div', `mcp-banner ${state.state === 'restart' || state.state === 'starting' ? '' : 'error'}`);
-  banner.append(mcpEl('span', `mcp-dot ${state.state === 'restart' || state.state === 'starting' ? 'warn' : 'error'}`),
-    mcpEl('span', '', messages[state.state] || ''));
+  const banner = el('div', `mcp-banner ${state.state === 'restart' || state.state === 'starting' ? '' : 'error'}`);
+  banner.append(el('span', `mcp-dot ${state.state === 'restart' || state.state === 'starting' ? 'warn' : 'error'}`),
+    el('span', '', messages[state.state] || ''));
   if (state.state !== 'starting' && state.state !== 'control-port') {
-    banner.append(mcpButton(t('Restart now'), (button) => runPending(button, t('Checking tabs…'), () => window.host.mcp.restart())));
+    banner.append(dialogButton(t('Restart now'), (button) => runPending(button, t('Checking tabs…'), () => window.host.mcp.restart())));
   }
   return banner;
 }
 
 /** @param {McpState} state */
 function mcpPortRow(state) {
-  const row = mcpEl('div', 'mcp-row');
-  const input = mcpEl('input', 'field port');
+  const row = el('div', 'mcp-row');
+  const input = el('input', 'field port');
   input.type = 'number';
   input.min = '1024';
   input.max = '65535';
@@ -313,9 +285,9 @@ function mcpPortRow(state) {
   input.addEventListener('change', () => {
     if (Number(input.value) !== state.port) changeLocalMcp(() => window.host.mcp.port(Number(input.value)));
   });
-  const label = mcpEl('label', 'label', t('Port'));
+  const label = el('label', 'label', t('Port'));
   label.htmlFor = input.id;
-  row.append(label, input, mcpEl('span', 'hint', state.enabled
+  row.append(label, input, el('span', 'hint', state.enabled
     ? t('A new port takes effect after a restart.')
     : t('Choose a number no other program uses.')));
   return row;
@@ -333,21 +305,21 @@ function mcpReadHelp(level) {
 }
 
 function mcpReadField(level, onChange, agent = '') {
-  const field = mcpEl('div', 'mcp-grid');
-  const help = mcpEl('div', 'hint mcp-flush', mcpReadHelp(level));
+  const field = el('div', 'mcp-grid');
+  const help = el('div', 'hint mcp-flush', mcpReadHelp(level));
   const read = mcpSelect(level, (value) => {
     help.textContent = mcpReadHelp(value);
     onChange(value);
   }, ['status', 'overview', 'recent'], mcpReadLabel);
   read.setAttribute('aria-label', agent ? t('Read access for {agent}', { agent }) : t('Read access'));
-  field.append(mcpEl('span', 'label', t('Read access')), read, mcpEl('span'), help);
+  field.append(el('span', 'label', t('Read access')), read, el('span'), help);
   return field;
 }
 
 function mcpSelect(value, onChange, presets = ['view', 'send'], label = mcpPresetLabel) {
-  const select = mcpEl('select', 'field');
+  const select = el('select', 'field');
   for (const preset of presets) {
-    const item = mcpEl('option', '', label(preset));
+    const item = el('option', '', label(preset));
     item.value = preset;
     select.append(item);
   }
@@ -357,51 +329,51 @@ function mcpSelect(value, onChange, presets = ['view', 'send'], label = mcpPrese
 }
 
 function mcpAddForm() {
-  const card = mcpEl('div', 'mcp-card');
-  const grid = mcpEl('div', 'mcp-grid');
-  const name = mcpEl('input', 'field');
+  const card = el('div', 'mcp-card');
+  const grid = el('div', 'mcp-grid');
+  const name = el('input', 'field');
   name.maxLength = 64;
   name.placeholder = t('Program name');
-  const help = mcpEl('div', 'hint mcp-indent', mcpPresetHelp('view'));
+  const help = el('div', 'hint mcp-indent', mcpPresetHelp('view'));
   const preset = mcpSelect('view', (value) => { help.textContent = mcpPresetHelp(value); });
-  grid.append(mcpEl('span', 'label', t('Name')), name, mcpEl('span', 'label', t('Access')), preset);
+  grid.append(el('span', 'label', t('Name')), name, el('span', 'label', t('Access')), preset);
   let read = 'overview';
   const field = mcpReadField(read, value => { read = value; });
-  const actions = mcpEl('div', 'mcp-actions');
+  const actions = el('div', 'mcp-actions');
   actions.append(
-    mcpButton(t('Add and show token'), (button) => runPending(button, null, () =>
+    dialogButton(t('Add and show token'), (button) => runPending(button, null, () =>
       changeLocalMcp(() => window.host.mcp.add(name.value, preset.value, read)).then((reply) => {
         if (reply?.error) localMcp.root.querySelector('.hint.error')?.scrollIntoView({ block: 'nearest' });
         // The user can have opened another form meanwhile.
         else if (localMcp.adding === card) { localMcp.adding = null; renderLocalMcp(); }
       })), 'button primary'),
-    mcpButton(t('Cancel'), () => { localMcp.adding = null; renderLocalMcp(); }));
+    dialogButton(t('Cancel'), () => { localMcp.adding = null; renderLocalMcp(); }));
   card.append(grid, help, field, actions);
   return card;
 }
 
 /** @param {McpClient} client */
 function mcpCard(client) {
-  const card = mcpEl('div', 'mcp-card');
-  const head = mcpEl('div', 'mcp-card-head');
-  head.append(mcpEl('span', 'name', client.name),
-    mcpEl('span', 'preset', client.managed ? t('Set up in local-mcp.json') : mcpPresetLabel(client.preset)));
-  const facts = mcpEl('dl');
+  const card = el('div', 'mcp-card');
+  const head = el('div', 'mcp-card-head');
+  head.append(el('span', 'name', client.name),
+    el('span', 'preset', client.managed ? t('Set up in local-mcp.json') : mcpPresetLabel(client.preset)));
+  const facts = el('dl');
   const scope = client.managed ? t('The folders listed in local-mcp.json')
     : client.exclude.length ? t('Everything except {count} excluded', { count: client.exclude.length })
       : t('All repositories and folders, including ones opened later');
-  facts.append(mcpEl('dt', '', t('Read access')), mcpEl('dd', '', mcpReadLabel(client.read)),
-    mcpEl('dt', '', t('Scope')), mcpEl('dd', '', scope),
-    mcpEl('dt', '', t('Visible now')), mcpEl('dd', '', mcpVisibleText(client.visible)));
+  facts.append(el('dt', '', t('Read access')), el('dd', '', mcpReadLabel(client.read)),
+    el('dt', '', t('Scope')), el('dd', '', scope),
+    el('dt', '', t('Visible now')), el('dd', '', mcpVisibleText(client.visible)));
   card.append(head, facts);
   const token = localMcp.tokens.get(client.id);
   if (token) card.append(mcpTokenBox(token));
   if (localMcp.setupOpen.has(client.id)) card.append(mcpSteps(client, token));
-  const actions = mcpEl('div', 'mcp-actions');
-  actions.append(mcpButton(t('Test connection'), (button) => runPending(button, t('Testing…'), () => mcpTest(client, token || null))));
-  if (!client.managed) actions.append(mcpButton(t('Edit'), () => { localMcp.editing = client.id; renderLocalMcp(); }));
+  const actions = el('div', 'mcp-actions');
+  actions.append(dialogButton(t('Test connection'), (button) => runPending(button, t('Testing…'), () => mcpTest(client, token || null))));
+  if (!client.managed) actions.append(dialogButton(t('Edit'), () => { localMcp.editing = client.id; renderLocalMcp(); }));
   actions.append(
-    mcpButton(localMcp.setupOpen.has(client.id) ? t('Hide setup') : t('Setup'), () => {
+    dialogButton(localMcp.setupOpen.has(client.id) ? t('Hide setup') : t('Setup'), () => {
       if (!localMcp.setupOpen.delete(client.id)) localMcp.setupOpen.add(client.id);
       renderLocalMcp();
     }),
@@ -420,37 +392,37 @@ function mcpCard(client) {
 
 /** @param {string} token */
 function mcpTokenBox(token) {
-  const box = mcpEl('div', 'mcp-token');
-  const warn = mcpEl('div', 'warn');
-  warn.append(mcpEl('strong', '', t('This token is shown only now.')), ' ', t('After you close Settings, it cannot be shown again.'));
-  const value = mcpEl('div', 'value');
-  value.append(mcpEl('span', 'mcp-code', token), mcpButton(t('Copy'), () => window.host.mcp.copy(token)));
+  const box = el('div', 'mcp-token');
+  const warn = el('div', 'warn');
+  warn.append(el('strong', '', t('This token is shown only now.')), ' ', t('After you close Settings, it cannot be shown again.'));
+  const value = el('div', 'value');
+  value.append(el('span', 'mcp-code', token), dialogButton(t('Copy'), () => window.host.mcp.copy(token)));
   box.append(warn, value);
   return box;
 }
 
 /** @param {McpClient} client @param {string | undefined} token */
 function mcpSteps(client, token) {
-  const steps = mcpEl('div', 'mcp-steps');
+  const steps = el('div', 'mcp-steps');
   // Not guessed from the name: a client called "codex" says nothing about what connects with it.
   const kind = localMcp.setupKind.get(client.id) || 'other';
   const { agentWords, endpoint } = /** @type {McpState} */ (localMcp.state);
   const own = Object.hasOwn(agentWords, kind) ? agentWords[kind] : undefined;
-  const tabs = mcpEl('div', 'mcp-seg');
+  const tabs = el('div', 'mcp-seg');
   tabs.setAttribute('role', 'tablist');
   const kinds = [...Object.keys(agentWords).map((agent) => [agent, AGENT_NAMES[agent].label]), ['other', t('Other')]];
   for (const [value, label] of kinds) {
-    const tab = mcpButton(label, () => { localMcp.setupKind.set(client.id, value); renderLocalMcp(); }, value === kind ? 'on' : '');
+    const tab = dialogButton(label, () => { localMcp.setupKind.set(client.id, value); renderLocalMcp(); }, value === kind ? 'on' : '');
     tab.setAttribute('role', 'tab');
     tab.setAttribute('aria-selected', String(value === kind));
     tabs.append(tab);
   }
   const text = mcpSetup(own?.setup, endpoint, token || t('<token>'));
-  const pre = mcpEl('pre', '', text);
-  const row = mcpEl('div', 'mcp-steps-head');
-  row.append(mcpEl('span', 'hint', own ? own.where : t('Add an HTTP (Streamable HTTP) MCP server:')),
-    mcpButton(t('Copy'), () => window.host.mcp.copy(text)));
-  steps.append(tabs, row, pre, mcpEl('div', 'hint', t('Keep the token out of shared settings, project files and command lines. Use a separate client for each program.')));
+  const pre = el('pre', '', text);
+  const row = el('div', 'mcp-steps-head');
+  row.append(el('span', 'hint', own ? own.where : t('Add an HTTP (Streamable HTTP) MCP server:')),
+    dialogButton(t('Copy'), () => window.host.mcp.copy(text)));
+  steps.append(tabs, row, pre, el('div', 'hint', t('Keep the token out of shared settings, project files and command lines. Use a separate client for each program.')));
   return steps;
 }
 
@@ -487,13 +459,13 @@ function mcpTestResult(reply) {
 
 /** @param {McpClient} client @param {{ text: string, ok: boolean, note?: string }} result */
 function mcpResult(client, result) {
-  const row = mcpEl('div', 'mcp-result');
+  const row = el('div', 'mcp-result');
   row.setAttribute('role', 'status');
-  row.append(mcpEl('span', result.ok ? 'ok' : 'fail', result.ok ? t('✓ Connected') : t('✕ Could not connect')), mcpEl('span', '', result.text));
+  row.append(el('span', result.ok ? 'ok' : 'fail', result.ok ? t('✓ Connected') : t('✕ Could not connect')), el('span', '', result.text));
   if (result.note) {
-    row.append(mcpEl('span', 'muted', result.note));
+    row.append(el('span', 'muted', result.note));
     if (!localMcp.pasting.has(client.id)) {
-      row.append(mcpButton(t('Test with a token…'), () => { localMcp.pasting.add(client.id); renderLocalMcp(); }, 'link'));
+      row.append(dialogButton(t('Test with a token…'), () => { localMcp.pasting.add(client.id); renderLocalMcp(); }, 'link'));
     }
   }
   return row;
@@ -501,13 +473,13 @@ function mcpResult(client, result) {
 
 /** @param {McpClient} client */
 function mcpPasteRow(client) {
-  const row = mcpEl('div', 'mcp-row');
-  const input = mcpEl('input', 'field mcp-paste');
+  const row = el('div', 'mcp-row');
+  const input = el('input', 'field mcp-paste');
   input.type = 'password';
   input.autocomplete = 'off';
   input.placeholder = t('Paste the token this client uses');
   input.setAttribute('aria-label', t('Token'));
-  row.append(input, mcpButton(t('Test'), (button) => runPending(button, t('Testing…'), async () => {
+  row.append(input, dialogButton(t('Test'), (button) => runPending(button, t('Testing…'), async () => {
     const token = input.value;
     input.value = '';
     await mcpTest(client, token);
@@ -518,19 +490,19 @@ function mcpPasteRow(client) {
 
 /** @param {McpClient} client */
 function mcpEditCard(client) {
-  const card = mcpEl('div', 'mcp-card');
-  const grid = mcpEl('div', 'mcp-grid');
-  const name = mcpEl('input', 'field');
+  const card = el('div', 'mcp-card');
+  const grid = el('div', 'mcp-grid');
+  const name = el('input', 'field');
   name.value = client.name;
   name.maxLength = 64;
   name.addEventListener('change', () => changeLocalMcp(() => window.host.mcp.update(client.id, { name: name.value })));
-  const help = mcpEl('div', 'hint mcp-indent', mcpPresetHelp(client.preset));
+  const help = el('div', 'hint mcp-indent', mcpPresetHelp(client.preset));
   const preset = mcpSelect(client.preset, (value) => changeLocalMcp(() => window.host.mcp.update(client.id, { preset: value })));
-  grid.append(mcpEl('span', 'label', t('Name')), name, mcpEl('span', 'label', t('Access')), preset);
+  grid.append(el('span', 'label', t('Name')), name, el('span', 'label', t('Access')), preset);
   const scope = mcpExcludeEditor(client.exclude, t('The client sees every repository and folder, including worktrees and clones you open later, except the ones you check.'),
     (exclude) => changeLocalMcp(() => window.host.mcp.update(client.id, { exclude })));
-  const actions = mcpEl('div', 'mcp-actions');
-  actions.append(mcpButton(t('Done'), () => { localMcp.editing = null; renderLocalMcp(); }, 'button primary'));
+  const actions = el('div', 'mcp-actions');
+  actions.append(dialogButton(t('Done'), () => { localMcp.editing = null; renderLocalMcp(); }, 'button primary'));
   const field = mcpReadField(client.read, (read) => changeLocalMcp(() => window.host.mcp.update(client.id, { read })));
   card.append(grid, help, field, scope, actions);
   return card;
@@ -542,29 +514,29 @@ function mcpEditCard(client) {
  */
 function mcpExcludeEditor(exclude, help, onChange) {
   const state = /** @type {McpState} */ (localMcp.state);
-  const scope = mcpEl('div', 'mcp-grid mcp-top-aligned');
-  const list = mcpEl('div', 'mcp-list');
+  const scope = el('div', 'mcp-grid mcp-top-aligned');
+  const list = el('div', 'mcp-list');
   const key = localMcp.editing ?? '';
   // The state can lack a change still on its way, and the next change sends the whole list.
   const excluded = new Set(localMcp.excluding.get(key) ?? exclude);
   for (const target of state.targets) {
-    const row = mcpEl('label', 'agent-row');
+    const row = el('label', 'agent-row');
     row.title = target.path;
     const meta = target.kind === 'folder' ? t('Folder')
       : target.kind === 'other' ? t('Not open')
         : target.open ? t('{count} open', { count: target.open }) : t('Repository');
-    row.append(mcpCheckbox(target.paths.some((path) => excluded.has(path)), (checked) => {
+    row.append(dialogCheckbox(target.paths.some((path) => excluded.has(path)), (checked) => {
       // One set for the whole list: a second box can be checked before the first is saved.
       if (checked) excluded.add(target.path);
       else for (const path of target.paths) excluded.delete(path);
       localMcp.excluding.set(key, [...excluded]);
       onChange([...excluded]);
-    }), mcpEl('span', '', target.name), mcpEl('span', 'meta', meta));
+    }), el('span', '', target.name), el('span', 'meta', meta));
     list.append(row);
   }
-  if (!state.targets.length) list.append(mcpEl('div', 'hint mcp-empty', t('No repositories or folders yet.')));
-  const scopeBody = mcpEl('div');
-  scopeBody.append(mcpEl('div', 'hint mcp-flush', help), list);
-  scope.append(mcpEl('span', 'label', t('Exclude')), scopeBody);
+  if (!state.targets.length) list.append(el('div', 'hint mcp-empty', t('No repositories or folders yet.')));
+  const scopeBody = el('div');
+  scopeBody.append(el('div', 'hint mcp-flush', help), list);
+  scope.append(el('span', 'label', t('Exclude')), scopeBody);
   return scope;
 }

@@ -152,7 +152,7 @@ function settingsPage(dialog, agentNames) {
   const context = vm.createContext({ document, window: { host: {} }, HTMLFieldSetElement: class {}, followSettingsUpdates: nothing,
     resetRepoSources: nothing, showExtraSettings: nothing, showExtensionManager: nothing, hideExtensionManager: nothing,
     showLocalMcp: nothing, showRepoSources: nothing });
-  for (const script of ['i18n/translate.js', 'agents/agent-names.js', 'dialog/settings-choice.js', 'sidebar/icons.js', 'dialog/accounts.js', 'dialog/settings.js']) {
+  for (const script of ['i18n/translate.js', 'agents/agent-names.js', 'text-element.js', 'dialog/elements.js', 'dialog/settings-choice.js', 'sidebar/icons.js', 'dialog/accounts.js', 'dialog/settings.js']) {
     vm.runInContext(fs.readFileSync(path.join(src, script), 'utf8'), context);
     if (script === 'i18n/translate.js') vm.runInContext('var t = translator({})', context);
     if (script === 'agents/agent-names.js') Object.assign(vm.runInContext('AGENT_NAMES', context), agentNames);
