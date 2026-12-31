@@ -70,12 +70,14 @@ Use a small and a large input. Report the data size, machine, warm-up, number of
 ```sh
 node scripts/evidence.js run <folder> "npm test" -- npm test
 node scripts/evidence.js run <folder> "Old and new" -- node <folder>/compare.js
+node scripts/evidence.js fails <folder> "New test on the old code" -- node --test test/<name>.test.js
 node scripts/evidence.js add <folder> "Comment review" HEAD "2 findings, both fixed"
 node scripts/evidence.js table <folder>
 ```
 
-- `run` keeps the whole output and takes the counts of `node --test` from it. `add` is for a check without a command, such as a review or a verdict, and for one that should fail, such as a new test on the old code. Name the commit that the check saw, not the one you are on now. Add the result of `mac.yml` as `macOS`, starting with `success` or `failure`. A second result under the same name replaces the first in the table.
-- The column **Files changed since** compares the content that the check saw with the current commit. Repeat `npm test` and the static checks if it names any file. For another check, repeat it if it runs or reads one of these files, or if you cannot tell. Otherwise give the reason in the report. Files outside the worktree are not tracked, so repeat a check if you change its script.
+- `run` and `fails` keep the whole output and take the counts of `node --test` from it. `fails` is for a check that should fail. Read its output, because it can also fail for another reason. `add` is for a check without a command, such as a review or a verdict. Name the commit that the check saw, not the one you are on now. Add the result of `mac.yml` as `macOS`, starting with `success` or `failure`. A verdict that failed starts with `FAIL`. A second result under the same name replaces the first in the table.
+- The column **Files changed since** compares the content that the check saw with the current commit. Repeat `npm test` and the static checks if it names any file. For another check, repeat it if it runs or reads one of these files, or if you cannot tell. Otherwise give the reason in the report. Files outside the worktree and ignored files, such as `node_modules` and `native/worktabs-core`, are not tracked. Repeat a check if you change its script or one of those.
+- The script records what is in the worktree, not what a command loads. Let a comparison load the new version from the worktree, and print the commit of the old one.
 - The script looks in new test lines for common calls such as `spawn`, `kill`, `chmod` and `process.platform`, and then asks for `mac.yml`. It does not find every case. A test like that from [#782](https://github.com/worktabs/worktabs/pull/782) passed on Windows and Ubuntu and never ended on macOS.
 
 ## Traps in this repository

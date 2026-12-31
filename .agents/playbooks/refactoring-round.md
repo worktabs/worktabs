@@ -49,7 +49,7 @@ A refactoring keeps existing bugs and reports them. A `test` issue that turns ou
 5. Settle the design with **architect** where the bundled playbook calls for it. Use the [techniques](../../docs/agents/refactoring-techniques.md) as vocabulary and choose from the code. Keep the change within the issue's goal.
 6. Make the change and run the chosen checks. For a fix, also look for [what the fix breaks](../../docs/agents/refactoring-verification.md#v4-fail-at-each-position). If two fixes that rest on the same premise fail, do not write a third. Write the premise down and test it with **principle-attack-the-premise**. In [#791](https://github.com/worktabs/worktabs/pull/791) the way out was a design without the premise. If the evidence turns against the change, drop it and record the outcome.
 7. Get the independent verdict that Shipping requires before opening the PR, so that a gap it finds does not cost a review round. Commit first. Log the base, the head and the output of `git diff <base> <head> | git patch-id --stable`. Give the verifier the issue and the two commits, but not your results. The verifier returns the verdict to you because no PR exists yet. Add it to the PR after opening, with the revisions that Shipping step 1 records. After any later push, compare the patch ID. A different one needs a new verdict for the change. An equal one ignores whitespace, so look at the diff as well. For every other check, [decide what to repeat](../../docs/agents/refactoring-verification.md#keep-the-evidence).
-8. Open the PR with `Closes #<issue>` for its own issue, never the parent. If `node scripts/evidence.js table` asks for macOS, start `mac.yml` now. Run the review loop. While it runs, you may read the code of the next issue and draft its tests and comparison outside the repository. Do not create its worktree or settle its design. Check the draft again on the main that has this merge.
+8. Open the PR with `Closes #<issue>` for its own issue, never the parent. If [AGENTS.md](../../AGENTS.md) or the evidence script asks for macOS, start `mac.yml` now. Run the review loop. While it runs, you may read the code of the next issue and draft its tests and comparison outside the repository. Do not create its worktree or settle its design. Check the draft again on the main that has this merge.
 9. When CI, both Codex reviews and the independent verdict cover this head with no unaddressed findings, write the [readiness report](#readiness-report), have it checked and post it. Recheck the head SHA, then merge if authorized. Otherwise stop and wait.
 10. Confirm that the merge commit is on main and the issue is closed. Before the next issue, wait until main's CI has passed on that commit or a later one. A merge that changes only documents may start no run. If CI fails, deal with that first. Then follow the [worktree safeguards](../../docs/agents/worktrees.md) and do what **show-me-your-work** requires at each landing. The claims of the report were checked before the merge and need no second check.
 
@@ -87,14 +87,14 @@ Decide from the evidence when the docs, tests, issues or history settle the beha
 
 All 12 reports of [round 6](https://github.com/worktabs/worktabs/issues/764) needed corrections after the merge: results under the wrong commit, claims wider than the runs, and missing limits. So start from recorded evidence, and let someone else check the report before the merge.
 
-1. Fill in this form in `<folder>/report.md`. Leave out a line only if it does not apply, and say "none" where you looked and found nothing.
+1. Fill in this form next to the [evidence](../../docs/agents/refactoring-verification.md#keep-the-evidence). Keep every heading. Say "none" where you looked and found nothing, or why the line does not apply.
 
    ```md
-   Ready to merge: #<issue>, <PR URL>, head `<full SHA>`
+   Ready to merge: #<issue>, <PR URL>, head `<full SHA>`, checked on main `<SHA>`
 
    **Change** (<type of work>). What is different for the user or the reader of the code.
 
-   <the table from `node scripts/evidence.js table`>
+   <the output of `evidence.js table`>
 
    **Not repeated.** Each check in the table with files changed since, and why they cannot alter its result.
    **Methods.** Each verification method, why it fits this change, and what it covered: the inputs and how many, the callers, the system. A method that fits but was not used, and why.
@@ -105,7 +105,7 @@ All 12 reports of [round 6](https://github.com/worktabs/worktabs/issues/764) nee
    **Concerns, as before.** Limits of the old code that stay. Say how you know that the old code has them.
    ```
 
-2. Run `node scripts/evidence.js check <folder> <report.md> <PR number>` in the task worktree and fix what it names. It compares the table, the head and the runs on macOS. It cannot judge the sentences.
+2. Run `node scripts/evidence.js check <folder> <report.md> <PR number>` in the task worktree and fix what it names. It compares the table, the head, the headings, failed checks and the runs on macOS. It cannot judge the sentences.
 3. Give the draft, the evidence folder, the log, the verdicts and the diff to a fresh subagent. Ask for three lists: sentences that the evidence does not support as written, findings and limits in the log or a verdict that the draft leaves out, and concerns under the wrong one of the two headings. Words such as "all", "each", "same", "never" and "no effect" need a run or a reading that covers that much. Correct the draft and run step 2 again.
 4. Post the report as a comment on the PR before the merge, and give the same content in chat. A chat message alone can be lost when the session is summarized.
 
