@@ -173,6 +173,22 @@ test('a new exclusion that is not looked up yet keeps what a client saw, for a w
   assert.deepEqual(seen('b', [stuck], open), []);
 });
 
+test('a lookup that fails again and again does not extend how long a tab stays', async () => {
+  const [secret, api] = ['secret', 'api'].map(name => path.resolve('work', name));
+  const tabs = [{ id: 'a', folder: api, repo: api, root: api }];
+  let time = 0;
+  let calls = 0;
+  const excluded = createExcludedFolders({ now: () => time, real: async () => {
+    calls++;
+    throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+  } });
+  assert.deepEqual(await shown([], tabs, excluded), [api]);
+  for (time of [0, 10_000, 20_000, 29_999]) assert.deepEqual(await shown([secret], tabs, excluded), [api], String(time));
+  time = 30_000;
+  assert.deepEqual(await shown([secret], tabs, excluded), []);
+  assert.equal(calls, 4);
+});
+
 test('Git is asked again where it found no repository, and where a link leads elsewhere', async () => {
   const [alias, first, second, api] = ['alias', 'first', 'second', 'api'].map(name => path.resolve('work', name));
   const tabs = [first, second, api].map(folder => ({ id: folder, folder: folder + '-fix', repo: folder + '.git', root: folder + '-fix' }));
