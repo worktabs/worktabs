@@ -5,42 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-const { Document } = require('./support/sidebar-dom');
-
-const VOID = new Set(['input', 'br', 'img', 'path', 'circle', 'meta', 'link']);
-
-// Builds the Security view's markup from index.html into the fake DOM, so the page's ids and the
-// script's lookups are checked against each other.
-function buildView(/** @type {any} */ document) {
-  const html = fs.readFileSync(path.join(__dirname, '../src/harness-view/index.html'), 'utf8');
-  const start = html.indexOf('<section id="security-view"');
-  assert.ok(start >= 0);
-  const stack = [document.body];
-  const pattern = /<(\/?)([a-zA-Z][\w-]*)((?:\s+[\w:-]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g;
-  pattern.lastIndex = start;
-  for (let match = pattern.exec(html); match; match = pattern.exec(html)) {
-    const [, closing, tag, attributes, selfClosing, text] = match;
-    const parent = stack.at(-1);
-    if (text !== undefined) {
-      if (text.trim()) parent.append(text.trim());
-      continue;
-    }
-    if (closing) {
-      stack.pop();
-      if (stack.length === 1) break;
-      continue;
-    }
-    const element = document.createElement(tag);
-    for (const [, name, value = ''] of attributes.matchAll(/([\w:-]+)(?:="([^"]*)")?/g)) {
-      element.setAttribute(name, value);
-      if (name === 'hidden') element.hidden = true;
-      if (name === 'value') element.value = value;
-      if (name === 'type') element.type = value;
-    }
-    parent.append(element);
-    if (!selfClosing && !VOID.has(tag.toLowerCase())) stack.push(element);
-  }
-}
+const { pageDocument } = require('./support/sidebar-dom');
 
 const NOW = new Date(2026, 11, 20, 12, 0, 0).getTime();
 const REPO = 'C:\\repos\\api';
@@ -69,8 +34,7 @@ function connection(key, fields = {}) {
 }
 
 function setup({ core = 'active' } = {}) {
-  const document = new Document();
-  buildView(document);
+  const document = pageDocument('harness-view');
   /** @type {((type: string, data: any) => void)[]} */
   const listeners = [];
   const data = {

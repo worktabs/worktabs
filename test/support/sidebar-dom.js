@@ -1,4 +1,7 @@
 // Shared DOM fixture for page scenarios and isolated row renderers.
+const fs = require('node:fs');
+const path = require('node:path');
+
 class ClassList {
   constructor(element) {
     this.element = element;
@@ -94,6 +97,10 @@ class Element {
   set textContent(value) {
     this.children = [];
     this.ownText = String(value);
+  }
+
+  get options() {
+    return this.children;
   }
 
   // A select's choice, by its value.
@@ -326,52 +333,39 @@ function matchesSimple(element, selector) {
   return true;
 }
 
-function add(parent, tagName, id = null) {
-  const element = parent.ownerDocument.createElement(tagName);
-  if (id) element.setAttribute('id', id);
-  parent.append(element);
-  return element;
-}
+const VOID = new Set(['br', 'img', 'input']);
+const PROPERTIES = { hidden: () => true, disabled: () => true, checked: () => true, value: String, type: String };
 
-function makeDocument() {
+// Built from the page's index.html, so that the ids a script looks up are checked against those the page
+// has. Must not grow into an HTML parser of its own: if a page needs more, test that part in a browser.
+function pageDocument(page) {
   const document = new Document();
-  const body = document.body;
-  add(body, 'button', 'explorer-view');
-  add(body, 'button', 'sessions-view');
-  const sessions = add(body, 'section', 'sessions');
-  sessions.hidden = true;
-  add(sessions, 'div', 'session-counts');
-  add(sessions, 'div', 'session-list');
-  const filterBox = add(body, 'div');
-  add(filterBox, 'input', 'filter');
-  const actions = add(filterBox, 'div', 'repo-actions');
-  add(actions, 'button', 'refresh');
-  add(actions, 'button', 'add');
-  add(filterBox, 'button', 'new-chat').hidden = true;
-  const picker = add(body, 'dialog', 'project-picker');
-  picker.showModal = () => { picker.open = true; };
-  picker.close = () => { picker.open = false; };
-  add(picker, 'h2', 'project-title');
-  add(picker, 'input', 'project-filter');
-  add(picker, 'div', 'project-list');
-  for (const name of ['browse', 'back', 'cancel']) add(picker, 'button', 'project-' + name);
-  const repos = add(body, 'main', 'repos');
-  for (const name of ['open', 'other', 'uncloned']) {
-    const section = add(repos, 'section', `${name}-section`);
-    const head = add(section, 'h2', `${name}-head`);
-    const toggle = add(head, 'button', `${name}-toggle`);
-    toggle.setAttribute('aria-expanded', 'true');
-    add(toggle, 'span', `${name}-count`);
-    if (name === 'open') add(toggle, 'span', 'open-dot');
-    add(section, 'div', `${name}-tree`);
+  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'src', page, 'index.html'), 'utf8')
+    .replace(/^[^]*<body>|<!--[^]*?-->|<script[^>]*><\/script>|<\/body>[^]*$/g, '');
+  const stack = [document.body];
+  let read = 0;
+  for (const [part, closing, tag, attributes, selfClosing] of html.matchAll(/<(\/?)([a-z][a-z0-9-]*)((?:\s+[\w:-]+(?:="[^"&]*")?)*)\s*(\/?)>|[^<&]+/gy)) {
+    const parent = stack.at(-1);
+    if (closing && parent.localName !== tag) break;
+    // A browser ignores the slash outside an svg and leaves the element open.
+    if (selfClosing && !VOID.has(tag) && !stack.some((element) => element.localName === 'svg')) break;
+    read += part.length;
+    if (closing) {
+      stack.pop();
+    } else if (tag) {
+      const element = document.createElement(tag);
+      for (const [, name, value = ''] of attributes.matchAll(/([\w:-]+)(?:="([^"]*)")?/g)) {
+        if (name === 'id' && document.getElementById(value)) throw new Error(`src/${page}/index.html has the id ${value} twice`);
+        element.setAttribute(name, value);
+        if (PROPERTIES[name]) element[name] = PROPERTIES[name](value);
+      }
+      parent.append(element);
+      if (!selfClosing && !VOID.has(tag)) stack.push(element);
+    } else if (part.trim()) {
+      parent.append(part.trim());
+    }
   }
-  add(body, 'div', 'gh-bar');
-  // As in index.html: the cards float above the usage footer.
-  const foot = add(body, 'div', 'foot');
-  const notices = add(foot, 'div', 'notices');
-  for (const id of ['app-update', 'update', 'new-distro', 'install-failures']) add(notices, 'section', id);
-  add(foot, 'footer', 'usage');
-  add(body, 'div', 'edge');
+  if (read < html.length || stack.length > 1) throw new Error(`Cannot read src/${page}/index.html at: ${html.slice(read, read + 80) || 'its end'}`);
   return document;
 }
 
@@ -383,4 +377,4 @@ function makeLocalStorage(values) {
   };
 }
 
-module.exports = { Document, makeDocument, makeLocalStorage };
+module.exports = { Document, makeLocalStorage, pageDocument };

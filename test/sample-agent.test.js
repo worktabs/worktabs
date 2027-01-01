@@ -22,7 +22,7 @@ const { settingsDialog } = require('../src/window/message-box');
 const { createSettingsActions } = require('../src/window/settings-actions');
 const { tempDir } = require('./support');
 const { addSampleAgent, SAMPLE } = require('./support/sample-agent');
-const { Document } = require('./support/sidebar-dom');
+const { pageDocument } = require('./support/sidebar-dom');
 const { loadSidebar } = require('./support/sidebar-page');
 
 const src = path.join(__dirname, '..', 'src');
@@ -136,18 +136,7 @@ test('its side bar row has its name and a mark of its own, never another agent\'
 
 // Settings as dialog/index.html loads its scripts, for the part that lists the agents.
 function settingsPage(dialog, agentNames) {
-  const document = new Document();
-  const settings = document.createElement('div');
-  settings.setAttribute('id', 'settings');
-  document.body.append(settings);
-  const html = fs.readFileSync(path.join(src, 'dialog', 'index.html'), 'utf8');
-  for (const [, tag, id] of html.matchAll(/<(\w+)[^>]*?\sid="([^"]+)"/g)) {
-    if (id === 'settings') continue;
-    const element = document.createElement(tag);
-    element.setAttribute('id', id);
-    if (tag === 'select') Object.defineProperty(element, 'options', { get: () => element.children });
-    settings.append(element);
-  }
+  const document = pageDocument('dialog');
   const nothing = () => {};
   const context = vm.createContext({ document, window: { host: {} }, HTMLFieldSetElement: class {}, followSettingsUpdates: nothing,
     resetRepoSources: nothing, showExtraSettings: nothing, showExtensionManager: nothing, hideExtensionManager: nothing,

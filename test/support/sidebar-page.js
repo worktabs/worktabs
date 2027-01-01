@@ -2,12 +2,15 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { makeDocument, makeLocalStorage } = require('./sidebar-dom');
+const { makeLocalStorage, pageDocument } = require('./sidebar-dom');
 
 // `agentNames`: agents the page is to know besides those of agent-names.js.
 async function loadSidebar({ localStorageValues = {}, host, frames = null, ResizeObserver, agentNames = {} }) {
   if (!('worktreeCounts' in host)) host.worktreeCounts = async () => null;
-  const document = makeDocument();
+  const document = pageDocument('sidebar');
+  const picker = document.getElementById('project-picker');
+  picker.showModal = () => { picker.open = true; };
+  picker.close = () => { picker.open = false; };
   const windowListeners = new Map();
   const window = {
     document,
@@ -28,7 +31,8 @@ async function loadSidebar({ localStorageValues = {}, host, frames = null, Resiz
     document,
     window,
     localStorage: makeLocalStorage(localStorageValues),
-    setTimeout: browserTimer(setTimeout),
+    // A page that failed to draw leaves its timers, which must not keep the test from ending.
+    setTimeout: browserTimer((...args) => setTimeout(...args).unref()),
     clearTimeout: browserTimer(clearTimeout),
     setInterval: browserTimer(() => 0),
     clearInterval: browserTimer(clearInterval),
