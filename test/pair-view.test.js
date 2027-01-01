@@ -50,8 +50,13 @@ function setup({ view = 'code', open = [REPO, WORKTREE], running = open } = {}) 
         if (js === REVIEW_STATE_SCRIPT) return { sidebar: workbench.sidebar, panel: workbench.panel };
         if (js === DIFFS_FOCUSED_SCRIPT) return true;
         if (js === EDITOR_FILE_SCRIPT) return group.activeTab?.label ?? null;
-        if (js === SECONDARY_VIEW_SCRIPT) return !workbench.chat ? 'hidden' : code[folder].ownChat ? 'workbench.panel.chat' : 'workbench.view.extension.claude-sidebar-secondary';
+        if (js === SECONDARY_VIEW_SCRIPT) return !workbench.chat ? 'hidden' : code[folder].ownChat ? 'workbench.panel.chat' : code[folder].view || 'workbench.view.extension.claude-sidebar-secondary';
         if (js === PAGE_STATE_SCRIPT) return { maximized: workbench.maximized, banner: false, insets: { left: 0, top: 0, right: 0, bottom: 0 } };
+        if (js === 'window.worktabsStopOwnChat?.()') {
+          code[folder].chatStays?.(false);
+          delete code[folder].chatStays;
+          return;
+        }
         if (js.startsWith(CHAT_STAYS)) return new Promise((resolve) => { code[folder].chatStays = resolve; });
         if (js === PANEL_WIDTHS_SCRIPT) return { sidebar: 300, chat: 300 };
         return new Promise((resolve) => { watches[folder] = resolve; });
@@ -184,6 +189,22 @@ test('a worktree whose tab opens for the pair hides its chat once its VS Code ha
   assert.deepEqual([shows(WORKTREE), code[WORKTREE].ownChat], [`${EXPLORER}, chat`, false], 'the agent has the place of VS Code\'s own chat');
 });
 
+test('a late Antigravity chat closes on the code side of a running pair, but other views stay', async () => {
+  const { reveal, shows, code } = setup();
+  await reveal('placed');
+  const right = code[WORKTREE];
+  right.workbench.chat = true;
+  right.view = 'workbench.view.extension.antigravity-sidebar';
+  right.chatStays?.(true);
+  await settle();
+  assert.equal(shows(WORKTREE), `${EXPLORER}, no chat`);
+  right.workbench.chat = true;
+  right.chatStays(true);
+  right.view = SCM;
+  await settle();
+  assert.equal(shows(WORKTREE), `${EXPLORER}, chat`, 'keep the view selected while the close was queued');
+});
+
 test('a chat that the agent opens by itself in a new worktree closes again, each time', async () => {
   const { reveal, press, shows, helpers, chat, tab, code } = setup({ view: 'chat', open: [REPO] });
   await reveal('placed');
@@ -196,23 +217,67 @@ test('a chat that the agent opens by itself in a new worktree closes again, each
     await settle();
     assert.equal(shows(WORKTREE), `${EXPLORER}, no chat`);
   }
+  const pending = code[WORKTREE].chatStays;
   await reveal('own');
   assert.equal(shows(WORKTREE), `${EXPLORER}, chat`);
   // Shown whole, its chat is left alone.
-  code[WORKTREE].chatStays(true);
+  pending(true);
   await settle();
   assert.equal(shows(WORKTREE), `${EXPLORER}, chat`);
 });
 
-test('a chat that VS Code is still closing does not count as one that stays', async () => {
-  const run = (shown) => {
-    let now = 0;
-    const document = { querySelector: () => ({ checkVisibility: () => shown(now) }) };
-    return vm.runInNewContext(chatStaysScript(1000), { document, Date: { now: () => now }, setTimeout: (next, ms) => { now += ms; queueMicrotask(next); } });
+test('the code page stops watching when unpaired or forgotten, and watches on pairing again', async () => {
+  const { reveal, press, chat, tab, code } = setup();
+  const right = code[WORKTREE];
+  await reveal('placed');
+  const first = right.chatStays;
+  assert.ok(first);
+  await press('review');
+  assert.equal(right.chatStays, first);
+  await reveal('own');
+  assert.equal(right.chatStays, undefined);
+  await reveal('placed');
+  assert.ok(right.chatStays);
+  chat.forget(tab(WORKTREE));
+  assert.equal(right.chatStays, undefined);
+});
+
+test('a closing bar is ignored and only agent chat is watched after startup', async () => {
+  let now = 0, visible = true, id = SCM, check, timer;
+  const bar = { checkVisibility: () => visible, querySelectorAll: () => [{ id, checkVisibility: () => true }] };
+  const watching = new Set();
+  class Observer {
+    constructor(callback) { check = callback; }
+    observe(element) { assert.equal(element, bar); watching.add(this); }
+    disconnect() { watching.delete(this); }
+  }
+  const page = {
+    document: { querySelector: () => bar }, window: {}, Date: { now: () => now },
+    ResizeObserver: Observer, MutationObserver: Observer,
+    setTimeout(run, ms) { assert.equal(ms, 300); timer = run; return 1; },
+    clearTimeout() { timer = null; },
   };
-  assert.equal(await run((now) => now < 200), false);
-  assert.equal(await run((now) => now < 200 || now > 400), true);
-  assert.equal(await run(() => false), false);
+  const seen = vm.runInNewContext(chatStaysScript(15000), page);
+  assert.ok(timer, 'a bar opening during startup gets a grace period');
+  now = 200;
+  visible = false;
+  check();
+  assert.equal(timer, null);
+  now = 20000;
+  visible = true;
+  check();
+  assert.equal(timer, null, 'the source control view can stay open');
+  id = 'workbench.view.extension.antigravity-sidebar';
+  check();
+  timer();
+  assert.equal(await seen, true);
+  assert.equal(watching.size, 0);
+
+  const stopped = vm.runInNewContext(chatStaysScript(0), page);
+  page.window.worktabsStopOwnChat();
+  assert.equal(await stopped, false);
+  assert.equal(watching.size, 0);
+  assert.equal(timer, null);
 });
 
 test('a VS Code that stopped beside a chat has its own chat back when it starts alone, and not while it is still beside one', async () => {

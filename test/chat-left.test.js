@@ -85,6 +85,9 @@ test('Chat, another view, and an unsupported grid clear the translations', () =>
   view.id = 'workbench.view.extension.claude-sidebar-secondary';
   refresh();
   assert.equal(chat.style.translate, '-800px');
+  view.id = 'workbench.view.extension.antigravity-sidebar';
+  refresh();
+  assert.equal(chat.style.translate, '-800px');
   row.lastElementChild = views[0];
   refresh();
   standard();
