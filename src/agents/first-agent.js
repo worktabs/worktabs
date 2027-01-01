@@ -15,8 +15,9 @@ async function chooseFirstAgent(config, ask, save) {
   const offered = Object.keys(AGENTS);
   const { response, checkboxChecked } = await ask({
     message: t('Which agent should open in new tabs?'),
-    detail: t('Worktabs installs extensions from Open VSX. You can change this later in Settings > Agents.'),
-    checkboxLabel: offered.length === 2 ? t('Enable both agents') : t('Enable all agents'),
+    detail: [t('Worktabs installs extensions from Open VSX. You can change this later in Settings > Agents.'),
+      t('Antigravity is available in local tabs only.')].join(' '),
+    checkboxLabel: t('Enable all agents'),
     buttons: [...offered.map((id) => AGENTS[id].label), t('Quit')],
     cancelId: offered.length,
   });

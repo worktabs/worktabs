@@ -39,6 +39,15 @@ const OPENED = {
   codex: [revealCall('codex'), ['read', 'thread'], ['mark seen'], ['refresh seen']],
 };
 
+test('Antigravity reopens the selected conversation and gives the hub time for a cold start', async () => {
+  const { service, events } = opening('antigravity', { row: { threadId: 'cascade' }, answers: { '/reveal': { opened: true } } });
+  await service.revealSession('tab', 'row');
+  assert.deepEqual(events, [
+    ['/reveal', { sessionId: 'cascade', agent: 'antigravity' }, { result: true, timeout: 60000 }],
+    ['refresh seen'],
+  ]);
+});
+
 test('a row opens: Codex once its thread is in view, Claude Code on the helper\'s answer alone', async () => {
   for (const agent of AGENT_IDS) {
     const { service, events } = opening(agent, { answers: { '/reveal': { opened: true } } });

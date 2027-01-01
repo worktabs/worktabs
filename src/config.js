@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { replaceFileSync } = require('./replace-file');
 const { t } = require('./i18n');
-const { extensionAgents, extensionListForAgents, normalizeAgent, normalizeAgents } = require('./agents/agents');
+const { AGENTS, extensionAgents, extensionListForAgents, normalizeAgent, normalizeAgents } = require('./agents/agents');
 const { normalizeCodexApproval } = require('./codex/codex-approval');
 const { editorOverrides } = require('./code-server/editor-defaults');
 const { defaultReleaseAge, editReleaseAge, normalizeReleaseAge, releaseAgeOverrides } = require('./code-server/release-age');
@@ -46,8 +46,7 @@ const DEFAULTS = {
   editorSettings: {},
   // Agent providers to install and show in Worktabs. The default keeps the old behavior.
   agents: ['claude'],
-  // The provider new tabs open by default when both Claude Code and Codex are installed. It also
-  // suggests branch names.
+  // The provider new tabs open by default. It also suggests branch names.
   defaultAgent: 'claude',
   // The display language of the app (English or Japanese; English for any other) and of VS Code
   // (code-server --locale). '' follows the system's preferred languages (resolveLanguage in i18n).
@@ -143,12 +142,15 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   // Read the user's choices before filling in Claude for older profiles. A saved
   // session predating the agent settings must still restore without a prompt. A branchAgent left
   // from before #517 is ignored: Settings always saved it with agents and defaultAgent.
+  const configuredAgents = extensionAgents(Array.isArray(user.extensions) ? user.extensions : []);
   config.needsAgentChoice = !user.agents?.length && !user.defaultAgent
-    && !extensionAgents(Array.isArray(user.extensions) ? user.extensions : []).length
+    && !configuredAgents.length
     && !fs.existsSync(path.join(userDataDir, 'tabs.json'));
   // A compatibility default is not a choice for an agent the user has yet to enable.
   config.unsetApprovals = ['permissionMode', 'codexApprovalMode'].filter(key => !Object.hasOwn(user, key));
   config.agents = normalizeAgents(config.agents);
+  // Before the agent picker supported Antigravity, users enabled it as an extra extension.
+  if (configuredAgents.includes('antigravity') && !config.agents.includes('antigravity')) config.agents.push('antigravity');
   config.defaultAgent = normalizeAgent(config.defaultAgent, config.agents);
   config.codexApprovalMode = normalizeCodexApproval(config.codexApprovalMode);
   config.editorSettings = editorOverrides(config.editorSettings);
@@ -194,6 +196,16 @@ function saveConfig(config, keys = SAVED_KEYS) {
   let current = {};
   const file = settingsTarget(config.file);
   if (fs.existsSync(file)) current = JSON.parse(fs.readFileSync(file, 'utf8'));
+  // Move the legacy extra to agents when either list changes. Otherwise editing extras
+  // would lose the choice, or clearing the checkbox would re-enable it at the next launch.
+  if ((keys.includes('agents') || keys.includes('extensions')) && Array.isArray(current.extensions)) {
+    const id = AGENTS.antigravity.extension.toLowerCase();
+    const extras = current.extensions.filter(value => String(value).toLowerCase() !== id);
+    if (extras.length !== current.extensions.length) {
+      current.extensions = extras;
+      current.agents = config.agents;
+    }
+  }
   for (const key of keys) {
     if (keys === SAVED_KEYS && config.unsetApprovals?.includes(key) && config[key] === DEFAULTS[key]) continue;
     current[key] = config[key];

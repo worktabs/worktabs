@@ -1,6 +1,13 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { codexSetupWarnings, managedAgentSettings } = require('../src/agents/agents');
+const { agentsForLocation, codexSetupWarnings, managedAgentSettings } = require('../src/agents/agents');
+
+test('remote tabs can only use enabled agents supported there', () => {
+  const choices = ['antigravity', 'codex', 'claude'];
+  assert.deepEqual(agentsForLocation(choices, false), choices);
+  assert.deepEqual(agentsForLocation(choices, true), ['codex', 'claude']);
+  assert.deepEqual(agentsForLocation(['antigravity'], true), []);
+});
 
 test('managedAgentSettings keeps the Claude wrapper settings', () => {
   assert.deepEqual(managedAgentSettings({ agents: ['claude'], wrapper: 'C:\\app\\claude-wrap.exe', permissionMode: 'auto', locale: 'ja' }), {

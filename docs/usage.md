@@ -6,7 +6,7 @@ Pick a worktree in the sidebar on the left, and its VS Code (code-server) opens 
 
 ## Sidebar
 
-Claude Code and Codex conversations share the state badges and the working and waiting counters. Codex approval, permission, and user-input requests count as waiting. Clicking a Codex conversation row, a notification, or the next-waiting control switches the Codex chat sidebar to that thread, without opening an editor tab. Background completion and errors send notifications and leave an unread result. Closing, suspending, or restarting a tab warns when either agent is working or waiting.
+Claude Code, Codex, and [Antigravity](extensions.md#google-antigravity) conversations share the state badges and the working and waiting counters. Codex approval, permission, and user-input requests count as waiting. Clicking a Codex conversation row, a notification, or the next-waiting control switches the Codex chat sidebar to that thread, without opening an editor tab. Background completion and errors send notifications and leave an unread result. Closing, suspending, or restarting a tab warns when an agent is working or waiting.
 
 Choose **Projects** or **Sessions** above the sidebar filter. Worktabs remembers the view. Switching leaves Chat, Code or GitHub in place.
 
@@ -20,7 +20,7 @@ You can also choose **Open folder…** to browse. If the repository has several 
 
 The picker has its own filter. Press Escape to cancel without changing the current conversation or your session filters.
 
-Cards about updates, new WSL distros and extensions that could not be installed float just above the Claude and Codex usage at the bottom of the sidebar (at the very bottom without usage). They cover the last rows of the tree or the session list instead of pushing the rows down, so a card that appears, changes or closes does not move what you are looking at. Scroll to the end of the list to bring its last rows out from under the cards.
+Cards about updates, new WSL distros and extensions that could not be installed float just above the agent usage at the bottom of the sidebar (at the very bottom without usage). They cover the last rows of the tree or the session list instead of pushing the rows down, so a card that appears, changes or closes does not move what you are looking at. Scroll to the end of the list to bring its last rows out from under the cards.
 
 **Sessions** groups conversations across open tabs by the local date of your last prompt, newest first. Sending a prompt or follow-up moves the conversation to the top. When you start a new Codex chat, **Sessions** uses the start time to show it under **Today** until Codex reports the first prompt. Opening a conversation, reading a result and changes in agent activity leave the order alone. Each card shows the repository or folder, branch, agent and state. For a conversation that Projects lists under [the worktree it works in](#the-worktree-a-conversation-works-in), the branch is that worktree's. Subagents stay with their parent.
 
@@ -226,7 +226,7 @@ Other worktrees show the folder name followed by the branch name.
 
 ### Conversations
 
-Projects lists each top-level Claude Code or Codex conversation under its worktree. A conversation opened on the main worktree can move under [the worktree it works in](#the-worktree-a-conversation-works-in). Subagents have no rows in Projects and do not match its filter. A count such as **+2** beside the parent title includes nested and completed subagents, just as in Sessions. The orange starburst identifies Claude Code and the blue cloud identifies Codex. The 16 px marks follow the conversation provider, including when it differs from the tab default. The usage footer and the Dashboard use the same marks.
+Projects lists each top-level conversation under its worktree. A conversation opened on the main worktree can move under [the worktree it works in](#the-worktree-a-conversation-works-in). Subagents have no rows in Projects and do not match its filter. A count such as **+2** beside the parent title includes nested and completed subagents, just as in Sessions. The orange starburst identifies Claude Code and the blue cloud identifies Codex. An A identifies Antigravity. The 16 px marks follow the conversation provider, including when it differs from the tab default. The usage footer and the Dashboard use the same marks.
 
 The **Home** button sits above the right edge of the sidebar. **Chat**, **Code** and **GitHub** start at the divider. Use the waiting and working counts beside Settings to cycle through matching conversations. Narrow windows show icons with tooltips.
 
@@ -330,9 +330,9 @@ Type in the field at the top to filter by owner name, repository name, worktree 
 
 ### Immersive chat
 
-**Chat**, left of **Code**, lets the chat of a tab fill the area beside the sidebar. The VS Code title and menu bars, activity bar, sidebars, editor, panel and status bar are out of sight. The row with the Claude Code and Codex tabs stays, so you can switch agents there; switching sends nothing. **Code** brings the workbench back with its sizes, without reloading the chat or losing what you have typed.
+**Chat**, left of **Code**, lets the chat of a tab fill the area beside the sidebar. The VS Code title and menu bars, activity bar, sidebars, editor, panel and status bar are out of sight. The row of agent tabs stays visible. Switching agents sends nothing. **Code** brings the workbench back with its sizes, without reloading the chat or losing what you have typed.
 
-In **Code**, Claude Code or Codex stays next to Sessions. Explorer or Source Control sits between the chat and the editor. Drag either divider to adjust the widths. All tabs share one chat width and one side bar width ([Review](#review) keeps its own): a width you drag in one tab applies to the others and is kept across restarts. A narrow window may narrow them for a while, and a closed side bar stays closed ([architecture.md](architecture.md#width-of-the-right-chat-panel)). The terminal opens below the editor in the default layout.
+In **Code**, the selected chat stays next to Sessions. Explorer or Source Control sits between the chat and the editor. Drag either divider to adjust the widths. All tabs share one chat width and one side bar width ([Review](#review) keeps its own): a width you drag in one tab applies to the others and is kept across restarts. A narrow window may narrow them for a while, and a closed side bar stays closed ([architecture.md](architecture.md#width-of-the-right-chat-panel)). The terminal opens below the editor in the default layout.
 
 For a conversation that [works in another worktree](#the-worktree-a-conversation-works-in), the chat stands alone on the left and that worktree's tab, without its own chat, on the right. The divider between them sets the same shared chat width. The chat takes at least 300 pixels and the code 400, except in a window too narrow for both. When the chat's tab has to show its editor, for example for a diff that Claude asks you to approve, it takes the whole area. Click the conversation again, or press **Code** or **Review**, to go back.
 
@@ -419,7 +419,7 @@ The triangle repeats while the server starts. It does not measure how much time 
 
 Opening a tab or returning to the window clears unread only for the conversation shown in a visible chat panel or editor. Other conversations stay unread, including another agent's result in the same tab. Switching the panel's agent or conversation clears that conversation's unread mark within a few seconds. If the panel is hidden, still loading, or its conversation cannot be identified, unread marks stay. Clicking a conversation row clears only that row when its conversation can be opened.
 
-When a Claude Code or Codex conversation in a background tab starts waiting for approval, finishes, or fails, an OS notification appears. Notifications also appear when the Worktabs window is inactive. A result behind another chat in the active, focused tab becomes unread without sending a notification.
+When a conversation in a background tab starts waiting for approval, finishes, or fails, an OS notification appears. Notifications also appear when the Worktabs window is inactive. A result behind another chat in the active, focused tab becomes unread without sending a notification.
 
 - Notifications are per conversation, so one arrives even when another conversation in the same tab is working.
 - Click a notification to move to its tab and bring that conversation to the front. Clicking it in the notification center after the toast has gone does the same.
@@ -709,7 +709,7 @@ A worktree row shows the PR icon and number of its branch. The color is the PR s
 
 ## Claude usage
 
-The bottom of the sidebar labels each provider separately. Both Claude and Codex percentages mean **used**, rather than remaining. Each window shows the period, bar, percentage and reset time marked with ↻. Both providers use the same labels for 5-hour and weekly windows. In a narrow sidebar, reset times and monthly amounts move below the bar. In a short window, scroll the footer to see more limits.
+The bottom of the sidebar labels each provider separately. Each percentage shows the share **used**. Each window shows the period, bar, percentage and reset time marked with ↻. Claude and Codex use the same labels for 5-hour and weekly windows. In a narrow sidebar, reset times and monthly amounts move below the bar. In a short window, scroll the footer to see more limits.
 
 - An exclamation mark and stripes warn you from 80% usage. At the limit the bar turns red and the percentage becomes bold. The warning uses the value before rounding, so 79.9% displays as 80% without a warning.
 - A thin vertical line across the bar shows how much of the window has passed: where the usage would be now if it went up evenly and reached 100% at the reset. In a 5-hour window, 2.5 hours in, the line is in the middle. A bar that stops before the line leaves room to use more; a bar past it reaches the limit before the reset at this pace. The line moves every minute.
@@ -739,6 +739,16 @@ When Codex is enabled, the sidebar footer also shows **Codex · Used**. Worktabs
 - Signing out or confirming a different account clears the Codex values. During a login or logout request, the footer says "Waiting for account". API-key-only accounts say "Usage unavailable with API key". Failed reads without previous values, or successful empty quota reads, show "Usage unavailable".
 - The most recently observed account supplies the footer. An account change clears snapshots from other tabs, which must report their account again before contributing. If account identity has not been reported, values are shown conservatively from the latest eligible observation. This is not a comparison of multiple signed-in accounts.
 - Codex values are held in memory only. Restarting Worktabs waits for new data. Tokens, account emails, full authentication responses, credits, and reset-credit details are not sent to the sidebar or saved.
+
+## Antigravity conversations
+
+While the panel is loaded, Worktabs shows running conversations, questions, approval requests, and results. If Google reports a nested conversation with a parent ID, it appears under its parent. A conversation without a title shows the last part of its ID. Select the row to reopen the conversation.
+
+## Antigravity usage
+
+When you enable [Antigravity](extensions.md#google-antigravity), Worktabs runs `agy usage --json` at startup and every five minutes. The command reads the local account's quota without sending a prompt. If you just signed in, allow up to five minutes for the first reading.
+
+The sidebar shows the percentage used and the reset time for each reported limit. For example, if Google reports 93% remaining for the week, Worktabs shows 7% used. Separate headings identify model groups when Google reports more than one. A failed read clears the values. A reading older than 15 minutes loses its percentage until the next refresh.
 
 ## Updating Worktabs
 

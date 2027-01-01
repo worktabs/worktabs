@@ -6,11 +6,11 @@ const { parseLinuxPath } = require('../wsl/wsl');
  * @param {Map<string, { port: number, token: string }>} helpers
  * @param {{ request?: (url: string, init?: RequestInit) => Promise<Response>, timeout?: number, remote?: (tabId: string) => any }} [options]
  */
-function createHelperClient(helpers, { request = (...args) => fetch(...args), timeout = 5000, remote = (_tabId) => null } = {}) {
+function createHelperClient(helpers, { request = (...args) => fetch(...args), timeout: defaultTimeout = 5000, remote = (_tabId) => null } = {}) {
   // Resolves false when the tab's helper has not registered (or is an older one without the
   // route), or does not answer: VS Code is reloading or gone. With `result`, resolves what it
   // answered instead of true.
-  async function callHelper(tabId, route, body = {}, { result = false } = {}) {
+  async function callHelper(tabId, route, body = {}, { result = false, timeout = defaultTimeout } = {}) {
     const helper = helpers.get(tabId);
     if (!helper) return false;
     try {

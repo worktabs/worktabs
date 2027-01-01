@@ -151,3 +151,18 @@ test('an outbound denial always wins over a local redirect', async t => {
     remove();
   }
 });
+
+test('only the redirected Google child matches its wrapper and hub origin', async t => {
+  const { hubOrigin, isAntigravityHub } = require('../src/tabs/antigravity-hub');
+  const { request, script, mainFrame } = setup(t);
+  const wrapper = { url: PRE + '/fake.html', parent: { url: PRE + '/index.html?extensionId=' + ID, parent: mainFrame } };
+  const frame = { url: '', parent: wrapper };
+  await script();
+  assert.equal(hubOrigin(wrapper), undefined);
+  frame.url = (await request('subFrame', PROXY, frame)).redirectURL;
+  assert.equal(hubOrigin(wrapper), 'http://localhost:5200');
+  assert.equal(isAntigravityHub(frame), true);
+  assert.equal(isAntigravityHub({ ...frame, parent: { ...wrapper } }), false);
+  assert.equal(isAntigravityHub({ ...frame, url: 'http://localhost:5201/' }), false);
+  assert.equal(isAntigravityHub({ get url() { throw Error('gone'); } }), false);
+});

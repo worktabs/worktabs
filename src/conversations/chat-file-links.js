@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { chatAgent } = require('./chat-frames');
+const { isAntigravityHub } = require('../tabs/antigravity-hub');
 const { localPath, withoutNewHost } = require('./hook-events');
 const { firstAnswer } = require('./secondary-sidebar');
 
@@ -134,7 +135,7 @@ async function followPageLinks(frame, { contents, tabFolder, openFile, stat = fs
 // The clicked link whose file the workbench shows now, or null. `relative`: its path counts from the
 // chat's folder. The workbench can reveal the previous model while Monaco loads the linked file.
 async function openedChatFile(contents, since, activeCustomEditor) {
-  const frames = contents.mainFrame.framesInSubtree.filter(chatAgent);
+  const frames = contents.mainFrame.framesInSubtree.filter(frame => chatAgent(frame) || isAntigravityHub(frame));
   const links = await Promise.all(frames.map((frame) => frame.executeJavaScript('window.worktabsTakeFileLink?.()').catch(() => null)));
   const now = Date.now();
   const link = links.filter((entry) => entry?.at >= since && entry.at <= now && now - entry.at < LINK_AGE_MS)

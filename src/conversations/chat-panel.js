@@ -34,7 +34,9 @@ function createChatPanel({ tabs, runCheck, tabAgent, panelWidths, callHelper,
       return hosted ?? tab.view.webContents.executeJavaScript(SECONDARY_VIEW_SCRIPT);
     };
     if ((await secondaryView(read)) !== BUILT_IN_CHAT) return;
-    await callHelper(tab.id, '/show-chat', { agent: tabAgent(tab) });
+    const agent = tabAgent(tab);
+    if (!agent) return;
+    await callHelper(tab.id, '/show-chat', { agent });
     // Only a local workbench has a sash we can drag from this page.
     if (!hosted) await fitChat(tab);
   }
@@ -45,6 +47,14 @@ function createChatPanel({ tabs, runCheck, tabAgent, panelWidths, callHelper,
   // `sized` is called then, without waiting for the task, which may take a while.
   async function startFirstConversation(tab, prompt, assignment = null, sized = () => {}) {
     const agent = assignment?.provider || tabAgent(tab);
+    if (!agent) {
+      if (prompt && !assignment) {
+        const answer = await messageBox({ type: 'warning', message: t('No enabled agent is available in this tab.'), detail: prompt,
+          buttons: [t('Close'), t('Copy task')], defaultId: 0, cancelId: 0 });
+        if (answer.response === 1) copy(prompt);
+      }
+      return false;
+    }
     const { chat } = providerOf(agent);
     const sameRun = runCheck(tab);
     const current = () => (!assignment || assignment.current()) && sameRun() && tab.server === 'running' && !tab.view.webContents.isDestroyed();
@@ -56,7 +66,7 @@ function createChatPanel({ tabs, runCheck, tabAgent, panelWidths, callHelper,
     };
     const opened = await startTaskConversation({ agent, prompt, current,
       open: async () => {
-        const answer = await callHelper(tab.id, '/new-conversation', { agent, ...(prompt ? { prompt } : {}) }, { result: Boolean(chat.opened) });
+        const answer = await callHelper(tab.id, '/new-conversation', { agent, ...(prompt ? { prompt } : {}) }, { result: Boolean(chat.opened), ...chat.openOptions });
         if (current() && chatOpened(chat, answer)) await fit();
         return answer;
       },
@@ -65,9 +75,11 @@ function createChatPanel({ tabs, runCheck, tabAgent, panelWidths, callHelper,
       fill: async (wait) => {
         const frames = await visibleAgentFrames(tab.view.webContents, agent).catch(() => []);
         if (frames.length !== 1 || !current()) return null;
+        const frame = chat.firstTask.frame ? chat.firstTask.frame(frames[0]) : frames[0];
+        if (!frame) return null;
         // A delayed page must not insert text after a grant is revoked.
         // Check once per probe, then yield before checking the grant again.
-        const result = await Promise.race([frames[0].executeJavaScript(chat.firstTask.script(prompt, assignment ? 0 : wait), true)
+        const result = await Promise.race([frame.executeJavaScript(chat.firstTask.script(prompt, assignment ? 0 : wait), true)
           .catch(() => null), late(wait + 5000)]);
         if (assignment && result && !result.filled) await late(200);
         return result;

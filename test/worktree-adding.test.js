@@ -37,6 +37,14 @@ test('shows the branch suggestion account before a task is entered', async () =>
   assert.equal(dialogs.current.accountLabel, 'Codex · Work');
 });
 
+test('branch suggestions use the agent available where the repository is', async () => {
+  const { adding, dialogs, calls } = setup({ defaultAgent: folder => folder === repo ? 'codex' : 'antigravity' });
+  await adding.addWorktreeDialog(repo);
+  assert.equal(dialogs.current.suggestionAgent, 'codex');
+  adding.suggestWorktreeBranch(repo, { kind: 'text', text: 'Task' });
+  assert.equal(calls.at(-1)[0], 'suggest');
+});
+
 test('a queued dialog cannot send a task to a different default agent', async () => {
   let agent = 'codex';
   const { adding, dialogs, calls } = setup({ defaultAgent: () => agent });

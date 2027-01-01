@@ -16,6 +16,7 @@ const { themeSettings } = require('./theme-settings');
 const { openHarnessFile } = require('./harness-file');
 const { defaultAppHost, openWithDefaultApp } = require('./default-app');
 const { openClaudeConversation, newClaudeConversation, showClaudeChat } = require('./claude');
+const { showAntigravityChat, startAntigravityChat, revealAntigravityChat } = require('./antigravity');
 const { codexActive, codexInstalled, revealCodexThread, newCodexConversation, showCodexChat } = require('./codex');
 
 const selectTheme = themeSettings({
@@ -200,6 +201,11 @@ const CHATS = {
     reveal: (sessionId) => oneAtATime(() => revealCodexThread(vscode, sessionId)),
     start: () => oneAtATime(() => newCodexConversation(vscode)),
     show: () => showCodexChat(vscode),
+  },
+  antigravity: {
+    reveal: (sessionId) => oneAtATime(() => revealAntigravityChat(vscode, sessionId)),
+    start: (body) => oneAtATime(() => startAntigravityChat(vscode, body.prompt)),
+    show: () => showAntigravityChat(vscode),
   },
 };
 

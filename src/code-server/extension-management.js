@@ -212,7 +212,7 @@ function createExtensionManagement({ config, extensionImports, updateCoordinator
   async function ensureAgent(agent, target = localTarget(), { whenIdle = false } = {}) {
     const { extension, label } = AGENTS[agent];
     const key = `${target}/${agent}`;
-    if (!config.agents.includes(agent)) return;
+    if (!config.agents.includes(agent) || leftOutIds(target).has(extension.toLowerCase())) return;
     if (!installs.has(key)) {
       if (hasAgent(agent, target)) return;
       const entry = { running: false, promise: null };

@@ -30,8 +30,9 @@ function createReviewView({ callHelper, tabAgent, messageBox, inFront, inView, c
   async function enter(tab, state, current, { quiet, beside }) {
     const run = (script) => tab.view.webContents.executeJavaScript(script);
     try {
-      const showChat = () => callHelper(tab.id, '/show-chat', { agent: tabAgent(tab) });
-      if (!beside && !(await ensureAgentChat(run, current, showChat))) return;
+      const agent = tabAgent(tab);
+      const showChat = () => callHelper(tab.id, '/show-chat', { agent });
+      if (!beside && agent && !(await ensureAgentChat(run, current, showChat))) return;
       const layout = await run(REVIEW_STATE_SCRIPT);
       if (!current()) return;
       const reviewed = count.read(tab);
@@ -44,8 +45,8 @@ function createReviewView({ callHelper, tabAgent, messageBox, inFront, inView, c
       // Changes whose diffs did not open, or opened out of view, keep their number, which also has the
       // next activation open them.
       const counted = reviewed(() => Boolean(answer.diffs) && inView(tab));
-      if (answer.diffs && !beside) await run(DIFFS_FOCUSED_SCRIPT);
-      if (current() && !beside) await callHelper(tab.id, '/focus-chat');
+      if (answer.diffs && !beside && agent) await run(DIFFS_FOCUSED_SCRIPT);
+      if (current() && !beside && agent) await callHelper(tab.id, '/focus-chat');
       await counted;
     } catch {
       if (!current()) return;

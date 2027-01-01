@@ -36,18 +36,20 @@ test('first launch asks only before the user has chosen an agent or saved a sess
 
 test('first choice applies before installation and persists without changing unrelated settings', async (t) => {
   const { chooseFirstAgent } = require('../src/agents/first-agent');
-  for (const response of [0, 1]) for (const checkboxChecked of [false, true]) {
+  for (const response of [0, 1, 2]) for (const checkboxChecked of [false, true]) {
     const config = configFrom(t, { extensions: ['extra.theme'], locale: 'ja' });
-    const selected = response ? 'codex' : 'claude';
-    const agents = checkboxChecked ? ['claude', 'codex'] : [selected];
-    const ids = { claude: 'Anthropic.claude-code', codex: 'OpenAI.chatgpt' };
+    const selected = ['claude', 'codex', 'antigravity'][response];
+    const agents = checkboxChecked ? ['claude', 'codex', 'antigravity'] : [selected];
+    const ids = { claude: 'Anthropic.claude-code', codex: 'OpenAI.chatgpt', antigravity: 'Google.google-antigravity' };
     const prompts = [];
     const ask = async (options) => {
-      assert.equal(options.cancelId, 2);
       if (options.checkboxLabel) {
-        assert.deepEqual(options.buttons.slice(0, 2), ['Claude Code', 'Codex']);
+        assert.equal(options.cancelId, 3);
+        assert.equal(options.checkboxLabel, 'Enable all agents');
+        assert.deepEqual(options.buttons, ['Claude Code', 'Codex', 'Antigravity', 'Quit']);
         return { response, checkboxChecked };
       }
+      assert.equal(options.cancelId, 2);
       prompts.push(options.buttons[0]);
       assert.match(options.detail, /next to the chat input/);
       if (options.buttons[0] === 'Ask for approval') {
@@ -57,7 +59,8 @@ test('first choice applies before installation and persists without changing unr
       return { response: Number(options.buttons[0] === 'Manual'), checkboxChecked: false };
     };
     assert.equal(await chooseFirstAgent(config, ask, saveConfig), true);
-    assert.deepEqual(prompts, agents.map(agent => agent === 'claude' ? 'Manual' : 'Ask for approval'));
+    const approvals = { claude: 'Manual', codex: 'Ask for approval' };
+    assert.deepEqual(prompts, agents.map(agent => approvals[agent]).filter(Boolean));
     const saved = JSON.parse(fs.readFileSync(config.file, 'utf8'));
     assert.equal(saved.permissionMode, agents.includes('claude') ? 'auto' : undefined);
     assert.equal(saved.codexApprovalMode, agents.includes('codex') ? 'manual' : undefined);
@@ -116,7 +119,7 @@ test('quitting at the last approval question discards all first-run choices', as
 test('quitting or failing to save the first choice leaves the profile unconfigured', async (t) => {
   const { chooseFirstAgent } = require('../src/agents/first-agent');
   const config = configFrom(t);
-  assert.equal(await chooseFirstAgent(config, async () => ({ response: 2, checkboxChecked: true }), assert.fail), false);
+  assert.equal(await chooseFirstAgent(config, async () => ({ response: 3, checkboxChecked: true }), assert.fail), false);
   let error;
   assert.equal(await chooseFirstAgent(config, async (options) => {
     if (options.type === 'error') error = options.detail;
@@ -324,7 +327,30 @@ test('config normalizes Codex-only agent settings and installs only its extensio
   assert.deepEqual(config.extensions, ['OpenAI.chatgpt', 'publisher.extra']);
 });
 
-test('config can enable both agents with either as the default', (t) => {
+test('a Google extension from before the agent picker stays enabled until deselected', (t) => {
+  const config = configFrom(t, { agents: ['codex'], defaultAgent: 'codex',
+    extensions: ['theme.extra', 'google.google-antigravity', 'Google.google-antigravity'] });
+  assert.deepEqual(config.agents, ['codex', 'antigravity']);
+  assert.equal(config.defaultAgent, 'codex');
+  assert.deepEqual(config.extensions, ['OpenAI.chatgpt', 'Google.google-antigravity', 'theme.extra']);
+  saveConfig({ ...config, agents: ['codex'] }, ['agents']);
+  const root = path.dirname(config.file);
+  const again = loadConfig(root, root, false);
+  assert.deepEqual(again.agents, ['codex']);
+  assert.deepEqual(again.extensions, ['OpenAI.chatgpt', 'theme.extra']);
+});
+
+test('editing extras before agent settings also preserves the migrated agent', (t) => {
+  const config = configFrom(t, { extensions: ['Google.google-antigravity'] });
+  assert.equal(config.needsAgentChoice, false);
+  saveConfig({ ...config, extensions: ['theme.extra'] }, ['extensions']);
+  const root = path.dirname(config.file);
+  const again = loadConfig(root, root, false);
+  assert.deepEqual(again.agents, ['claude', 'antigravity']);
+  assert.deepEqual(again.extensions, ['Anthropic.claude-code', 'Google.google-antigravity', 'theme.extra']);
+});
+
+test('config can enable Claude Code and Codex with either as the default', (t) => {
   const config = configFrom(t, { agents: ['claude', 'codex'], defaultAgent: 'codex' });
   assert.deepEqual(config.agents, ['claude', 'codex']);
   assert.equal(config.defaultAgent, 'codex');
@@ -371,9 +397,9 @@ test('theme selection validates the family and keeps the independent VS Code pre
 });
 
 test('config applies the default minimum release age and merges exceptions over it', (t) => {
-  assert.deepEqual(configFrom(t).minimumReleaseAge, { default: 7, 'anthropic.claude-code': 2, 'openai.chatgpt': 2 });
+  assert.deepEqual(configFrom(t).minimumReleaseAge, { default: 7, 'anthropic.claude-code': 2, 'openai.chatgpt': 2, 'google.google-antigravity': 2 });
   assert.deepEqual(configFrom(t, { minimumReleaseAge: { 'Anthropic.claude-code': 0, 'code-server': 14 } }).minimumReleaseAge,
-    { default: 7, 'anthropic.claude-code': 0, 'openai.chatgpt': 2, 'code-server': 14 });
+    { default: 7, 'anthropic.claude-code': 0, 'openai.chatgpt': 2, 'google.google-antigravity': 2, 'code-server': 14 });
   assert.deepEqual(configFrom(t, { minimumReleaseAge: 0 }).minimumReleaseAge, { default: 0 });
 });
 
@@ -389,7 +415,7 @@ test('Settings saves one release age at a time and a restart reads it back (#414
   fs.writeFileSync(file, `${JSON.stringify({ locale: 'ja', minimumReleaseAge: 3 })}\n`);
   const load = () => loadConfig(appDir, path.join(appDir, 'user'), false);
   const config = load();
-  assert.deepEqual(config.releaseAgeOverrides, { default: 3, 'anthropic.claude-code': 3, 'openai.chatgpt': 3 });
+  assert.deepEqual(config.releaseAgeOverrides, { default: 3, 'anthropic.claude-code': 3, 'openai.chatgpt': 3, 'google.google-antigravity': 3 });
 
   saveReleaseAge(config, 'OpenAI.chatgpt', 0);
   // Other settings, including ones changed in the file since it was loaded, stay.
@@ -397,17 +423,17 @@ test('Settings saves one release age at a time and a restart reads it back (#414
   fs.writeFileSync(file, `${JSON.stringify({ ...edited, theme: 'light' })}\n`);
   saveReleaseAge(config, 'code-server', 14);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {
-    locale: 'ja', theme: 'light', minimumReleaseAge: { default: 3, 'anthropic.claude-code': 3, 'openai.chatgpt': 0, 'code-server': 14 },
+    locale: 'ja', theme: 'light', minimumReleaseAge: { default: 3, 'anthropic.claude-code': 3, 'openai.chatgpt': 0, 'google.google-antigravity': 3, 'code-server': 14 },
   });
   assert.equal(config.minimumReleaseAge['openai.chatgpt'], 0);
   assert.equal(config.releaseAgeOverrides['code-server'], 14);
   const again = load();
-  assert.deepEqual(again.minimumReleaseAge, { default: 3, 'anthropic.claude-code': 3, 'openai.chatgpt': 0, 'code-server': 14 });
+  assert.deepEqual(again.minimumReleaseAge, { default: 3, 'anthropic.claude-code': 3, 'openai.chatgpt': 0, 'google.google-antigravity': 3, 'code-server': 14 });
 
   // Back to the defaults, one by one, until the setting is gone.
-  for (const key of ['default', 'anthropic.claude-code', 'openai.chatgpt', 'code-server']) saveReleaseAge(again, key, null);
+  for (const key of ['default', 'anthropic.claude-code', 'openai.chatgpt', 'google.google-antigravity', 'code-server']) saveReleaseAge(again, key, null);
   assert.equal('minimumReleaseAge' in JSON.parse(fs.readFileSync(file, 'utf8')), false);
-  assert.deepEqual(load().minimumReleaseAge, { default: 7, 'anthropic.claude-code': 2, 'openai.chatgpt': 2 });
+  assert.deepEqual(load().minimumReleaseAge, { default: 7, 'anthropic.claude-code': 2, 'openai.chatgpt': 2, 'google.google-antigravity': 2 });
 
   // A value that is not a whole number of days, or a key that names nothing, changes nothing.
   const before = fs.readFileSync(file, 'utf8');

@@ -7,7 +7,7 @@
 
 **English** | [日本語](README.ja.md)
 
-One window for your Claude Code and Codex conversations, one tab per git worktree.
+One window for your Claude Code, Codex, and Antigravity conversations, one tab per git worktree.
 
 > Early preview (v0.x): settings and behavior may change from one version to the next.
 
@@ -15,7 +15,7 @@ One window for your Claude Code and Codex conversations, one tab per git worktre
 
 [Watch it in motion: a 40-second video on YouTube](https://youtu.be/DdB_f7G_cYw)
 
-Worktabs starts a browser-based VS Code (code-server) for each git worktree and lets you switch between them from a sidebar. Each tab runs the selected agent's own extension and chat panel. On first launch, choose Claude Code, Codex, or both. Badges in the sidebar and OS notifications tell you which conversations are working and which are waiting for you. It runs on Windows and macOS.
+Worktabs starts a browser-based VS Code (code-server) for each git worktree and lets you switch between them from a sidebar. Each tab runs the selected agent's own extension and chat panel. On first launch, choose Claude Code, Codex, or [Google Antigravity](docs/extensions.md#google-antigravity). You can enable all three. Antigravity runs in local tabs. Badges in the sidebar and OS notifications tell you which conversations are working and which are waiting for you. It runs on Windows and macOS.
 
 ## Who it is for
 
@@ -47,7 +47,7 @@ Detailed comparisons and the design decisions are in [docs/research.md](docs/res
 ### Trade-offs
 
 - Worktabs uses the code-server editor and each agent’s own chat panel.
-- Each tab is code-server, not your desktop VS Code. Settings and extensions are kept apart. Claude and Codex come from Open VSX by default; compatible, licensed extensions can also be imported from desktop VS Code or VSIX ([extension management](docs/extensions.md)).
+- Each tab is code-server, not your desktop VS Code. Settings and extensions are kept apart. Worktabs installs agent extensions from Open VSX by default. Compatible, licensed extensions can also be imported from desktop VS Code or VSIX ([extension management](docs/extensions.md)).
 - Worktrees made by other means (`git worktree`, Orca, and so on) open as they are.
 - Each tab uses about 0.8 GB of memory, in exchange for full VS Code.
 - Worktabs runs on Windows, macOS and Linux. WSL tabs are available on Windows.
@@ -62,7 +62,7 @@ Detailed comparisons and the design decisions are in [docs/research.md](docs/res
 - Repository rows mark private and internal GitHub repositories with an icon.
 - The repositories of your GitHub account and your organizations that are not cloned yet are listed by owner, and clone with one click (with ghq if it is installed, else with git into ghq's layout under a root you choose once; on Windows, into Windows or WSL). Any other repository clones by its URL from the "＋" menu.
 - Idle tabs are suspended to free memory. The tabs open at exit are restored on the next start.
-- Claude and Codex subscription usage is shown at the bottom of the sidebar when available.
+- Worktabs shows subscription usage at the bottom of the sidebar when available.
 - Repositories inside WSL open as tabs the same way (Windows only).
 
 The UI is in English or Japanese, following the system's language (`locale` in the settings).
@@ -162,7 +162,7 @@ Details are in [docs/architecture.md](docs/architecture.md). To report a vulnera
 On the first start, Worktabs downloads and runs:
 
 - [code-server](https://github.com/coder/code-server) from its GitHub releases
-- The extensions you select ([Claude Code](https://open-vsx.org/extension/Anthropic/claude-code), [Codex](https://open-vsx.org/extension/openai/chatgpt), or both) and the language pack for non-English displays, from [Open VSX](https://open-vsx.org/)
+- The extensions you select ([Claude Code](https://open-vsx.org/extension/Anthropic/claude-code), [Codex](https://open-vsx.org/extension/openai/chatgpt), or [Google Antigravity](https://open-vsx.org/extension/Google/google-antigravity)) and the language pack for non-English displays, from [Open VSX](https://open-vsx.org/)
 
 Claude Code requires a Claude account and is subject to Anthropic’s terms. Codex requires an OpenAI account and is subject to OpenAI’s terms.
 

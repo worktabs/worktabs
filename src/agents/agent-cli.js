@@ -39,6 +39,7 @@ function setupError(agent, folder) {
  */
 async function extensionBinary({ files, extensionsDir, agent, platform = process.platform, arch = process.arch }) {
   const cli = cliOf(agent);
+  if (!cli.binary) return null;
   let installed;
   try { installed = await readExtensionIndex(files, extensionsDir); } catch (error) {
     if (error instanceof SyntaxError || ['ENOENT', 'INVALID_EXTENSION_INDEX'].includes(error.code)) return null;
@@ -88,8 +89,14 @@ const localFiles = {
  */
 async function resolveAgentCli(folder, agent, { extensionsDir, files = localFiles, platform = process.platform, arch = process.arch, distro = wslDistro } = {}) {
   // Before anything runs in a distribution, for an agent without a command line.
-  cliOf(agent);
+  const cli = cliOf(agent);
   const wsl = parseLinuxPath(folder);
+  if (cli.localBinary) {
+    if (wsl) throw setupError(agent, folder);
+    const file = cli.localBinary(name => executable(name, platform));
+    if (!await files.executable(file)) throw setupError(agent, folder);
+    return file;
+  }
   if (wsl) {
     const linux = distro(wsl.distro);
     // This works before a code-server tab (and its WSL agent) has been started too.

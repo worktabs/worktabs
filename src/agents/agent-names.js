@@ -4,6 +4,7 @@
 const AGENT_NAMES = {
   claude: { label: 'Claude Code', short: 'Claude' },
   codex: { label: 'Codex', short: 'Codex' },
+  antigravity: { label: 'Antigravity', short: 'Antigravity' },
 };
 
 if (typeof module === 'object') module.exports = { AGENT_NAMES };

@@ -219,6 +219,8 @@ test('subagents follow their parent one level in, and orphans stay at the top', 
     ['a:0', 'a1:1', 'a1x:2', 'b:0', 'orphan:0', 'p:0', 'q:1']);
   assert.equal(model.conversationName({ subagent: true, agentPath: '/root/review_docs' }), 'review_docs');
 
+  assert.equal(model.conversationName({ subagent: true, savedLabel: 'Antigravity · 12345678' }), 'Antigravity · 12345678');
+
   // Count descendants for their root only. Orphaned and cyclic families have no Projects row.
   const folder = { path: '/repo', tab: { conversations: rows } };
   assert.deepEqual(model.shownFolder(state(), folder, false).conversations, [
@@ -335,4 +337,12 @@ test('a conversation is found by its pull requests, in Projects and in Sessions'
     const [linked, hay] = model.sessionCards(view.tabs).map((card) => card.search.some((text) => text?.toLowerCase().includes(filter)));
     assert.deepEqual([linked, hay], [true, false]);
   }
+});
+
+test('a child cannot join a different agent with the same thread ID', () => {
+  const rows = [
+    { agent: 'codex', threadId: 'root' },
+    { agent: 'antigravity', threadId: 'child', subagent: true, parentThreadId: 'root' },
+  ];
+  assert.deepEqual(model.nestConversations(rows).map(row => row.depth), [0, 0]);
 });

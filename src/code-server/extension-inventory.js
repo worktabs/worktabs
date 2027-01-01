@@ -31,7 +31,7 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
   // leaves out, with the rest of its extension pack (Codex Audio comes with Codex, from VS Code
   // as a record of its own).
   function leftOutIds(target, records = extensionImports.records(target)) {
-    const left = new Set(leftOutExtensions(config.agents));
+    const left = new Set(leftOutExtensions(config.agents, target !== localTarget()));
     for (const record of records) {
       if (left.has(record.id)) for (const member of record.bundled || []) left.add(member);
     }
@@ -137,6 +137,10 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
     for (const id of broken.keys()) allIds.add(id);
     const left = leftOutIds(target, records);
     const versions = releasesByTarget.get(target);
+    const agentsById = new Map(Object.values(AGENTS).map(agent => [agent.extension.toLowerCase(), agent]));
+    if (!local) {
+      for (const [id, agent] of agentsById) if ('localOnly' in agent && agent.localOnly) allIds.delete(id);
+    }
     const rows = [...allIds].map((id) => {
       const record = records.find((item) => item.id === id);
       const current = installed.find((item) => item.id === id);
@@ -160,7 +164,7 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
       // the update offered (#414).
       const waiting = active === 'openvsx' && !pack ? waitingByTarget.get(target)?.get(id) : null;
       return {
-        id, name: record?.name || current?.name || desktop?.name || id, version, active, prepared: !local,
+        id, name: record?.name || current?.name || desktop?.name || agentsById.get(id)?.label || id, version, active, prepared: !local,
         location: record?.source.location || '', broken: damaged, repairable,
         pack: pack ? { id: pack.id, name: pack.id === CODEX ? 'Codex' : pack.name || pack.id, version: pack.version } : null,
         previous: pack || left.has(id) ? '' : record?.previous?.version || '',

@@ -9,6 +9,8 @@ const { localFiles, unproxiedUrl } = require('../code-server/code-server-launch'
 const { replaceFile } = require('../replace-file');
 const { WEBVIEW_PATH } = require('./tab-preload');
 
+const { hubs } = require('./antigravity-hub');
+
 const GOOGLE = 'google.google-antigravity';
 const SCRIPT = '/out/vs/code/browser/workbench/workbench.js';
 
@@ -91,7 +93,10 @@ function attachAntigravity(hooks, local, connected) {
       if (page.origin !== url.origin || page.username || page.password || page.pathname !== '/') return;
       if (resourceType === 'subFrame') {
         const redirectURL = hubUrl(url, frame, main, pages.get(main));
-        if (redirectURL) return { redirectURL };
+        if (redirectURL) {
+          hubs.set(frame.parent, new URL(redirectURL).origin);
+          return { redirectURL };
+        }
         return;
       }
       if (resourceType !== 'script' || main !== frame || !url.pathname.endsWith(SCRIPT)) return;
