@@ -112,10 +112,18 @@ test('the parent\'s Agent result settles a foreground child whose stop went miss
   child('SubagentStart', 'a1');
   send('PostToolUse', { tool_name: 'Agent', tool_use_id: 't1', tool_response: { agentId: 'a1', status: 'completed' } });
   assert.equal(session().children.size, 0);
-  // A late event of the settled child changes nothing.
+  // Late events of the settled child change nothing, before or after the parent's Stop.
   child('PreToolUse', 'a1', { tool_name: 'Read', tool_use_id: 'r1' });
   send('Stop');
+  child('PreToolUse', 'a1', { tool_name: 'Read', tool_use_id: 'r2' });
   assert.equal(session().state, 'done');
+});
+
+test('a hook of a subagent whose start went missing does not count it', () => {
+  const { send, child, display } = fixture();
+  send('UserPromptSubmit');
+  child('PreToolUse', 'a1', { tool_name: 'Read', tool_use_id: 'r1' });
+  assert.equal(display().children, 0);
 });
 
 test('a background child\'s start is not its end, and its notification settles it', () => {
@@ -195,6 +203,26 @@ test('a transcript record from a quiet child makes it active again', () => {
   assert.equal(display().settled, false);
   assert.equal(display().children, 1);
   assert.equal(display().quietChildren, 1);
+});
+
+test('only a newer transcript record renews when a child was heard from, and shows a dismissed child again', () => {
+  const { store, display, session, advance, now } = finishedParent();
+  const heard = now();
+  advance(11 * MINUTE);
+  session().work ??= { items: new Map(), generalSince: 0, lastProgressAt: 0 };
+  const record = (agentId, at) => claudeProgress(session(), 's', { type: 'assistant', sessionId: 's', promptId: 'p1', agentId,
+    timestamp: new Date(at).toISOString() }, now());
+  for (const agent of ['a2', 'a3']) {
+    record(agent, heard - MINUTE);
+    record(agent, now() + MINUTE);
+  }
+  assert.equal(display().progress, heard);
+  record('a2', heard + MINUTE / 2);
+  assert.equal(display().progress, heard + MINUTE / 2);
+  assert.equal(store.dismissQuietChildren('tab', 's'), true);
+  record('a2', now() - MINUTE);
+  assert.equal(display().children, 1);
+  assert.equal(display().hiddenChildren, 1);
 });
 
 test('settling a child takes the decisions it waited for, so the session does not stay waiting', () => {

@@ -60,11 +60,9 @@ function claudeState(session, input) {
   if (event === 'UserPromptSubmit') session.finishedChildren?.clear();
   updateRequests(session, input, agent, state);
   if (event === 'SubagentStart' && agent) {
-    (session.children ??= new Set()).add(agent);
     session.parentState ??= 'working';
   } else if (event === 'SubagentStop') {
     forgetChild(session, agent);
-    (session.finishedChildren ??= new Set()).add(agent);
   } else if (state && !session.children?.has(agent)) {
     session.parentState = state === 'waiting' ? 'working' : state;
   }
@@ -75,10 +73,9 @@ function claudeState(session, input) {
 
 function forgetChild(session, agent) {
   session.children?.delete(agent);
+  (session.finishedChildren ??= new Set()).add(agent);
   // A decision a settled child waited for can no longer be answered, as on SubagentStop.
   for (const [key, request] of session.requests || []) if (request.agent === agent) session.requests.delete(key);
-  session.childSeen?.delete(agent);
-  session.dismissedChildren?.delete(agent);
 }
 
 // Statuses of a subagent's end that count as a failure. Any other end (killed, stopped) is only
@@ -112,23 +109,22 @@ function settleChildren(session, ends) {
   for (const { id, status } of ends) {
     if (!session.children?.has(id)) continue;
     forgetChild(session, id);
-    (session.finishedChildren ??= new Set()).add(id);
     if (FAILED.has(status)) (session.failedChildren ??= new Set()).add(id);
     changed = true;
   }
   return changed;
 }
 
-// Tracks what a hook says of the session's children before claudeState: when each was last
-// heard from, which ended according to another record, and which the user dismissed. A child
-// heard from again is shown again.
+// Takes what a hook says of the session's children. Runs before claudeState, which counts them.
+// `session.children`: those counted as running, which keep their parent working, id -> when each
+// was last heard from, and whether the user dismissed it in the side bar. A child heard from
+// again is shown again.
 function claudeChildren(session, input, now) {
   const agent = typeof input.agent_id === 'string' && input.agent_id || null;
   if (input.hook_event_name === 'UserPromptSubmit' && !agent) session.failedChildren = null;
   settleChildren(session, childEnds(input));
   if (agent && (input.hook_event_name === 'SubagentStart' || session.children?.has(agent))) {
-    (session.childSeen ??= new Map()).set(agent, now);
-    session.dismissedChildren?.delete(agent);
+    (session.children ??= new Map()).set(agent, { seen: now, dismissed: false });
   }
 }
 
@@ -136,8 +132,6 @@ function resetClaudeWork(session) {
   session.children = null;
   session.finishedChildren = null;
   session.failedChildren = null;
-  session.childSeen = null;
-  session.dismissedChildren = null;
   session.parentEndedAt = null;
   session.requests = null;
   session.parentState = null;

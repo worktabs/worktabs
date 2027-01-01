@@ -227,8 +227,8 @@ function endSubagents(store, session, ends, now) {
 // (activity-recovery.js), which the side bar counts too. Kept in the record, which outlives the
 // store's count of running children.
 function heardFrom(session, id, record) {
-  const seen = session.childSeen?.get(id);
-  if (record.end === null && Number.isFinite(seen) && seen > record.seen) {
+  const seen = session.children?.get(id)?.seen;
+  if (record.end === null && seen > record.seen) {
     record.seen = seen;
     // Heard from again: shown again if dismissed, as in the side bar.
     record.dismissed = false;
@@ -280,7 +280,7 @@ function dismissQuiet(store, session) {
   const unconfirmed = [...(session.subagents || [])].filter(([id, record]) => record.end === null && !record.dismissed &&
     (!session.children?.has(id) || now - heardFrom(session, id, record) >= STALL_MS));
   if (!quiet.length && !unconfirmed.length) return false;
-  for (const child of quiet) (session.dismissedChildren ??= new Set()).add(child);
+  for (const child of quiet) child.dismissed = true;
   for (const [, record] of unconfirmed) record.dismissed = true;
   store.emit('change', session.tabId);
   return true;

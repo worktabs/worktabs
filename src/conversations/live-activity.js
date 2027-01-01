@@ -32,11 +32,10 @@ function childView(session, now) {
   let quiet = 0;
   let hidden = 0;
   let heard = 0;
-  for (const id of session.children || []) {
-    const at = session.childSeen?.get(id) ?? session.since;
-    heard = Math.max(heard, at);
-    if (session.dismissedChildren?.has(id)) hidden++;
-    else if (now - at >= STALL_MS) quiet++;
+  for (const { seen, dismissed } of session.children?.values() || []) {
+    heard = Math.max(heard, seen);
+    if (dismissed) hidden++;
+    else if (now - seen >= STALL_MS) quiet++;
     else active++;
   }
   return { active, quiet, hidden, failed: session.failedChildren?.size || 0, heard };
@@ -44,8 +43,7 @@ function childView(session, now) {
 
 // The quiet children that the user may dismiss.
 function quietChildren(session, now) {
-  return [...(session.children || [])].filter((id) => !session.dismissedChildren?.has(id) &&
-    now - (session.childSeen?.get(id) ?? session.since) >= STALL_MS);
+  return [...(session.children?.values() || [])].filter(({ seen, dismissed }) => !dismissed && now - seen >= STALL_MS);
 }
 
 // Whether a session that still works is working only for children nobody has heard from: its

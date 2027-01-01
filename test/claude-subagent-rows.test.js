@@ -180,7 +180,7 @@ test('one row not confirmed to end is dismissed on its own, and shows again when
   const [first, second, done] = f.rows();
   assert.deepEqual(f.rows().map((row) => row.display.state), ['quiet', 'quiet', 'done']);
   const counted = () => JSON.stringify([f.store.tabState('tab'), f.store.families(), f.store.timelines(),
-    f.store.displayRows('tab'), f.store.sessions.get('s').children, f.store.sessions.get('s').dismissedChildren]);
+    f.store.displayRows('tab')]);
   const before = counted();
   // A done row, a wrong tab, a Codex-like miss or an unknown seq changes nothing.
   assert.equal(f.store.dismissSubagent('tab', 's', done.seq), false);
@@ -214,7 +214,8 @@ test('a running child is dismissed only once it is not confirmed to end', () => 
   assert.equal(f.store.dismissSubagent('tab', 's', seq), true);
   assert.equal(f.rows().length, 0);
   // The side bar's own count of quiet children is not touched.
-  assert.equal(f.store.sessions.get('s').dismissedChildren?.size ?? 0, 0);
+  const { quietChildren, hiddenChildren } = f.store.displayRows('tab')[0].display;
+  assert.deepEqual([quietChildren, hiddenChildren], [1, 0]);
 });
 
 test('Activity\'s dismissal resolves a live row not confirmed to end and ignores other keys', async () => {
