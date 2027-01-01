@@ -1,8 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const vm = require('node:vm');
-const { mountReact } = require('./fixtures/react-tree');
-const { shownConversationScript } = require('../src/conversations/seen-conversations');
+const { mountReact, shownConversation } = require('./fixtures/react-tree');
 const { reactAncestors } = require('../src/conversations/webview-react');
 const { visibleCodexThread, codexNavigationScript, confirmCodexThread } = require('../src/conversations/conversation-navigation');
 
@@ -43,8 +42,7 @@ test('a pending Codex question hides or replaces the picker but leaves the threa
       '[data-thread-find-target="conversation"]': [hidden.element, transcript.element],
     })[selector] || [] };
     assert.equal(await vm.runInNewContext(codexNavigationScript('current', 20), pageContext(document)), 'current');
-    const shown = new Function('document', `return ${shownConversationScript('codex')}`)(document);
-    assert.deepEqual(shown, { agent: 'codex', id: 'current' });
+    assert.deepEqual(shownConversation('codex', document), { agent: 'codex', id: 'current' });
   }
 });
 
@@ -58,7 +56,7 @@ test('the transcript cannot override an ambiguous picker or identify a hidden, r
   ]) {
     const document = { querySelectorAll: (selector) => selector.includes('permissions') ? pickers : transcripts };
     assert.equal(visibleCodexThread(document, reactAncestors), null);
-    assert.equal(new Function('document', `return ${shownConversationScript('codex')}`)(document), null);
+    assert.equal(shownConversation('codex', document), null);
   }
 });
 

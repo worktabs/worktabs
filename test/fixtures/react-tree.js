@@ -1,3 +1,5 @@
+const { shownConversationScript } = require('../../src/conversations/seen-conversations');
+
 // Shared mounted/alternate fixture for all private React integration probes.
 function mountReact(element, props, { alternateProps = null } = {}) {
   const rootState = {};
@@ -23,4 +25,11 @@ function mountReact(element, props, { alternateProps = null } = {}) {
   element.__reactFiber$fixture = alternate ? alternate.leaf : current.leaf;
   return { element, root: current.root, context: current.contexts[0], contexts: current.contexts, alternate };
 }
-module.exports = { mountReact };
+
+// Runs the script outside the modules it comes from, as the chat's page does, so that a function
+// missing from the probe's `uses` fails here too.
+function shownConversation(agent, document) {
+  return new Function('document', `return ${shownConversationScript(agent)}`)(document);
+}
+
+module.exports = { mountReact, shownConversation };

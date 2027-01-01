@@ -9,7 +9,7 @@ const { CHAT_FILE_LINKS } = require('../src/conversations/chat-file-links');
 const { CHAT_IME_RESYNC } = require('../src/conversations/chat-ime');
 const { createChatPanel } = require('../src/conversations/chat-panel');
 const { createConversationOpening } = require('../src/conversations/conversation-opening');
-const { SeenConversations, VISIBLE_CHAT_FRAMES_SCRIPT, shownConversation } = require('../src/conversations/seen-conversations');
+const { SeenConversations, VISIBLE_CHAT_FRAMES_SCRIPT } = require('../src/conversations/seen-conversations');
 const { CHAT_WIDTH_SCRIPT } = require('../src/conversations/secondary-sidebar');
 const { createTabViews } = require('../src/tabs/tab-view');
 const { addSampleAgent } = require('./support/sample-agent');
@@ -65,7 +65,6 @@ test('its chat in view proves no conversation, so no unread mark clears', async 
   await seen.check();
   assert.deepEqual(seen.shownIds(tab), []);
   assert.deepEqual(scripts, []);
-  assert.equal(shownConversation('sample', { querySelectorAll: () => [] }, () => []), null);
 });
 
 test('its rows and new chats open by the helper, with the general messages', async () => {

@@ -1,12 +1,11 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { mountReact } = require('./fixtures/react-tree');
-const { reactAncestors, reactElementProps, reactMountedProps, webviewReactScript } = require('../src/conversations/webview-react');
-const { shownConversation } = require('../src/conversations/seen-conversations');
+const { mountReact, shownConversation } = require('./fixtures/react-tree');
+const { reactAncestors, reactElementProps, webviewReactScript } = require('../src/conversations/webview-react');
 const { pickerSnapshot, applyCodexApproval } = require('../src/codex/codex-approval');
 const { onboardingProbe } = require('../src/agents/agent-onboarding');
 const element = (props) => ({ props });
-const shownIn = (agent, node) => shownConversation(agent, { querySelectorAll: () => [node] }, reactAncestors, reactMountedProps);
+const shownIn = (agent, node) => shownConversation(agent, { querySelectorAll: () => [node] });
 const picker = (select) => ({ triggerButton: element({ id: 'composer.permissionsDropdown.default.shortLabel' }), children: [element({ disabled: false, onClick: select, children: element({ id: 'composer.permissionsDropdown.guardianApproval.optionLabel' }) })] });
 const { slide } = require('./fixtures/codex-guidance');
 const onboarding = (action) => slide('intro', action);
