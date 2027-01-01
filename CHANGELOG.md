@@ -2,6 +2,19 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.44.0] - 2027-01-01
+
+### Features
+- open the Google Antigravity panel in local tabs ([#859](https://github.com/worktabs/worktabs/pull/859))
+
+### Refactoring
+- keep what is known of a running Claude subagent in one place ([#858](https://github.com/worktabs/worktabs/pull/858))
+- ask discovery what an MCP client sees ([#857](https://github.com/worktabs/worktabs/pull/857))
+- build each dialog once, where it is opened ([#856](https://github.com/worktabs/worktabs/pull/856))
+
+### Tests
+- build the pages under test from their own index.html ([#855](https://github.com/worktabs/worktabs/pull/855))
+
 ## [0.43.2] - 2027-01-01
 
 ### Bug fixes
