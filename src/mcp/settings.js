@@ -7,7 +7,7 @@
 const crypto = require('node:crypto');
 const http = require('node:http');
 const { inspectGrants, validGrants, presets, agentPresets } = require('./grants');
-const { expandGrants, presetActions } = require('./access');
+const { expandGrants } = require('./access');
 const { destinationTools } = require('./destinations');
 const { replaceFileSync } = require('../replace-file');
 const { mcpAgents, mcpOf } = require('../agents/providers');
@@ -66,7 +66,7 @@ function post(port, token, message) {
 class LocalMcpSettings {
   /**
    * @param {{ file: string, controlPort?: number | string | null, tabs: Map<string, any>,
-   *   discover: { conversations: (client: any, action: string) => Iterable<any> },
+   *   discover: Pick<ReturnType<typeof import('./discovery').discovery>, 'workspaces' | 'conversations' | 'tools'>,
    *   listener: () => ListenerStatus | null, random?: (size: number) => Buffer, request?: typeof post,
    *   tokens?: InstanceType<typeof import('./agent-tokens').AgentTokens> | null, agentProcs?: () => AgentProc[] }} options
    *   agentProcs: the agents' processes running now in the tabs whose agents Worktabs connects
@@ -195,29 +195,19 @@ class LocalMcpSettings {
     };
   }
 
+  // Does not count the tools of assignments.js, which here only a client written by hand with a parent gets.
   /** @param {any} client */
   visible(client) {
-    const repositories = new Set();
-    let workspaces = 0;
-    for (const scope of client.workspaces) {
-      if (!scope.actions.includes('list_workspaces')) continue;
-      for (const tab of this.tabs.values()) {
-        if (tab.folder !== scope.folder) continue;
-        workspaces++;
-        if (tab.repo) repositories.add(tab.repo);
-      }
-    }
-    let conversations = 0;
-    let waiting = 0;
-    for (const item of this.discover.conversations(client, 'list_conversations')) {
-      conversations++;
-      if (item.row.display?.state === 'waiting') waiting++;
-    }
-    const actions = new Set([...client.workspaces.flatMap(/** @param {any} s */ s => s.actions),
-      ...(client.access ? presetActions[/** @type {keyof typeof presetActions} */ (client.access.preset)] : [])]);
-    return { repositories: repositories.size, workspaces, conversations, waiting,
-      tools: ['list_workspaces', 'list_conversations', 'send_message'].filter(name => actions.has(name)).length +
-        destinationTools(client).length + Number(client.read === 'recent' && actions.has('list_conversations')) };
+    const workspaces = [...this.discover.workspaces(client, 'list_workspaces')];
+    const conversations = [...this.discover.conversations(client, 'list_conversations')];
+    // Only the listener has the delivery, and only the name of its tool matters here.
+    const tools = this.discover.tools(client, { tool: () => ({ name: 'send_message' }) });
+    return {
+      repositories: new Set(workspaces.map(({ tab }) => tab.repo).filter(Boolean)).size,
+      workspaces: workspaces.length, conversations: conversations.length,
+      waiting: conversations.filter(({ row }) => row.display?.state === 'waiting').length,
+      tools: tools.length + destinationTools(client).length,
+    };
   }
 
   /**
