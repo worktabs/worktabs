@@ -71,6 +71,24 @@ test('only the Google panel uses the workbench for its URL and ready origin', as
   assert.deepEqual(await script(redirectURL), {});
 });
 
+test('only Google’s own activity bar container starts beside the other agents', async t => {
+  const { file, script } = setup(t);
+  const register = 'registerCustomViewContainer(a,b,c,d,e,f){let g=this.viewContainersRegistry.get(a);return g||this.viewContainersRegistry.registerViewContainer({id:a,extensionId:e},f)}';
+  fs.writeFileSync(file, SOURCE.replace('(class {', '(class {' + register));
+  const { redirectURL } = await script();
+  const text = fs.readFileSync(path.join(path.dirname(file), path.basename(new URL(redirectURL).pathname)), 'utf8');
+  const Workbench = vm.runInNewContext(text);
+  const workbench = new Workbench();
+  workbench.viewContainersRegistry = { get() {}, registerViewContainer: (_container, location) => location };
+  const sidebar = 'workbench.view.extension.antigravity-sidebar';
+  const place = (id, extension, location) => workbench.registerCustomViewContainer(id, '', null, 1, { value: extension }, location);
+  assert.equal(place(sidebar, ID, 0), 2);
+  assert.equal(place(sidebar, ID.toLowerCase(), 0), 2);
+  assert.equal(place(sidebar, ID, 1), 1);
+  assert.equal(place(sidebar, ID + '-other', 0), 0);
+  assert.equal(place(sidebar + '-other', ID, 0), 0);
+});
+
 test('the normal workbench survives missing, unrecognized and ambiguous builds', async t => {
   for (const source of ['', 'other', SOURCE + SOURCE, SOURCE.replace('_webviewContentOrigin', 'unknown')]) {
     const { file, script, hub } = setup(t);
@@ -134,6 +152,17 @@ test('only the connected Google webview can unproxy its own local hub navigation
   assert.deepEqual(await hub(), {});
 });
 
+test('a restored conversation keeps its route and query when the Google panel reopens', async t => {
+  const { script, hub } = setup(t);
+  await script();
+  const url = PROXY.replace('/?', '/c/abc-123_4?');
+  assert.deepEqual(await hub({ url }), { redirectURL: url.replace('127.0.0.1:5100/proxy/', 'localhost:') });
+  assert.deepEqual(await hub({ url, host: PRE + '/index.html?extensionId=openai.chatgpt' }), {});
+  for (const route of ['c/', 'c/id/', 'c/id/more', 'c/a%2Fb', 'c/' + 'a'.repeat(201)]) {
+    assert.deepEqual(await hub({ url: PROXY.replace('/?', '/' + route + '?') }), {});
+  }
+});
+
 test('a replacement page cannot reuse the previous page’s Google redirect', async t => {
   const { mainFrame, webContents, script, hub } = setup(t);
   await script();
@@ -148,6 +177,7 @@ test('an outbound denial always wins over a local redirect', async t => {
   for (const order of [-10, 10]) {
     const remove = hooks.add('beforeRequest', { urls: ['http://*/*'] }, async () => ({ cancel: true }), { order });
     assert.deepEqual(await hub(), { cancel: true });
+    assert.deepEqual(await hub({ url: PROXY.replace('/?', '/c/abc-123_4?') }), { cancel: true });
     remove();
   }
 });

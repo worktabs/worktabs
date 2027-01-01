@@ -34,7 +34,7 @@ const firstTask = {
 const chat = {
   firstTask,
   extensionId: AGENTS.antigravity.extension.toLowerCase(),
-  view: 'workbench.view.extension.worktabs-antigravity',
+  view: 'workbench.view.extension.antigravity-sidebar',
   started,
   probe: { id: shownConversation },
   openOptions: { timeout: 60000 },

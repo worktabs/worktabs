@@ -4,6 +4,7 @@
 const crypto = require('node:crypto');
 const path = require('node:path');
 const fs = require('node:fs');
+const { chat } = require('../agents/antigravity/chat');
 const { readExtensionIndex } = require('../code-server/extension-index');
 const { localFiles, unproxiedUrl } = require('../code-server/code-server-launch');
 const { replaceFile } = require('../replace-file');
@@ -11,7 +12,7 @@ const { WEBVIEW_PATH } = require('./tab-preload');
 
 const { hubs } = require('./antigravity-hub');
 
-const GOOGLE = 'google.google-antigravity';
+const GOOGLE = chat.extensionId;
 const SCRIPT = '/out/vs/code/browser/workbench/workbench.js';
 
 // VS Code builds the URL and checks the ready message against the same endpoint.
@@ -25,7 +26,7 @@ async function companion(dir) {
   if (matches.length !== 1 || !/this\.webviewContentEndpoint\([\w$]+\)\}\/index\.html\?/.test(source) ||
       !/_webviewContentOrigin\([\w$]+\)\{let [\w$]+=[\w$]+\.parse\(this\.webviewContentEndpoint\([\w$]+\)\)/.test(source)) return null;
   const [signature, variable] = matches[0];
-  const moduleText = source.replace(signature, () => signature + `
+  let moduleText = source.replace(signature, () => signature + `
     if (this.extension?.id?.value?.toLowerCase() === "${GOOGLE}" &&
         location.hostname === "127.0.0.1" &&
         ${variable}?.startsWith("http://{{uuid}}.localhost:" + location.port + "/")) {
@@ -33,6 +34,16 @@ async function companion(dir) {
       if (pathname.endsWith("${WEBVIEW_PATH}")) return location.origin + pathname;
     }
   `);
+  // vscode.moveViews also opens and focuses the destination. Set the native container's
+  // default at registration instead, leaving the selected agent and saved layout alone.
+  const register = /registerCustomViewContainer\(([\w$]+),[\w$]+,[\w$]+,[\w$]+,([\w$]+),([\w$]+)\)\{(?=let [\w$]+=this\.viewContainersRegistry\.get\(\1\);)/g;
+  const containers = [...source.matchAll(register)];
+  if (containers.length === 1) {
+    const [method, id, extension, location] = containers[0];
+    moduleText = moduleText.replace(method, () => method + `
+      if (${id} === "${chat.view}" && ${extension}?.value?.toLowerCase() === "${GOOGLE}" && ${location} === 0) ${location} = 2;
+    `);
+  }
   const hash = crypto.createHash('sha256').update(moduleText).digest('hex');
   const name = `workbench.worktabs-${hash}.js`;
   const target = path.join(path.dirname(file), name);
@@ -50,7 +61,8 @@ function hubUrl(url, frame, main, base) {
   const outer = new URL(host.url);
   if (host.url.split('?')[0] !== pre + '/index.html' || content.url.split('?')[0] !== pre + '/fake.html' ||
       outer.searchParams.get('extensionId')?.toLowerCase() !== GOOGLE) return null;
-  const port = /^\/proxy\/([1-9]\d{0,4})\/$/.exec(url.pathname)?.[1];
+  // Google opens the last conversation directly on startup, before the hub can send messages.
+  const port = /^\/proxy\/([1-9]\d{0,4})\/(?:c\/[\w-]{1,200})?$/.exec(url.pathname)?.[1];
   if (!port || Number(port) > 65535 || port === url.port ||
       !url.searchParams.has('extensionView') || !url.searchParams.has('extensionVariant') || !url.searchParams.has('hostVersion')) return null;
   return unproxiedUrl(url.href, main.url);

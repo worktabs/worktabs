@@ -3,7 +3,7 @@
   "displayName": "%displayName%",
   "description": "%description%",
   "publisher": "worktabs",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "l10n": "./l10n",
   "license": "MIT",
   "repository": {
@@ -30,11 +30,6 @@
   },
   "worktabsSshProfile": { "id": "worktabs.ssh", "title": "Worktabs SSH" },
   "contributes": {
-    "viewsContainers": {
-      "secondarySidebar": [
-        { "id": "worktabs-antigravity", "title": "Antigravity", "icon": "$(comment-discussion)" }
-      ]
-    },
     "configuration": {
       "title": "Worktabs",
       "properties": {

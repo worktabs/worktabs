@@ -1,7 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { showAntigravityChat, startAntigravityChat, revealAntigravityChat } = require('../helper-extension/antigravity');
-const manifest = require('../helper-extension/package.json');
 const { chat } = require('../src/agents/antigravity/chat');
 
 function fixture({ installed = true, fail } = {}) {
@@ -16,13 +15,10 @@ function fixture({ installed = true, fail } = {}) {
   return { api, calls };
 }
 
-test('Antigravity opens its own panel in the secondary side bar that Code, Review and Chat recognize', async () => {
+test('showing Antigravity focuses the installed panel without moving it', async () => {
   const { api, calls } = fixture();
-  const destination = manifest.contributes.viewsContainers.secondarySidebar.find(({ title }) => title === 'Antigravity');
-  assert.equal(chat.view, 'workbench.view.extension.' + destination.id);
   await showAntigravityChat(api);
   assert.deepEqual(calls, [
-    ['vscode.moveViews', { viewIds: ['antigravity.panel'], destinationId: chat.view }],
     ['antigravity.panel.focus', { preserveFocus: true }],
   ]);
 });
@@ -31,7 +27,8 @@ test('a new Antigravity conversation gets only its editable draft, after the hub
   const prompt = 'Review README.md\n日本語';
   const { api, calls } = fixture();
   await startAntigravityChat(api, prompt);
-  assert.deepEqual(calls.slice(2), [
+  assert.deepEqual(calls, [
+    ['antigravity.panel.focus', { preserveFocus: true }],
     ['antigravity.toggleChatFocus', 'focus'],
     ['antigravity.startNewConversation'],
     ['antigravity.addContext', prompt],
