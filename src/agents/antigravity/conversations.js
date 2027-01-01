@@ -26,17 +26,24 @@ function handle(store, tabId, input) {
   const now = store.now();
   const session = previous ?? store.add(id, { tabId, provider: 'antigravity', threadId: input.threadId,
     conversation: true, procs: new Set(), state: 'idle', since: now, archived: false, unread: false });
+  const renamed = typeof input.title === 'string' && session.customTitle !== input.title;
+  if (renamed) session.customTitle = input.title;
+  const nested = isSavedId(input.parentThreadId) && session.parentThreadId !== input.parentThreadId;
+  if (nested) {
+    session.subagent = true;
+    session.parentThreadId = input.parentThreadId;
+  }
   const requests = new Map();
   if (state === 'waiting' && Array.isArray(input.pending)) {
     for (const kind of input.pending.slice(0, 100)) {
       if (kind === 'question' || kind === 'approval') requests.set(requests.size, { id: requests.size, kind });
     }
   }
-  if (session.state === state && !input.submitted && session.requests?.size === requests.size &&
+  if (!renamed && !nested && session.state === state && !input.submitted && session.requests?.size === requests.size &&
       [...requests].every(([id, request]) => session.requests.get(id)?.kind === request.kind)) return;
   session.requests = requests;
   store.observeFolder(session, input.cwd);
-  if (input.submitted) store.submitted(session, now, null, { cwd: input.cwd });
+  if (input.submitted && !session.subagent) store.submitted(session, now, null, { cwd: input.cwd });
   if (active) {
     session.archived = false;
     session.unread = false;
@@ -49,12 +56,19 @@ function handle(store, tabId, input) {
   store.emit('change', tabId);
 }
 
+function childFields({ threadId, parentThreadId }) {
+  return isSavedId(parentThreadId) && parentThreadId !== threadId ? { subagent: true, parentThreadId } : {};
+}
+
 const conversations = {
   handle, rowId,
   conversationId: row => row.threadId,
-  rowFields: ({ threadId }) => ({ threadId, savedLabel: `${AGENTS.antigravity.short} · ${threadId.slice(-8)}` }),
-  save: (_id, { threadId, archived, cwd, lastPromptAt }) => ({ agent: 'antigravity', threadId, archived, cwd, lastPromptAt }),
-  restore: (tabId, { threadId }) => isSavedId(threadId) ? { id: rowId(tabId, threadId), fields: { threadId } } : null,
+  rowFields: session => ({ threadId: session.threadId, ...childFields(session),
+    savedLabel: `${AGENTS.antigravity.short} · ${session.threadId.slice(-8)}` }),
+  save: (_id, session) => ({ agent: 'antigravity', threadId: session.threadId, archived: session.archived, cwd: session.cwd,
+    lastPromptAt: session.lastPromptAt, title: session.customTitle, ...childFields(session) }),
+  restore: (tabId, item, text) => isSavedId(item.threadId) ? { id: rowId(tabId, item.threadId),
+    fields: { threadId: item.threadId, customTitle: text('title'), ...childFields(item) } } : null,
 };
 
 module.exports = { conversations };

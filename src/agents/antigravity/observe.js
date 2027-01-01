@@ -2,7 +2,7 @@ const { pathToFileURL } = require('node:url');
 const { hubOrigin } = require('../../tabs/antigravity-hub');
 
 // Runs in Google's wrapper. Its hub posts conversation summaries, including private text.
-// Keep only identifiers, state and the kinds of prompts, even while the app is busy.
+// Keep explicit titles, IDs and state. The summary text itself can contain the prompt.
 function nextUpdate(document, window, origin, folder, win) {
   if (document.__worktabsAntigravity) return document.__worktabsAntigravity.next(origin);
   const method = '/gemini_coder.agent_ui_toolkit.iframe.ExtensionApi/';
@@ -64,7 +64,13 @@ function nextUpdate(document, window, origin, folder, win) {
           if (kind === 'askQuestion') pending.push('question');
           if (kind === 'permission' || kind === 'runCommand') pending.push('approval');
         }
-        batch.push({ threadId: item.cascadeId, submitted, status: summary.status, busy: summary.notFullyIdle === true,
+        const meta = summary.trajectoryMetadata;
+        const parent = meta?.parentConversationId;
+        const title = summary.annotations?.title;
+        batch.push({ threadId: item.cascadeId, submitted, status: summary.status,
+          busy: summary.notFullyIdle === true || summary.hasRunningSubagents === true,
+          ...(typeof title === 'string' && title.trim() ? { title: title.trim().slice(0, 200) } : {}),
+          ...(meta?.nestingDepth > 0 && valid(parent) && parent !== item.cascadeId ? { parentThreadId: parent } : {}),
           waiting: summary.waitingSteps.length > 0, pending, interrupted: summary.interrupted === true,
           reason: Number.isSafeInteger(summary.latestExecutorTerminationReason) ? summary.latestExecutorTerminationReason : 0 });
         if (batch.length === 1000) break;

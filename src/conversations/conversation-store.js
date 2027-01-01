@@ -494,7 +494,7 @@ class ConversationStore extends EventEmitter {
     });
     let parent;
     let root;
-    // A Codex subagent has a session of its own; its worktrees and pull requests count for its
+    // A subagent with its own session contributes worktrees and pull requests to its
     // family's top row.
     const families = new Map();
     const linked = new Map();
@@ -664,7 +664,7 @@ class ConversationStore extends EventEmitter {
   // goes on, as the extension's own archive leaves it; it is back on the list once it works or
   // waits again (see handle). One that works or waits now stays: the list is there to watch
   // those. Returns true when it was taken off.
-  // A Codex conversation's subagents (and theirs) go with it, whatever state they show: a child
+  // A conversation's subagents (and theirs) go with it, whatever state they show: a child
   // whose completion never arrived would show as working for good, with no way to archive it. They
   // are set idle, so that a turn they start later brings them back, as for any archived row.
   archive(tabId, sessionId) {
@@ -680,7 +680,7 @@ class ConversationStore extends EventEmitter {
     for (let added = true; added;) {
       added = false;
       for (const [id, child] of this.sessions) {
-        if (child.tabId !== tabId || !child.subagent || child.archived || !parents.has(child.parentThreadId)) continue;
+        if (child.tabId !== tabId || child.provider !== session.provider || !child.subagent || child.archived || !parents.has(child.parentThreadId)) continue;
         child.archived = true;
         this.timeline.forget(child.seq);
         child.unread = false;

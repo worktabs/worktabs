@@ -26,7 +26,7 @@ If you previously added `Google.google-antigravity` as an extra extension, Workt
 
 Antigravity requires a local tab with Worktabs-managed code-server. WSL and SSH tabs use another enabled agent if one is available. If you selected only Antigravity, remote tabs open without an agent.
 
-Worktabs reads [usage limits](usage.md#antigravity-usage) and tracks conversations while the panel is loaded. Set permissions in Antigravity. The extension shares Google's local sign-in across projects. Worktabs project accounts, local MCP message delivery, subagent rows, and Dashboard token totals are unavailable for Antigravity. Changes to Google's panel messages or the way code-server loads webviews can interrupt tracking or leave the panel blank.
+Worktabs reads [usage limits](usage.md#antigravity-usage) and tracks conversations while the panel is loaded. Set permissions in Antigravity. The extension shares Google's local sign-in across projects. Worktabs project accounts, local MCP message delivery, and Dashboard token totals are unavailable for Antigravity. Changes to Google's panel messages or the way code-server loads webviews can interrupt tracking or leave the panel blank.
 
 ## Sources and update responsibilities
 

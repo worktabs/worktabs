@@ -740,6 +740,10 @@ When Codex is enabled, the sidebar footer also shows **Codex · Used**. Worktabs
 - The most recently observed account supplies the footer. An account change clears snapshots from other tabs, which must report their account again before contributing. If account identity has not been reported, values are shown conservatively from the latest eligible observation. This is not a comparison of multiple signed-in accounts.
 - Codex values are held in memory only. Restarting Worktabs waits for new data. Tokens, account emails, full authentication responses, credits, and reset-credit details are not sent to the sidebar or saved.
 
+## Antigravity conversations
+
+While the panel is loaded, Worktabs shows running conversations, questions, approval requests, and results. If Google reports a nested conversation with a parent ID, it appears under its parent. A conversation without a title shows the last part of its ID. Select the row to reopen the conversation.
+
 ## Antigravity usage
 
 When you enable [Antigravity](extensions.md#google-antigravity), Worktabs runs `agy usage --json` at startup and every five minutes. The command reads the local account's quota without sending a prompt. If you just signed in, allow up to five minutes for the first reading.

@@ -14,7 +14,7 @@ For an installed build, the desktop [data folder](config.md#data-folder) is `%AP
 | Automatic updates | At startup and periodically, Worktabs checks GitHub for releases and Open VSX for extensions by ID and platform. GitHub checks can use your signed-in GitHub CLI (`gh`). | Clear **Settings > Extensions and updates > Check for updates at start**. Required downloads still run. |
 | Sidebar refresh | Worktabs runs `ghq list` or scans its roots, usually `~/ghq`. It reads Git worktrees, branches, and remotes and caches repository data in `repos.json`. Windows also lists WSL distributions. | Choose sources in **Settings > Locations**. Decline scans of new WSL distributions. SSH connects to hosts you select. |
 | GitHub integration | By default, Worktabs lists repositories for signed-in accounts and organizations through `gh` and caches results locally. Visibility, PR, and CI checks can send repository names, branches, and commit IDs to GitHub. | Clear **Show repositories not cloned** in **Locations** to stop account listings. Checks for listed repositories continue. |
-| Subscription limits | At startup and every five minutes, enabled agents' CLIs check account limits with Anthropic or OpenAI without starting a chat. Claude limits go to `usage.json`, Codex limits to memory. | Disable unused agents in **Settings > Agents**. Dashboard settings do not affect these checks. |
+| Subscription limits | At startup and every five minutes, enabled agents' CLIs check account limits with Anthropic, OpenAI, or Google without starting a chat. Claude limits go to `usage.json`, Codex and Antigravity limits to memory. | Disable unused agents in **Settings > Agents**. Dashboard settings do not affect these checks. |
 
 ## When you add a worktree or chat
 
@@ -24,7 +24,7 @@ In a GitHub repository, typing an issue or PR number triggers a lookup through `
 
 Your first chat message stays in the extension as an editable draft until you send it. Agents and extensions can send prompts, code, and tool results to their providers or configured services. On upgrade, check **Settings > Agents** before starting a chat. Existing profiles can skip the initial questions. Resumed chats keep their own permissions.
 
-When you enable Antigravity, Worktabs runs `agy usage --json` to read the local account's limits. The Activity list uses conversation IDs, states, and the kinds of requests waiting for you. Worktabs checks workspace paths inside the panel. It does not copy Google's chat text into the Activity list.
+When you enable Antigravity, Worktabs runs `agy usage --json` to read the local account's limits. The Activity list uses conversation IDs, explicit titles, states, and the kinds of requests waiting for you. Worktabs checks workspace paths inside the panel. It does not copy Google's chat text into the Activity list.
 
 ## When you use Dashboard
 

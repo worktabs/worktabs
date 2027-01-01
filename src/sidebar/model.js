@@ -321,11 +321,11 @@ const sidebarModel = (() => {
   // A tab's conversations with each subagent right after its parent, and how deep it sits. A child
   // whose parent is not in the list (archived, or hidden by the filter) stays at the top level.
   function nestConversations(conversations) {
-    const byThread = new Map(conversations.filter((c) => c.threadId).map((c) => [c.threadId, c]));
+    const byThread = new Map(conversations.filter((c) => c.threadId).map((c) => [`${c.agent}:${c.threadId}`, c]));
     const children = new Map();
     const roots = [];
     for (const conversation of conversations) {
-      const parent = conversation.subagent ? byThread.get(conversation.parentThreadId) : undefined;
+      const parent = conversation.subagent ? byThread.get(`${conversation.agent}:${conversation.parentThreadId}`) : undefined;
       if (!parent || parent === conversation) roots.push(conversation);
       else children.set(parent, [...(children.get(parent) || []), conversation]);
     }

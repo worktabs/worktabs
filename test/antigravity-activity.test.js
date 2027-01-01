@@ -188,3 +188,33 @@ test('a snapshot shared by several worktrees contributes only matching and unsco
   assert.deepEqual(store.displayRows('one').map(row => row.threadId), matches);
   assert.doesNotMatch(JSON.stringify(reports), /file:|another/);
 });
+
+test('Google child conversations follow their own parent across reloads and archives', async () => {
+  const { connect, store } = fixture();
+  const { update } = connect();
+  function family(status) {
+    const parent = entry('root', status, 4);
+    const child = entry('child', status, 4);
+    parent.summary.annotations = { title: 'Build the demo' };
+    child.summary.trajectoryMetadata = { parentConversationId: 'root', nestingDepth: 1 };
+    const fork = entry('fork', status, 4);
+    fork.summary.trajectoryMetadata = { parentConversationId: 'root', nestingDepth: 0 };
+    update(parent, child, fork);
+  }
+  family(2);
+  await setImmediate();
+  const [root, child, fork] = store.displayRows('one');
+  assert.equal(root.title, 'Build the demo');
+  assert.equal(child.subagent, true);
+  assert.equal(child.parentThreadId, 'root');
+  assert.equal(fork.subagent, undefined);
+  family(1);
+  await setImmediate();
+  const restored = new ConversationStore();
+  restored.restoreHistory('one', store.history('one'));
+  assert.equal(restored.displayRows('one')[1].parentThreadId, 'root');
+  assert.equal(restored.displayRows('one')[0].title, 'Build the demo');
+  restored.restoreHistory('one', [{ agent: 'codex', threadId: 'elsewhere', subagent: true, parentThreadId: 'root' }]);
+  assert.equal(restored.archive('one', root.id), true);
+  assert.deepEqual(restored.displayRows('one').map(row => row.threadId), ['fork', 'elsewhere']);
+});

@@ -336,3 +336,11 @@ test('a conversation is found by its pull requests, in Projects and in Sessions'
     assert.deepEqual([linked, hay], [true, false]);
   }
 });
+
+test('a child cannot join a different agent with the same thread ID', () => {
+  const rows = [
+    { agent: 'codex', threadId: 'root' },
+    { agent: 'antigravity', threadId: 'child', subagent: true, parentThreadId: 'root' },
+  ];
+  assert.deepEqual(model.nestConversations(rows).map(row => row.depth), [0, 0]);
+});
