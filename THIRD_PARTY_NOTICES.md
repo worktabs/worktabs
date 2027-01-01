@@ -53,7 +53,7 @@ SOFTWARE.
 
 ### Code written for Worktabs
 
-`claude-wrap.exe` (built from `native/ClaudeWrap.cs`) and the helper extension (`worktabs-helper-*.vsix`, built from `helper-extension/`) are part of Worktabs and are under the same MIT License.
+`claude-wrap.exe` (built from `native/ClaudeWrap.cs` and `native/ChildProcess.cs`) and the helper extension (`worktabs-helper-*.vsix`, built from `helper-extension/`) are part of Worktabs and are under the same MIT License.
 
 The Windows installer is built with NSIS (zlib License), which needs no notice in the installer.
 

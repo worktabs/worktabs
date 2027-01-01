@@ -16,13 +16,6 @@ function snapshotOf(agent, id) {
   return typeof id === 'string' ? { agent, id } : null;
 }
 
-// Which conversation the chat of `agent` in `document` shows, as the agent's probe reads it
-// (providers.js). Null for an agent without one.
-function shownConversation(agent, document, propsOf, mountedOf = () => []) {
-  const probe = providerOf(agent)?.chat.probe;
-  return probe ? snapshotOf(agent, probe.id(document, propsOf, mountedOf)) : null;
-}
-
 // The page runs the probe and the functions it uses, so they are serialized with it. Only for an
 // agent with a probe.
 function shownConversationScript(agent) {
@@ -139,4 +132,4 @@ class SeenConversations {
   }
 }
 
-module.exports = { SeenConversations, seenConversationIds, shownConversation, shownConversationScript, VISIBLE_CHAT_FRAMES_SCRIPT };
+module.exports = { SeenConversations, seenConversationIds, shownConversationScript, VISIBLE_CHAT_FRAMES_SCRIPT };

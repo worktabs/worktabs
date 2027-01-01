@@ -1,5 +1,5 @@
-// claude-wrap.exe, built from native/ClaudeWrap.cs with the C# compiler that comes with Windows.
-// Runs on Windows only.
+// claude-wrap.exe, built from native/ClaudeWrap.cs and ChildProcess.cs with the C# compiler that
+// comes with Windows. Runs on Windows only.
 const assert = require('node:assert/strict');
 const { execFileSync, spawn } = require('child_process');
 const fs = require('fs');

@@ -409,7 +409,7 @@ In addition, `gitlab.com` and hosts starting with `gitlab.` are treated as GitLa
 
 | OS | Wrapper |
 |---|---|
-| Windows | `native/claude-wrap.exe` (`native/ClaudeWrap.cs` built with the csc.exe that comes with Windows) |
+| Windows | `native/claude-wrap.exe` (`native/ClaudeWrap.cs` and `native/ChildProcess.cs` built with the csc.exe that comes with Windows) |
 | macOS, Linux | `<data folder>/bin/claude-wrap` (an sh script that calls `src/agents/mac-claude-wrap.js`) |
 | WSL | `~/.worktabs/bin/claude-wrap` (`src/wsl/wsl-claude-wrap.sh`; does not pick up usage) |
 
