@@ -31,8 +31,9 @@ The first cause you confirm is often not the only one. Answer these before you r
 
 Put these limits in the brief of every subagent, whether it searches, changes or verifies. A subagent knows only what its brief says.
 
-- Write only in the folders that the brief names, and by absolute path. For a search that is a scratch folder outside every checkout. For a change it is the task worktree and a scratch folder. Do not put scripts or output in any other place, not even for a moment. Temporary folders that the repository's own scripts and tests make for themselves are fine. Do not link a copy to the files of a checkout, because deleting the copy can delete them through the link.
-- Do not open or list the user's real data. That covers the data folder of the installed app with its logs, the logs and settings of Claude Code and Codex, and personal files. Use made-up data. Give each run of the app, of Claude Code or Codex, or of code that reads their files a home and data folder of its own.
+- Write only in the folders that the brief names, and by absolute path. For a change that is the task worktree and a scratch folder. For a search, a verdict or the check of a report it is only a scratch folder outside every checkout. All worktrees are then read-only, so do not run `git fetch` in them either. Do not put scripts or output in any other place, not even for a moment. Temporary folders that the repository's own scripts and tests make for themselves are fine. Do not link a copy to the files of a checkout, because deleting the copy can delete them through the link.
+- Do not open or list the user's real data. That covers the data folder of the installed app with its logs, the logs and settings of Claude Code and Codex, and personal files. Use made-up data. Give each run of the app, of Claude Code or Codex, or of code that reads their files a home and data folder of its own, and remove the `WORKTABS_*` variables, which can point at the running app.
+- Run only the tests that the brief names. Do not install, download, commit, push, comment on GitHub or change settings unless the brief says so.
 - Leave other worktrees, WSL distributions, hosts and running apps alone, unless the brief names one for a test. Stop only processes that it started.
 - Report a slip instead of hiding it.
 

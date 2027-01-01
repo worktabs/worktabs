@@ -22,6 +22,7 @@ const path = require('node:path');
 const SYSTEM = /\bprocess\.(execPath|platform)\b|child_process|\b(spawn|execFile|fork)(Sync)?\(|\.kill\(|\b(chmod|symlink)(Sync)?\(/;
 // What a comment on a public pull request must not hold.
 const PRIVATE = /[\\/](?:users|home)[\\/]\w|@codex/i;
+const REQUIRED_STEPS = ['deslop', 'no-comments', 'blast-radius', 'Independent verdict'];
 const PLAYBOOK = path.join(__dirname, '..', '.agents', 'playbooks', 'refactoring-round.md');
 
 /** @param {string[]} args @param {NodeJS.ProcessEnv} [env] */
@@ -133,6 +134,8 @@ function report(folder, base) {
 function check(folder, file, base, head) {
   const text = fs.readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
   const { table, problems, older } = report(folder, base);
+  const names = read(folder).map((entry) => entry.name);
+  for (const step of REQUIRED_STEPS) if (!names.includes(step)) problems.push(`${step}: there is no entry of this name.`);
   if (!text.includes(table.join('\n'))) problems.push('The report does not have the table as it is now. Paste it again.');
   if (git(['rev-parse', 'HEAD']) !== head) problems.push(`The pull request is at ${head || 'no known commit'}, not at this worktree's commit.`);
   if (!text.includes(head)) problems.push(`The report does not name the full head ${head}.`);
@@ -156,8 +159,11 @@ async function main([action, folder, ...rest]) {
     if (!entry.ok) process.exitCode = 1;
   } else if (action === 'add' && rest.length === 3) {
     const [name, commit, result] = rest;
+    if (/^(skipped)?[\s\p{P}]*$/iu.test(result)) throw new Error('Say what the check found, or why it was skipped.');
     // A macOS run that never ends is `cancelled`, not a failure.
-    const ok = name === 'macOS' ? /^success\b/i.test(result) : !/^fail(ed|ure)?\b/i.test(result);
+    const ok = name === 'macOS' ? /^success\b/i.test(result)
+      : name === 'Independent verdict' ? /^PASS\b/i.test(result)
+      : !/^fail(ed|ure)?\b/i.test(result);
     append(folder, { name, result, ok, commit: git(['rev-parse', '--verify', `${commit}^{commit}`]), tree: git(['rev-parse', `${commit}^{tree}`]), clean: true });
   } else if ((action === 'table' && folder) || (action === 'check' && rest.length === 2)) {
     const [file, pr] = action === 'check' ? rest : [];

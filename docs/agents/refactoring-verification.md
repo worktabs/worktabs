@@ -65,17 +65,19 @@ Use a small and a large input. Report the data size, machine, warm-up, number of
 
 ## Keep the evidence
 
-`scripts/evidence.js` stores each result with the exact content that it ran on, and prints the table for the [readiness report](../../.agents/playbooks/refactoring-round.md#readiness-report). Run it in the task worktree. Give `<folder>` as an absolute path in the main worktree, such as `<main worktree>/.audit/issue<number>`, because cleanup deletes the task worktree.
+`scripts/evidence.js` stores each result with the exact content that it ran on, and prints the table for the [readiness report](../../.agents/playbooks/refactoring-round.md#readiness-report). Run it in the task worktree. Give each PR its own `<folder>`, as an absolute path in the main worktree, such as `<main worktree>/.audit/issue<number>`, because cleanup deletes the task worktree.
 
 ```sh
 node scripts/evidence.js run <folder> "npm test" -- npm test
 node scripts/evidence.js run <folder> "Old and new" -- node <folder>/compare.js
 node scripts/evidence.js fails <folder> "New test on the old code" -- node --test test/<name>.test.js
-node scripts/evidence.js add <folder> "Comment review" HEAD "2 findings, both fixed"
+node scripts/evidence.js add <folder> no-comments HEAD "2 findings, both fixed"
+node scripts/evidence.js add <folder> blast-radius HEAD "skipped: only a test name changed"
 node scripts/evidence.js table <folder>
 ```
 
-- `run` and `fails` keep the whole output and take the counts of `node --test` from it. `fails` is for a check that should fail. Read its output, because it can also fail for another reason. `add` is for a check without a command, such as a review or a verdict. Name the commit that the check saw, not the one you are on now. Add the result of `mac.yml` as `macOS`, starting with its conclusion, such as `success` or `cancelled`. A verdict that failed starts with `FAIL`. A second result under the same name replaces the first in the table.
+- `run` and `fails` keep the whole output and take the counts of `node --test` from it. `fails` is for a check that should fail. Read its output, because it can also fail for another reason. `add` is for a check without a command, such as a review or a verdict. Name the commit that the check saw, not the one you are on now. Add the result of `mac.yml` as `macOS`, starting with its conclusion, such as `success` or `cancelled`. The result of `Independent verdict` starts with `PASS` or `FAIL`. A second result under the same name replaces the first in the table.
+- `check` asks for an entry named `deslop`, `no-comments`, `blast-radius` and `Independent verdict`, because nothing else shows that one is missing. Commit first, and add each when that step ends. Say what you looked at and what you found, or write `skipped:` and the reason. The verdict cannot be skipped.
 - The column **Files changed since** compares the content that the check saw with the current commit. Repeat `npm test` and the static checks if it names any file. For another check, repeat it if it runs or reads one of these files, or if you cannot tell. Otherwise give the reason in the report. Files outside the worktree and ignored files, such as `node_modules` and `native/worktabs-core`, are not tracked. Repeat a check if you change its script or one of those.
 - The script records what is in the worktree, not what a command loads. So print the commit of the old version that a comparison loads.
 - The script looks in new test lines for common calls such as `spawn`, `kill`, `chmod` and `process.platform`, and then asks for `mac.yml`. It does not find every case. A test like that from [#782](https://github.com/worktabs/worktabs/pull/782) passed on Windows and Ubuntu and never ended on macOS.
