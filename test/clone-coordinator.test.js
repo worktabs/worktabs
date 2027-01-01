@@ -5,6 +5,7 @@ const { saveConfig } = require('../src/config');
 const { makeRepo, tempDir } = require('./support');
 const test = require('node:test');
 const { createCloneCoordinator } = require('../src/repos/clone-coordinator');
+const { cloneRootDialog, cloneUrlDialog } = require('../src/window/message-box');
 const { repoKey } = require('../src/repos/clone');
 
 const repo = { url: 'https://github.com/octo/hello', host: 'github.com', owner: 'octo', name: 'hello', visibility: 'private' };
@@ -196,14 +197,13 @@ test('startClone without ghq or a root asks for the root once, from ~/ghq and th
   await coordinator.startClone(repo, { label: '', distro: null });
   assert.equal(cloning.size, 0);
   assert.equal(opened.length, 1);
-  assert.deepEqual(opened[0], {
-    kind: 'clone',
+  assert.deepEqual(opened[0], cloneRootDialog({
     url: repo.url,
     slug: 'octo/hello',
     place: '',
     root: ghqHome,
     choices: [{ root: path.join(root, 'src'), count: 1 }, { root: ghqHome, count: 0 }],
-  });
+  }));
   assert.ok(!calls.some(([name]) => name === 'runAt' || name === 'mkdir'));
   // While it is up, another clone does not start.
   await coordinator.startClone(repo, { label: '', distro: null });
@@ -513,7 +513,7 @@ test('Clone repository… opens the URL dialog with the places to clone at, once
   const { coordinator, opened } = setup({ platform: 'win32', listDistros: async () => ({ names: ['Ubuntu'] }) });
   await coordinator.openUrlDialog();
   await coordinator.openUrlDialog();
-  assert.deepEqual(opened, [{ kind: 'clone', mode: 'url', places: ['Windows', 'WSL: Ubuntu'] }]);
+  assert.deepEqual(opened, [cloneUrlDialog(['Windows', 'WSL: Ubuntu'])]);
 });
 
 test('the URL dialog says what the URL comes to, and where repositories go before one is written', async () => {

@@ -76,7 +76,8 @@ test('only explicit consent enables existing local and WSL history, including un
     config, saveConfig, tabs: new Map(), servers: () => null, wslServers: new Map(),
     usageChanged: () => feed.setEnabled(config.usageFromLogs),
   });
-  const dialog = settingsDialog({ ...config, focus: 'usageFromLogs' });
+  const settingsOf = (loaded) => settingsDialog(loaded, { extensions: [], appVersion: '', canCheckApp: false, systemLanguage: 'en', focus: 'usageFromLogs' });
+  const dialog = settingsOf(config);
   assert.equal(dialog.focus, 'usageFromLogs');
   assert.equal(dialog.usageFromLogs, false);
   await saveSettings({ ...dialog, usageFromLogs: 'yes' });
@@ -87,7 +88,7 @@ test('only explicit consent enables existing local and WSL history, including un
   assert.deepEqual(reads, ['local', 'wsl']);
   const saved = fs.readFileSync(totals, 'utf8');
   assert.deepEqual(Object.values(JSON.parse(saved).days)[0][unrelated].main.claude.opus, [7, 3, 0, 0, 1]);
-  assert.equal(settingsDialog(load()).usageFromLogs, true);
+  assert.equal(settingsOf(load()).usageFromLogs, true);
   assert.deepEqual((await open().data(null)).models.sort(), ['gpt', 'opus']);
   await saveSettings(dialog);
   await feed.scan();

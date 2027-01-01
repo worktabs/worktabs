@@ -18,6 +18,7 @@ const { ConversationStore } = require('../src/conversations/conversation-store')
 const { sessionRisks } = require('../src/conversations/session-risks');
 const { LOGOS } = require('../src/sidebar/icons');
 const { accountScope } = require('../src/tabs/tab-ports');
+const { DEFAULTS } = require('../src/config');
 const { settingsDialog } = require('../src/window/message-box');
 const { createSettingsActions } = require('../src/window/settings-actions');
 const { tempDir } = require('./support');
@@ -135,7 +136,8 @@ test('its side bar row has its name and a mark of its own, never another agent\'
 });
 
 // Settings as dialog/index.html loads its scripts, for the part that lists the agents.
-function settingsPage(dialog, agentNames) {
+function settingsPage(config, options, agentNames) {
+  const dialog = settingsDialog({ ...DEFAULTS, ...config }, { extensions: [], appVersion: '', canCheckApp: false, systemLanguage: 'en', ...options });
   const document = pageDocument('dialog');
   const nothing = () => {};
   const context = vm.createContext({ document, window: { host: {} }, HTMLFieldSetElement: class {}, followSettingsUpdates: nothing,
@@ -161,7 +163,7 @@ function settingsPage(dialog, agentNames) {
 
 test('Settings lists it, with no account group and no promise of branch names', (t) => {
   addSampleAgent(t);
-  const page = settingsPage(settingsDialog({ platform: 'win32', agents: ['claude', 'sample'], defaultAgent: 'sample', accountProfiles: [] }),
+  const page = settingsPage({ agents: ['claude', 'sample'], defaultAgent: 'sample' }, { platform: 'win32', accountProfiles: [] },
     { sample: SAMPLE.names });
   assert.deepEqual(page.agents(), ['Claude Code', 'Codex', 'Sample Agent']);
   const inputs = page.byId('settings-agent-list').querySelectorAll('input[name="settings-agents"]');
@@ -185,8 +187,8 @@ test('Settings asks for a mode on first enable and restores a saved one on re-en
     ['codex', 'claude', 'settings-permission-mode', 'permissionMode', 'plan'],
   ]) {
     for (const saved of [false, true]) {
-      const page = settingsPage(settingsDialog({ agents: [enabled], defaultAgent: enabled,
-        ...(saved ? { [key]: mode } : { unsetApprovals: [key] }) }), {});
+      const page = settingsPage({ agents: [enabled], defaultAgent: enabled,
+        ...(saved ? { [key]: mode } : { unsetApprovals: [key] }) }, {}, {});
       const select = page.byId(field);
       const input = page.byId('settings-agent-list').querySelectorAll('input[name="settings-agents"]').find(row => row.value === added);
       assert.equal(select.hidden, true);
@@ -212,7 +214,7 @@ test('without accounts of its own a tab of it chooses none; with them, its own s
   addSampleAgent(t, { accounts: { home: 'SAMPLE_HOME', conflicts: [], statusArgs: [], isSignedIn: () => true } });
   assert.deepEqual(standardAccounts(), { claude: '', codex: '', sample: '' });
   assert.notEqual(accountScope({ sample: 'work' }), accountScope({ sample: 'home' }));
-  const page = settingsPage(settingsDialog({ platform: 'win32', accountProfiles: [] }), { sample: SAMPLE.names });
+  const page = settingsPage({}, { platform: 'win32', accountProfiles: [] }, { sample: SAMPLE.names });
   assert.deepEqual(page.accountGroups(), ['Claude Code', 'Codex', 'Sample Agent']);
 });
 

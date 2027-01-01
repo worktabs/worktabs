@@ -3,6 +3,8 @@ const test = require('node:test');
 const { EventEmitter } = require('node:events');
 const { createDialogView } = require('../src/window/dialog-view');
 
+const settings = { kind: 'settings', buttons: ['Save', 'Cancel'], cancelId: 1 };
+
 function contents(name, calls) {
   return { name, sent: [], send(...args) { this.sent.push(args); }, focus: () => calls.push(['focus', name]) };
 }
@@ -68,7 +70,7 @@ test('late events from a canceled load cannot affect a new dialog', async () => 
   const pending = view.messageBox({ buttons: ['OK', 'Cancel'], cancelId: 1 });
   const old = view.dialogs.current.id;
   view.dialogs.cancelAll();
-  const next = view.dialogs.open({ kind: 'settings' });
+  const next = view.dialogs.open(settings);
   pages[0].load.reject(new Error('aborted'));
   pages[0].page.emit('render-process-gone');
   assert.equal((await pending).response, 1);
@@ -82,7 +84,7 @@ test('late events from a canceled load cannot affect a new dialog', async () => 
 test('a failed page cancels every prompt once and a later request retries', async () => {
   const { view, pages, calls } = setup();
   for (const failure of ['load', 'preload-error', 'render-process-gone', 'destroyed']) {
-    const answers = [view.messageBox({ buttons: ['OK', 'Cancel'], cancelId: 1 }), view.dialogs.open({ kind: 'settings' })];
+    const answers = [view.messageBox({ buttons: ['OK', 'Cancel'], cancelId: 1 }), view.dialogs.open(settings)];
     const { load, page } = pages.at(-1);
     if (failure === 'load') load.reject(new Error('load failed'));
     else {
@@ -97,7 +99,7 @@ test('a failed page cancels every prompt once and a later request retries', asyn
 
 test('closing the window during load releases the page without returning focus', async () => {
   const { view, state, calls, pages } = setup();
-  const answer = view.dialogs.open({ kind: 'settings' });
+  const answer = view.dialogs.open(settings);
   state.win.isDestroyed = () => true;
   view.dialogs.cancelAll();
   pages[0].load.reject(new Error('aborted'));
@@ -156,16 +158,26 @@ test('the text of the dialog in front, and whether a sender is the settings dial
   assert.equal(view.currentText(), 'Message\n\nDetail');
   assert.equal(view.fromSettingsDialog(view.view().webContents), false);
   view.dialogs.cancelAll();
-  view.messageBox({ kind: 'settings', agents: ['claude'] });
+  view.dialogs.open(settings);
   assert.equal(view.fromSettingsDialog(view.view().webContents), true);
   assert.equal(view.fromSettingsDialog({}), false);
+});
+
+test('without a window every dialog is canceled at once and none waits for a later window', async () => {
+  const { view, state, pages } = setup();
+  state.win = null;
+  await view.openOnce(settings);
+  assert.equal((await view.dialogs.open(settings)).response, 1);
+  assert.equal((await view.messageBox({ buttons: ['OK', 'Cancel'] })).response, 1);
+  assert.equal(view.dialogs.current, null);
+  assert.equal(pages.length, 0);
 });
 
 test('Settings opens once however often it is asked, and the ask settles once the page shows it', async () => {
   const { view, pages } = setup();
   let shown = false;
-  const first = view.openOnce({ kind: 'settings' }).then(() => { shown = true; });
-  const second = view.openOnce({ kind: 'settings' });
+  const first = view.openOnce(settings).then(() => { shown = true; });
+  const second = view.openOnce(settings);
   assert.equal(view.dialogs.has((dialog) => dialog.kind === 'settings'), true);
   assert.equal(pages.length, 1);
   await new Promise((resolve) => setImmediate(resolve));
@@ -175,12 +187,12 @@ test('Settings opens once however often it is asked, and the ask settles once th
   await Promise.all([first, second]);
   assert.equal(shown, true);
   // Once it shows, another ask settles at once and still queues nothing.
-  await view.openOnce({ kind: 'settings' });
+  await view.openOnce(settings);
   assert.equal(view.dialogs.answer(dialog.id, 1), true);
   assert.equal(view.dialogs.current, null);
 
   // After it closes, Settings opens again.
-  const reopened = view.openOnce({ kind: 'settings' });
+  const reopened = view.openOnce(settings);
   assert.equal(view.dialogs.current.kind, 'settings');
   assert.equal(pages.length, 2);
   view.dialogs.cancelAll();
@@ -190,8 +202,8 @@ test('Settings opens once however often it is asked, and the ask settles once th
 test('a Settings ask behind another dialog settles once that one shows, and queues one Settings', async () => {
   const { view } = setup();
   const prompt = view.messageBox({ message: 'Remove?', buttons: ['OK', 'Cancel'] });
-  const ask = view.openOnce({ kind: 'settings' });
-  view.openOnce({ kind: 'settings' });
+  const ask = view.openOnce(settings);
+  view.openOnce(settings);
   view.ready();
   await ask;
   view.dialogs.answer(view.dialogs.current.id, 1);

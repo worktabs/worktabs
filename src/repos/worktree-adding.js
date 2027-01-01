@@ -3,7 +3,7 @@
 // test it.
 const path = require('path');
 const { t } = require('../i18n');
-const { capped } = require('../window/message-box');
+const { capped, worktreeDialog } = require('../window/message-box');
 const { samePath } = require('../util');
 
 // `dialogs`: the DialogQueue. `windowOpen()`: whether there is a window to show a dialog in.
@@ -29,7 +29,7 @@ function createWorktreeAdding({ dialogs, windowOpen, remotes, githubRepo, addWor
       messageBox({ type: 'error', message: error.message });
       return;
     }
-    dialogs.open({ kind: 'worktree', repo, name: path.basename(repo), github, accountLabel: label, suggestionAgent: defaultAgent() });
+    dialogs.open(worktreeDialog({ repo, name: path.basename(repo), github, accountLabel: label, suggestionAgent: defaultAgent() }));
   }
 
   // Whether `repo` is the repository of the dialog that adds a worktree, which is in front: what

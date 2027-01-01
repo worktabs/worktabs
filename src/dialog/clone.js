@@ -1,4 +1,4 @@
-// The form of the clone dialog (see cloneDialog in message-box.js), of two modes:
+// The form of the clone dialogs (cloneRootDialog and cloneUrlDialog in message-box.js), of two modes:
 // - 'root': where there is no ghq, it asks for the root to clone a repository of the account
 //   under in ghq's layout, the first time at a place. The root starts as the main process
 //   suggests, or is one of the roots the listed repositories are in (the choices under it), or is

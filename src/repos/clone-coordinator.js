@@ -16,6 +16,7 @@ const { saveSourceChoice } = require('./repo-sources');
 const { oneLine } = require('../util');
 const { normalizeFolder, parseWslPath } = require('../wsl/wsl');
 const { usableSources } = require('./repo-catalog');
+const { cloneRootDialog, cloneUrlDialog } = require('../window/message-box');
 
 function createCloneCoordinator({ config, saveConfig, repositories, cloning, dialogs, messageBox, pushState,
   sendRepos, refreshRepos, cloned, log, pickFolder, windowOpen, hasGhq, gitProtocol, cloneRepo, placeFolder,
@@ -267,7 +268,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     const read = roots || (await readRoots(repo, distro));
     if (!read || !windowOpen() || dialogs.has((dialog) => dialog.kind === 'clone')) return;
     opened = { mode: 'root', url: repo.url, distro };
-    dialogs.open({ kind: 'clone', url: repo.url, slug: repoSlug(repo), place: placeLabel(distro), ...rootStart(distro, read) });
+    dialogs.open(cloneRootDialog({ url: repo.url, slug: repoSlug(repo), place: placeLabel(distro), ...rootStart(distro, read) }));
   }
 
   // "Clone repository…" in the "+" menu: the dialog that asks for a repository's URL and the place
@@ -279,7 +280,7 @@ function createCloneCoordinator({ config, saveConfig, repositories, cloning, dia
     if (!windowOpen() || dialogs.has((dialog) => dialog.kind === 'clone')) return;
     const places = clonePlaces();
     opened = { mode: 'url', places, ghq: new Map(), roots: new Map() };
-    dialogs.open({ kind: 'clone', mode: 'url', places: places.map((place) => place.label) });
+    dialogs.open(cloneUrlDialog(places.map((place) => place.label)));
   }
 
   const placeLabel = (distro) => (distro ? `WSL: ${distro}` : platform === 'win32' ? 'Windows' : '');
