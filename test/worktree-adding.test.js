@@ -40,7 +40,7 @@ test('shows the branch suggestion account before a task is entered', async () =>
 test('a queued dialog cannot send a task to a different default agent', async () => {
   let agent = 'codex';
   const { adding, dialogs, calls } = setup({ defaultAgent: () => agent });
-  dialogs.open({ message: 'Settings' });
+  dialogs.open({ buttons: ['OK'] });
   await adding.addWorktreeDialog(repo);
   agent = 'claude';
   dialogs.answer(dialogs.current.id, 0);

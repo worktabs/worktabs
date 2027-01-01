@@ -1436,9 +1436,8 @@ function openSettingsDialog(section = 'general', focus = '') {
   } catch (error) {
     return messageBox({ type: 'error', message: error.message });
   }
-  return appDialogs.openOnce(settingsDialog({
-    accountProfiles: profiles,
-    ...config, section, focus, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable,
+  return appDialogs.openOnce(settingsDialog(config, {
+    accountProfiles: profiles, section, focus, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable,
     // Only the extensions the user added: Worktabs adds the agents' and the language pack itself.
     extensions: extraExtensions(config.extensions),
     // What "Follow the system" stands for, now (the app took it at start).

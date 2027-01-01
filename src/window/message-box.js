@@ -4,7 +4,7 @@
 const path = require('path');
 const { t } = require('../i18n');
 const pins = require('../harness/visualizers.json');
-const { editorFields, editorOverrides } = require('../code-server/editor-defaults');
+const { editorFields } = require('../code-server/editor-defaults');
 const { PROVIDERS, suggestsBranches } = require('../agents/providers');
 
 const TYPES = ['none', 'info', 'warning', 'error', 'question'];
@@ -36,65 +36,40 @@ function dialogOptions(options = {}) {
   };
 }
 
+const SUBMIT_OR_CANCEL = { defaultId: 0, cancelId: 1, checkboxLabel: '', checkboxChecked: false };
+
 // The dialog that adds a worktree to the repository at `repo` (named `name`), with a form of its
-// own (src/dialog/add-worktree.js) in place of a message. `github`: whether the repository is on
-// GitHub, so that the form offers issues and pull requests; unless told it is not, it is. It
-// waits its turn with the others. Its page answers 0 once it has made the worktree; closed
-// without one, it answers 1.
-/** @param {{ repo?: string, name?: string, github?: boolean, accountLabel?: string, suggestionAgent?: string }} [options] */
-function worktreeDialog({ repo, name, github, accountLabel, suggestionAgent } = {}) {
+// own (src/dialog/add-worktree.js). `github`: whether the repository is on GitHub, so that the form
+// offers issues and pull requests. It waits its turn with the others. Its page answers 0 once it
+// has made the worktree; closed without one, it answers 1.
+/** @param {{ repo: string, name: string, github: boolean, accountLabel?: string, suggestionAgent?: string }} options */
+function worktreeDialog({ repo, name, github, accountLabel, suggestionAgent }) {
   return {
-    kind: 'worktree',
-    repo: text(repo),
-    name: text(name),
-    github: github !== false,
+    kind: 'worktree', repo, name, github,
     ...(suggestsBranches(suggestionAgent) ? { suggestionAgent } : {}),
-    ...(accountLabel ? { accountLabel: text(accountLabel) } : {}),
+    ...(accountLabel ? { accountLabel } : {}),
     buttons: [t('Create'), t('Cancel')],
-    defaultId: 0,
-    cancelId: 1,
-    checkboxLabel: '',
-    checkboxChecked: false,
+    ...SUBMIT_OR_CANCEL,
   };
 }
 
-// The clone dialog (see openCloneDialog and openUrlDialog in clone-coordinator.js), with a form of
-// its own (src/dialog/clone.js). Of mode 'root', it asks, where there is no ghq, for the root to
-// clone a repository of the accounts with git under in ghq's layout, the first time at a place:
-// `url`: the repository's address on GitHub; `slug`: owner/name; `place`: where it goes
-// ('Windows', 'WSL: Ubuntu', or '' on macOS); `root`: the root it starts with; `choices`: roots to
-// pick from ([{ root, count }], count 0 for ~/ghq when it has no repository yet). Of mode 'url'
-// ("Clone repository…"), it asks for a repository's URL and the place to clone it at (`places`:
-// their labels, the first chosen), and for the root too when that place has none yet. Its page
-// answers 0 once the clone has started (or, by URL, ended), or the repository was shown in the
-// list; closed without one, it answers 1.
-/** @param {{ mode?: string, url?: string, slug?: string, place?: string, root?: string, choices?: { root: string, count: number }[], places?: string[] }} [options] */
-function cloneDialog({ mode, url, slug, place, root, choices, places } = {}) {
-  if (mode === 'url') {
-    return {
-      kind: 'clone',
-      mode: 'url',
-      places: (Array.isArray(places) ? places : []).map(text),
-      buttons: [t('Clone'), t('Cancel')],
-      defaultId: 0,
-      cancelId: 1,
-      checkboxLabel: '',
-      checkboxChecked: false,
-    };
-  }
-  return {
-    kind: 'clone',
-    url: text(url),
-    slug: text(slug),
-    place: text(place),
-    root: text(root),
-    choices: (Array.isArray(choices) ? choices : []).map((choice) => ({ root: text(choice && choice.root), count: Number(choice && choice.count) || 0 })),
-    buttons: [t('Save and clone'), t('Cancel')],
-    defaultId: 0,
-    cancelId: 1,
-    checkboxLabel: '',
-    checkboxChecked: false,
-  };
+// The page of both clone dialogs (src/dialog/clone.js) answers 0 once the clone has started (or, by
+// URL, ended), or the repository was shown in the list; closed without one, it answers 1.
+
+// Asks, where there is no ghq, for the root to clone a repository of the accounts with git under in
+// ghq's layout, the first time at a place: `url`: the repository's address on GitHub; `slug`:
+// owner/name; `place`: where it goes ('Windows', 'WSL: Ubuntu', or '' on macOS); `root`: the root it
+// starts with; `choices`: roots to pick from (count 0 for ~/ghq when it has no repository yet).
+/** @param {{ url: string, slug: string, place: string, root: string, choices: { root: string, count: number }[] }} options */
+function cloneRootDialog(options) {
+  return { kind: 'clone', ...options, buttons: [t('Save and clone'), t('Cancel')], ...SUBMIT_OR_CANCEL };
+}
+
+// "Clone repository…": asks for a repository's URL and the place to clone it at (`places`: their
+// labels, the first chosen), and for the root too when that place has none yet.
+/** @param {string[]} places */
+function cloneUrlDialog(places) {
+  return { kind: 'clone', mode: 'url', places, buttons: [t('Clone'), t('Cancel')], ...SUBMIT_OR_CANCEL };
 }
 
 // The agents the settings page must leave out of something, under `key`, named only when there are
@@ -104,46 +79,42 @@ function lacking(key, has) {
   return ids.length ? { [key]: ids } : {};
 }
 
-// The settings dialog returns 0 when saved and 1 when closed without saving.
-/** @param {{ agents?: string[], defaultAgent?: string, codexApprovalMode?: string, stalledDays?: number, usageFromLogs?: boolean, outboundRecording?: boolean, editorSettings?: object, section?: string, focus?: string, appVersion?: string, codeServerVersion?: string, canCheckApp?: boolean, previewReleases?: boolean, platform?: string,
- *   unsetApprovals?: string[], accountProfiles?: { id: string, agent: string, name: string }[], permissionMode?: string, idleSuspendMinutes?: number, locale?: string, systemLanguage?: string, updateCheck?: boolean, extensions?: string[] }} [options] */
-function settingsDialog({ agents, accountProfiles, defaultAgent, codexApprovalMode = 'auto-review', stalledDays = 7, usageFromLogs = false, outboundRecording = false, editorSettings, section, focus = '', appVersion, codeServerVersion, canCheckApp, previewReleases, platform = process.platform,
-  permissionMode = 'auto', unsetApprovals = [], idleSuspendMinutes = 0, locale = '', systemLanguage = 'en', updateCheck = true, extensions = [] } = {}) {
+// The settings dialog returns 0 when saved and 1 when closed without saving. The fields checked here
+// are those that loadConfig takes from the settings file unchecked. `extensions`: only those the
+// user added, not all of `config.extensions`.
+/** @param {import('../config').Config} config
+ * @param {{ extensions: string[], appVersion: string, canCheckApp: boolean, systemLanguage: string, section?: string, focus?: string, platform?: string,
+ *   accountProfiles?: { id: string, agent: string, name: string }[] }} options */
+function settingsDialog(config, { extensions, appVersion, canCheckApp, systemLanguage, section, focus, platform = process.platform, accountProfiles }) {
+  const { idleSuspendMinutes } = config;
   return {
     kind: 'settings',
-    platform: text(platform),
-    appVersion: text(appVersion),
-    ...(codeServerVersion ? { codeServerVersion: text(codeServerVersion) } : {}),
+    agents: config.agents,
+    defaultAgent: config.defaultAgent,
+    codexApprovalMode: config.codexApprovalMode,
+    // As the settings file has them: the page shows a value it does not offer as it is.
+    permissionMode: text(config.permissionMode),
+    locale: text(config.locale),
+    unsetApprovals: config.unsetApprovals,
+    idleSuspendMinutes: Number.isFinite(idleSuspendMinutes) && idleSuspendMinutes >= 0 ? idleSuspendMinutes : 0,
+    stalledDays: config.stalledDays,
+    usageFromLogs: config.usageFromLogs,
+    outboundRecording: config.outboundRecording,
+    updateCheck: config.updateCheck !== false,
+    previewReleases: config.previewReleases,
+    codeServerVersion: text(config.codeServerVersion),
+    editorSettings: config.editorSettings,
+    platform, appVersion, canCheckApp, systemLanguage, extensions,
     visualizerVersions: Object.fromEntries(Object.entries(pins).map(([id, pin]) => [id, pin.version])),
-    canCheckApp: Boolean(canCheckApp),
-    previewReleases: previewReleases === true,
     ...(section ? { section } : {}),
-    ...(focus === 'stalledDays' || focus === 'usageFromLogs' ? { focus } : {}),
-    usageFromLogs: usageFromLogs === true,
-    stalledDays: Number.isInteger(stalledDays) ? stalledDays : 7,
-    outboundRecording: outboundRecording === true,
-    agents: Array.isArray(agents) ? agents.map(text) : [],
-    ...(platform === 'win32' && Array.isArray(accountProfiles) ? { accountProfiles: accountProfiles.map(({ id, agent, name }) => ({ id, agent, name })) } : {}),
+    ...(focus ? { focus } : {}),
+    ...(platform === 'win32' && accountProfiles ? { accountProfiles: accountProfiles.map(({ id, agent, name }) => ({ id, agent, name })) } : {}),
     // Whether accounts are on or not: the page can turn them on.
     ...lacking('noAccounts', (id) => Boolean(PROVIDERS[id].accounts)),
     ...lacking('noBranchNames', suggestsBranches),
-    defaultAgent: text(defaultAgent),
-    codexApprovalMode: codexApprovalMode === 'manual' ? 'manual' : 'auto-review',
-    // As the settings file has them: the page shows a value it does not offer as it is.
-    permissionMode: text(permissionMode),
-    ...(unsetApprovals.length ? { unsetApprovals } : {}),
-    idleSuspendMinutes: Number.isFinite(idleSuspendMinutes) && idleSuspendMinutes >= 0 ? idleSuspendMinutes : 0,
-    locale: text(locale),
-    systemLanguage: text(systemLanguage),
-    updateCheck: updateCheck !== false,
-    extensions: Array.isArray(extensions) ? extensions.filter((entry) => typeof entry === 'string') : [],
-    editorSettings: editorOverrides(editorSettings),
     editorFields: editorFields(),
     buttons: [t('Save'), t('Cancel')],
-    defaultId: 0,
-    cancelId: 1,
-    checkboxLabel: '',
-    checkboxChecked: false,
+    ...SUBMIT_OR_CANCEL,
   };
 }
 
@@ -254,13 +225,9 @@ class DialogQueue {
     return this.front ? this.front.dialog : null;
   }
 
-  // Resolves { response, checkboxChecked } as dialog.showMessageBox does. Options of kind
-  // 'worktree' make the dialog that adds a worktree (worktreeDialog), of kind 'clone' the one
-  // that asks for the root to clone under (cloneDialog), and of kind 'settings' the app settings dialog.
-  open(options) {
-    const kind = options && options.kind;
-    const dialog =
-      kind === 'worktree' ? worktreeDialog(options) : kind === 'clone' ? cloneDialog(options) : kind === 'settings' ? settingsDialog(options) : dialogOptions(options);
+  // `dialog`: a finished one, not the options of showMessageBox (dialogOptions makes one of them).
+  // Resolves { response, checkboxChecked } as dialog.showMessageBox does.
+  open(dialog) {
     return new Promise((resolve) => {
       this.lastId += 1;
       this.waiting.push({ dialog: { id: this.lastId, ...dialog }, resolve });
@@ -305,4 +272,4 @@ class DialogQueue {
   }
 }
 
-module.exports = { DialogQueue, canceled, capped, cloneDialog, dialogOptions, removalDialog, settingsDialog, worktreeDialog };
+module.exports = { DialogQueue, canceled, capped, cloneRootDialog, cloneUrlDialog, dialogOptions, removalDialog, settingsDialog, worktreeDialog };

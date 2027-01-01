@@ -104,7 +104,7 @@ function addForm(dialog, task) {
 }
 
 test('the add-worktree form offers it no suggestion, and still fills in a pull request\'s branch', async () => {
-  const dialog = worktreeDialog({ repo: 'repo', name: 'repo', suggestionAgent: 'sample' });
+  const dialog = worktreeDialog({ repo: 'repo', name: 'repo', github: true, suggestionAgent: 'sample' });
   const words = addForm(dialog, { kind: 'text', text: 'Widen' });
   assert.equal(words.field('add-task-hint').textContent, '');
   await words.type('Widen');
@@ -127,7 +127,7 @@ test('the add-worktree form offers it no suggestion, and still fills in a pull r
 
 test('the form discloses the recipient and inputs before Enter or the suggestion button', async () => {
   const issue = { kind: 'issue', number: 20, title: 'Widen' };
-  const form = addForm(worktreeDialog({ repo: 'repo', suggestionAgent: 'codex' }), issue);
+  const form = addForm(worktreeDialog({ repo: 'repo', github: true, suggestionAgent: 'codex' }), issue);
   const hint = form.field('add-suggestion-hint');
   assert.match(hint.textContent, /Codex.*task text.*issue number and title.*up to 15 recent local and remote branch names/);
   assert.match(hint.textContent, /Enter.*Type a branch name/);
@@ -155,7 +155,7 @@ test('the form discloses the recipient and inputs before Enter or the suggestion
 
 test('changing the task during a GitHub lookup cancels the pending suggestion', async () => {
   const lookup = Promise.withResolvers();
-  const form = addForm(worktreeDialog({ repo: 'repo', suggestionAgent: 'codex' }), lookup.promise);
+  const form = addForm(worktreeDialog({ repo: 'repo', github: true, suggestionAgent: 'codex' }), lookup.promise);
   await form.type('#20');
   form.enter();
   await form.type('Something else');
@@ -166,7 +166,7 @@ test('changing the task during a GitHub lookup cancels the pending suggestion', 
 });
 
 test('typing a branch name or using a PR branch skips the naming request', async () => {
-  const dialog = worktreeDialog({ repo: 'repo', suggestionAgent: 'codex' });
+  const dialog = worktreeDialog({ repo: 'repo', github: true, suggestionAgent: 'codex' });
   const task = { kind: 'text', text: 'Widen' };
   const manual = addForm(dialog, task);
   await manual.type(task.text);

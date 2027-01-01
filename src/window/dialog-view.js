@@ -21,8 +21,8 @@ function createDialogView({ views, createView, layout, focused, activeTab, theme
   // Asks as dialog.showMessageBox(win, options) does, and resolves the same: { response,
   // checkboxChecked }. Once the window has gone, there is no one to ask: canceled.
   function messageBox(options) {
-    if (!views().win) return Promise.resolve(canceled(dialogOptions(options)));
-    return dialogs.open(options);
+    const dialog = dialogOptions(options);
+    return views().win ? dialogs.open(dialog) : Promise.resolve(canceled(dialog));
   }
 
   function show(dialog) {
@@ -95,8 +95,8 @@ function createDialogView({ views, createView, layout, focused, activeTab, theme
   // Settings gear before the first dialog appears would otherwise queue a copy behind it.
   // Resolves once the page shows the dialog in front (not when it is answered), so the button
   // that asked can stay pressed until then.
-  function openOnce(options) {
-    if (!dialogs.has((dialog) => dialog.kind === options.kind)) messageBox(options);
+  function openOnce(dialog) {
+    if (!dialogs.has((each) => each.kind === dialog.kind)) dialogs.open(dialog);
     return loading ? loading.promise : Promise.resolve();
   }
 

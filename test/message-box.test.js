@@ -2,7 +2,11 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
 const { setLanguage } = require('../src/i18n');
-const { DialogQueue, canceled, capped, cloneDialog, dialogOptions, removalDialog, settingsDialog, worktreeDialog } = require('../src/window/message-box');
+const { DEFAULTS } = require('../src/config');
+const { DialogQueue, canceled, capped, cloneRootDialog, cloneUrlDialog, dialogOptions, removalDialog, settingsDialog, worktreeDialog } = require('../src/window/message-box');
+
+const settingsOf = (config = {}, options = {}) => settingsDialog({ ...DEFAULTS, unsetApprovals: [], ...config },
+  { extensions: [], appVersion: '0.17.0', canCheckApp: false, systemLanguage: 'en', ...options });
 
 test('dialogOptions fills in what showMessageBox would', () => {
   assert.deepEqual(dialogOptions({ message: 'This is not a git repository.' }), {
@@ -47,41 +51,44 @@ test('dialogOptions finds the cancel button by its label, and drops what does no
 
 test('the queue preserves the configured code-server version', async () => {
   const { queue } = recordedQueue();
-  const settings = queue.open(settingsDialog({ codeServerVersion: '4.139.1' }));
+  const settings = queue.open(settingsOf({ codeServerVersion: '4.139.1' }));
   assert.equal(queue.current.codeServerVersion, '4.139.1');
   queue.answer(queue.current.id, 1);
   await settings;
 });
 
-test('settingsDialog carries agent choices and editor defaults through the queue', () => {
+test('settingsDialog carries agent choices and editor defaults', () => {
   const editorSettings = { 'window.menuBarVisibility': 'compact' };
-  const dialog = settingsDialog({ agents: ['claude', 'codex'], defaultAgent: 'codex', editorSettings });
-  const { editorFields, visualizerVersions, ...options } = settingsDialog(dialog);
+  const { editorFields, visualizerVersions, ...options } = settingsOf({ agents: ['claude', 'codex'], defaultAgent: 'codex', editorSettings });
   assert.equal(visualizerVersions.office, require('../src/harness/visualizers.json').office.version);
-  const release = settingsDialog(settingsDialog({ appVersion: '0.17.0', canCheckApp: true, previewReleases: true }));
-  assert.equal(settingsDialog({ platform: 'darwin' }).platform, 'darwin');
+  const release = settingsOf({ previewReleases: true }, { canCheckApp: true });
+  assert.equal(settingsOf({}, { platform: 'darwin' }).platform, 'darwin');
   assert.equal(release.appVersion, '0.17.0');
   assert.equal(release.canCheckApp, true);
   assert.equal(release.previewReleases, true);
   // The Dashboard's "Change period" opens Settings at its field.
-  assert.deepEqual([settingsDialog({ section: 'general', focus: 'stalledDays', stalledDays: 14 })].map(({ focus, stalledDays }) => [focus, stalledDays]), [['stalledDays', 14]]);
-  assert.equal(settingsDialog({ focus: 'elsewhere' }).focus, undefined);
-  assert.equal(settingsDialog({ outboundRecording: true }).outboundRecording, true);
-  assert.equal(settingsDialog(/** @type {any} */ ({ outboundRecording: 'yes' })).outboundRecording, false);
+  const { section, focus, stalledDays } = settingsOf({ stalledDays: 14 }, { section: 'general', focus: 'stalledDays' });
+  assert.deepEqual([section, focus, stalledDays], ['general', 'stalledDays', 14]);
+  assert.equal(settingsOf({ outboundRecording: true }).outboundRecording, true);
   // The general settings (#484), as the file has them; an empty permission mode stays empty.
-  const general = settingsDialog(settingsDialog({ permissionMode: '', idleSuspendMinutes: 30, locale: 'de', systemLanguage: 'ja', updateCheck: false, extensions: ['acme.tools', 7] }));
+  const general = settingsOf({ permissionMode: '', idleSuspendMinutes: 30, locale: 'de', updateCheck: false }, { systemLanguage: 'ja', extensions: ['acme.tools'] });
   assert.deepEqual([general.permissionMode, general.idleSuspendMinutes, general.locale, general.systemLanguage, general.updateCheck, general.extensions],
     ['', 30, 'de', 'ja', false, ['acme.tools']]);
-  assert.equal(settingsDialog({ idleSuspendMinutes: -1 }).idleSuspendMinutes, 0);
+  assert.equal(settingsOf({ idleSuspendMinutes: -1 }).idleSuspendMinutes, 0);
+  // loadConfig takes these from the file as they are.
+  const odd = settingsOf(/** @type {any} */ ({ permissionMode: null, idleSuspendMinutes: '30', locale: 3, updateCheck: 'no', codeServerVersion: null }));
+  assert.deepEqual([odd.permissionMode, odd.idleSuspendMinutes, odd.locale, odd.updateCheck, odd.codeServerVersion], ['', 0, '3', true, '']);
   // Settings removed in #517 are not passed on, whatever the file still has.
-  const removed = settingsDialog(settingsDialog({ branchAgent: 'codex', harnessRecord: false, visualizer: false, pasteFallback: true, codeServerDir: 'C:\\cs' }));
+  const removed = settingsOf({ branchAgent: 'codex', harnessRecord: false, visualizer: false, pasteFallback: true, codeServerDir: 'C:\\cs' });
   assert.deepEqual(['branchAgent', 'harnessRecord', 'visualizer', 'pasteFallback', 'codeServerDir'].filter((key) => key in removed), []);
   assert.equal(editorFields.find((field) => field.key === 'window.menuBarVisibility').initial, 'classic');
   assert.deepEqual(options, {
     kind: 'settings',
     platform: process.platform,
-    appVersion: '',
+    appVersion: '0.17.0',
+    codeServerVersion: DEFAULTS.codeServerVersion,
     canCheckApp: false,
+    unsetApprovals: [],
     previewReleases: false,
     stalledDays: 7,
     usageFromLogs: false,
@@ -113,8 +120,8 @@ function recordedQueue() {
 
 test('DialogQueue shows one dialog at a time, in order', async () => {
   const { queue, calls } = recordedQueue();
-  const first = queue.open({ message: 'first', buttons: ['Remove', 'Cancel'], checkboxLabel: 'branch', checkboxChecked: true });
-  const second = queue.open({ message: 'second' });
+  const first = queue.open(dialogOptions({ message: 'first', buttons: ['Remove', 'Cancel'], checkboxLabel: 'branch', checkboxChecked: true }));
+  const second = queue.open(dialogOptions({ message: 'second' }));
   assert.deepEqual(calls, ['show first']);
   assert.equal(queue.current.message, 'first');
 
@@ -131,7 +138,7 @@ test('DialogQueue shows one dialog at a time, in order', async () => {
 
 test('DialogQueue drops an answer for another dialog, and cancels on one that is not a button', async () => {
   const { queue } = recordedQueue();
-  const asked = queue.open({ message: 'a', buttons: ['Close', 'Cancel'], defaultId: 0, cancelId: 1 });
+  const asked = queue.open(dialogOptions({ message: 'a', buttons: ['Close', 'Cancel'], defaultId: 0, cancelId: 1 }));
   const { id } = queue.current;
   assert.equal(queue.answer(id + 1, 0), false);
   assert.equal(queue.current.id, id);
@@ -142,8 +149,8 @@ test('DialogQueue drops an answer for another dialog, and cancels on one that is
 
 test('DialogQueue.cancelAll cancels the dialog in front and those waiting', async () => {
   const { queue, calls } = recordedQueue();
-  const first = queue.open({ message: 'first', buttons: ['Remove', 'Cancel'], cancelId: 1, checkboxLabel: 'branch', checkboxChecked: true });
-  const second = queue.open({ message: 'second', buttons: ['OK'] });
+  const first = queue.open(dialogOptions({ message: 'first', buttons: ['Remove', 'Cancel'], cancelId: 1, checkboxLabel: 'branch', checkboxChecked: true }));
+  const second = queue.open(dialogOptions({ message: 'second', buttons: ['OK'] }));
   queue.cancelAll();
   assert.deepEqual(await first, { response: 1, checkboxChecked: true });
   assert.deepEqual(await second, { response: 0, checkboxChecked: false });
@@ -152,14 +159,14 @@ test('DialogQueue.cancelAll cancels the dialog in front and those waiting', asyn
   queue.cancelAll();
   assert.deepEqual(calls, ['show first', 'hide']);
   // The next one shows as usual.
-  queue.open({ message: 'third' });
+  queue.open(dialogOptions({ message: 'third' }));
   assert.deepEqual(calls, ['show first', 'hide', 'show third']);
 });
 
 test('the dialog that adds a worktree waits its turn, and answers 0 once made or 1 when closed', async () => {
   const { queue, calls } = recordedQueue();
-  const message = queue.open({ message: 'first' });
-  const adding = queue.open({ kind: 'worktree', repo: 'C:\\repos\\a', name: 'a' });
+  const message = queue.open(dialogOptions({ message: 'first' }));
+  const adding = queue.open(worktreeDialog({ repo: 'C:\\repos\\a', name: 'a', github: true }));
   assert.equal(queue.has((dialog) => dialog.kind === 'worktree'), true);
   assert.equal(queue.has((dialog) => dialog.message === 'none'), false);
   queue.answer(queue.current.id, 0);
@@ -172,29 +179,23 @@ test('the dialog that adds a worktree waits its turn, and answers 0 once made or
   assert.deepEqual(await adding, { response: 0, checkboxChecked: false });
   assert.equal(queue.has((dialog) => dialog.kind === 'worktree'), false);
 
-  const closed = queue.open({ kind: 'worktree', repo: 'C:\\repos\\a', name: 'a' });
+  const closed = queue.open(worktreeDialog({ repo: 'C:\\repos\\a', name: 'a', github: false }));
   queue.cancelAll();
   assert.deepEqual(await closed, { response: 1, checkboxChecked: false });
   assert.equal(calls.at(-1), 'hide');
 });
 
-test('the dialog that adds a worktree offers issues only for a repository on GitHub', () => {
-  assert.equal(worktreeDialog({ repo: 'C:\\repos\\a', name: 'a' }).github, true);
-  assert.equal(worktreeDialog({ repo: 'C:\\repos\\a', name: 'a', github: true }).github, true);
-  assert.equal(worktreeDialog({ repo: 'C:\\repos\\a', name: 'a', github: false }).github, false);
-});
-
 test('the dialog that asks for the root to clone under waits its turn, with its root and choices', async () => {
   const { queue } = recordedQueue();
-  const message = queue.open({ message: 'first' });
-  const cloning = queue.open({
-    kind: 'clone',
+  const message = queue.open(dialogOptions({ message: 'first' }));
+  const options = {
     url: 'https://github.com/o/app',
     slug: 'o/app',
     place: 'WSL: Ubuntu',
     root: '\\\\wsl.localhost\\Ubuntu\\home\\me\\ghq',
-    choices: [{ root: '\\\\wsl.localhost\\Ubuntu\\home\\me\\src', count: 12 }, { root: 'x', count: '2' }, null],
-  });
+    choices: [{ root: '\\\\wsl.localhost\\Ubuntu\\home\\me\\src', count: 12 }],
+  };
+  const cloning = queue.open(cloneRootDialog(options));
   queue.answer(queue.current.id, 0);
   await message;
   assert.deepEqual(
@@ -202,15 +203,7 @@ test('the dialog that asks for the root to clone under waits its turn, with its 
     {
       id: 0,
       kind: 'clone',
-      url: 'https://github.com/o/app',
-      slug: 'o/app',
-      place: 'WSL: Ubuntu',
-      root: '\\\\wsl.localhost\\Ubuntu\\home\\me\\ghq',
-      choices: [
-        { root: '\\\\wsl.localhost\\Ubuntu\\home\\me\\src', count: 12 },
-        { root: 'x', count: 2 },
-        { root: '', count: 0 },
-      ],
+      ...options,
       buttons: ['Save and clone', 'Cancel'],
       defaultId: 0,
       cancelId: 1,
@@ -221,21 +214,19 @@ test('the dialog that asks for the root to clone under waits its turn, with its 
   assert.equal(queue.has((dialog) => dialog.kind === 'clone'), true);
   queue.cancelAll();
   assert.deepEqual(await cloning, { response: 1, checkboxChecked: false });
-  assert.deepEqual(cloneDialog().choices, []);
 });
 
-test('the clone dialog by URL offers the places by their labels, and keeps nothing of a repository', () => {
-  assert.deepEqual(cloneDialog({ mode: 'url', places: ['Windows', 'WSL: Ubuntu', 3], url: 'x', root: 'y' }), {
+test('the clone dialog by URL offers the places by their labels', () => {
+  assert.deepEqual(cloneUrlDialog(['Windows', 'WSL: Ubuntu']), {
     kind: 'clone',
     mode: 'url',
-    places: ['Windows', 'WSL: Ubuntu', '3'],
+    places: ['Windows', 'WSL: Ubuntu'],
     buttons: ['Clone', 'Cancel'],
     defaultId: 0,
     cancelId: 1,
     checkboxLabel: '',
     checkboxChecked: false,
   });
-  assert.deepEqual(cloneDialog({ mode: 'url' }).places, []);
 });
 
 test('canceled answers with the cancel button and the checkbox as it was', () => {
@@ -373,13 +364,13 @@ test('in Japanese, the dialogs say what they said before the UI was in English',
 });
 
 test('only account-enabled dialogs expose account names and the selected branch suggestion account', () => {
-  assert.equal(Object.hasOwn(settingsDialog(), 'accountProfiles'), false);
-  assert.equal(Object.hasOwn(worktreeDialog(), 'accountLabel'), false);
+  const worktree = { repo: 'repo', name: 'repo', github: true };
+  assert.equal(Object.hasOwn(settingsOf(), 'accountProfiles'), false);
+  assert.equal(Object.hasOwn(worktreeDialog(worktree), 'accountLabel'), false);
   const profile = { id: 'a', name: 'Office', agent: 'codex' };
-  const settings = settingsDialog({ platform: 'win32', accountProfiles: [{ ...profile, unrelated: 'private' }] });
-  assert.equal(Object.hasOwn(settingsDialog({ ...settings, platform: 'darwin' }), 'accountProfiles'), false);
-  assert.deepEqual(settingsDialog(settings).accountProfiles, [profile]);
-  assert.deepEqual(settingsDialog({ platform: 'win32', accountProfiles: [] }).accountProfiles, []);
-  const worktree = worktreeDialog({ repo: 'repo', accountLabel: 'Codex · Office' });
-  assert.equal(worktreeDialog(worktree).accountLabel, 'Codex · Office');
+  const accountProfiles = [{ ...profile, unrelated: 'private' }];
+  assert.equal(Object.hasOwn(settingsOf({}, { platform: 'darwin', accountProfiles }), 'accountProfiles'), false);
+  assert.deepEqual(settingsOf({}, { platform: 'win32', accountProfiles }).accountProfiles, [profile]);
+  assert.deepEqual(settingsOf({}, { platform: 'win32', accountProfiles: [] }).accountProfiles, []);
+  assert.equal(worktreeDialog({ ...worktree, accountLabel: 'Codex · Office' }).accountLabel, 'Codex · Office');
 });
