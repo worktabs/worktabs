@@ -11,7 +11,7 @@ const { sleep, within } = require('../util');
 const { openedChatFile } = require('./chat-file-links');
 const { PANEL_WIDTHS_SCRIPT } = require('./panel-widths');
 const { createReviewView } = require('./review-view');
-const { SECONDARY_VIEW_SCRIPT, ensureAgentChat, firstAnswer, secondaryView } = require('./secondary-sidebar');
+const { AGENT_CHAT_VIEWS, SECONDARY_VIEW_SCRIPT, ensureAgentChat, firstAnswer, secondaryView } = require('./secondary-sidebar');
 
 // Run in a tab's page: whether the chat is all the workbench shows, and how far the chat is from
 // each edge of the page, in CSS pixels. The Settings modal is an editor part too, but not the one
@@ -99,20 +99,35 @@ const COVER_LIMIT_MS = 15000;
 // Claude Code opens its chat by itself soon after it first starts in a folder.
 const OWN_CHAT_MS = 15000;
 
-// Run in a tab's page: resolves true once the secondary side bar has stayed open for longer than VS
-// Code takes to close it, or false after `limit`.
-function chatStaysScript(limit) {
+// During startup the agent can open the bar before VS Code identifies its view.
+function chatStaysScript(startupRemainingMs) {
   return `new Promise((resolve) => {
-  const end = Date.now() + ${limit};
-  let since = null;
-  const check = () => {
-    const now = Date.now();
-    const shown = Boolean(document.querySelector('.monaco-workbench .part.auxiliarybar')?.checkVisibility());
-    since = shown ? since ?? now : null;
-    if (shown && now - since >= 300) resolve(true);
-    else if (now > end) resolve(false);
-    else setTimeout(check, 50);
+  const end = Date.now() + ${startupRemainingMs};
+  const bar = document.querySelector('.monaco-workbench .part.auxiliarybar');
+  if (!bar) return resolve(false);
+  const shown = () => bar.checkVisibility() && (Date.now() < end || ${JSON.stringify(AGENT_CHAT_VIEWS)}.includes(${SECONDARY_VIEW_SCRIPT}));
+  let timer;
+  const finish = (seen) => {
+    clearTimeout(timer);
+    sizes.disconnect();
+    changes.disconnect();
+    delete window.worktabsStopOwnChat;
+    resolve(seen);
   };
+  const check = () => {
+    if (!shown()) {
+      clearTimeout(timer);
+      timer = null;
+    } else timer ??= setTimeout(() => {
+      timer = null;
+      if (shown()) finish(true);
+    }, 300);
+  };
+  const sizes = new ResizeObserver(check);
+  const changes = new MutationObserver(check);
+  sizes.observe(bar);
+  changes.observe(bar, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
+  window.worktabsStopOwnChat = () => finish(false);
   check();
 })`;
 }
@@ -176,7 +191,7 @@ function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, se
   const stateOf = (tab) => {
     if (!states.has(tab)) {
       states.set(tab, { request: 0, queue: Promise.resolve(), maximized: false, sidebar: null, css: null,
-        aside: false, ready: Promise.resolve(), supersede: () => {}, covers: new Set(), side: false, review: 'maybe' });
+        aside: false, ready: Promise.resolve(), supersede: () => {}, covers: new Set(), side: false, startingUntil: 0, stopOwnChat: null, review: 'maybe' });
     }
     return states.get(tab);
   };
@@ -256,14 +271,23 @@ function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, se
   }
 
   // Beside another tab's chat, a tab hides its own, and has it back afterwards if it was open.
-  async function sideChat(tab, state, current) {
+  async function sideChat(tab, state, current, fromWatcher = false) {
     const hidden = roleOf(tab) === 'code';
     if (!canEnter(tab) || (!hidden && !state.side)) return;
+    const view = await secondaryView(() => tab.view.webContents.executeJavaScript(SECONDARY_VIEW_SCRIPT));
+    if (!current()) return;
+    if (fromWatcher && (view === 'hidden' || (Date.now() >= state.startingUntil && !AGENT_CHAT_VIEWS.includes(view)))) return;
     state.side = true;
     // With or without its chat, Review is another layout, which the tab enters again.
     if (state.review === 'shown') state.review = 'maybe';
-    const view = await secondaryView(() => tab.view.webContents.executeJavaScript(SECONDARY_VIEW_SCRIPT));
-    if (!current() || !(await callHelper(tab.id, '/side-chat', { hidden, open: view !== 'hidden' })) || hidden) return;
+    if (!(await callHelper(tab.id, '/side-chat', { hidden, open: view !== 'hidden' }))) {
+      state.stopOwnChat?.();
+      return;
+    }
+    if (hidden) {
+      if (current() && !state.stopOwnChat) void hideOwnChat(tab, state).catch(() => {});
+      return;
+    }
     state.side = false;
     // It was not put there while it was hidden, on a new port.
     await showAgentChat(tab);
@@ -420,6 +444,7 @@ function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, se
     if (state) {
       state.supersede();
       uncoverStart(state);
+      state.stopOwnChat?.();
       states.delete(tab);
     }
     if (!tab.immersive) return false;
@@ -448,17 +473,22 @@ function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, se
   async function follow(tab, start) {
     await followChoice(tab, start);
     openLinked(tab);
-    void hideOwnChat(tab).catch(() => {});
   }
 
-  // A new worktree's agent can open its chat at any moment around the tab hiding it, so the tab
-  // hides it for as long as that can happen.
-  async function hideOwnChat(tab) {
-    const state = states.get(tab);
-    const end = Date.now() + OWN_CHAT_MS;
-    const beside = () => Date.now() < end && states.get(tab) === state && roleOf(tab) === 'code';
-    while (beside() && await tab.view.webContents.executeJavaScript(chatStaysScript(end - Date.now()))) {
-      if (beside()) await request(tab, sideChat, { supersede: false });
+  async function hideOwnChat(tab, state) {
+    const contents = tab.view.webContents;
+    const stop = () => {
+      state.stopOwnChat = null;
+      if (!contents.isDestroyed()) void contents.executeJavaScript('window.worktabsStopOwnChat?.()').catch(() => {});
+    };
+    state.stopOwnChat = stop;
+    const beside = () => state.stopOwnChat === stop && roleOf(tab) === 'code' && canEnter(tab);
+    try {
+      while (beside() && await contents.executeJavaScript(chatStaysScript(Math.max(0, state.startingUntil - Date.now())))) {
+        if (beside()) await request(tab, (tab, state, current) => sideChat(tab, state, () => current() && beside(), true), { supersede: false });
+      }
+    } finally {
+      if (state.stopOwnChat === stop) state.stopOwnChat = null;
     }
   }
 
@@ -467,7 +497,10 @@ function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, se
     const asked = state.request;
     const current = () => states.get(tab) === state;
     // It starts without its chat then (main.js).
-    if (roleOf(tab) === 'code') state.side = true;
+    if (roleOf(tab) === 'code') {
+      state.side = true;
+      state.startingUntil = Date.now() + OWN_CHAT_MS;
+    }
     state.ready = resume(tab).catch(() => {}).then(() => new Promise((sized) => {
       if (!current()) return sized(undefined);
       Promise.resolve().then(() => start(() => sized(undefined))).then(sized, sized);
@@ -486,6 +519,7 @@ function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, se
   function paired(list) {
     for (const tab of list) {
       const state = stateOf(tab);
+      if (roleOf(tab) !== 'code') state.stopOwnChat?.();
       if (roleOf(tab) === 'chat') state.aside = false;
       if (viewOf(tab) !== 'chat') uncoverStart(state);
       if (canEnter(tab) && !state.aside) void take(tab, { quiet: true }).catch(() => {});

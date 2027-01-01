@@ -17,7 +17,7 @@ Settings and extension management follow the Worktabs UI language, including act
 
 1. In **Settings > Agents**, select **Antigravity**. To open it in new local tabs, select it as the default agent.
 2. Choose **Save**. Check the **Google Antigravity** row in **Extensions and updates** to follow the Open VSX installation.
-3. Open a local tab. If another agent opens, select **Antigravity** in VS Code's Activity Bar.
+3. Open a local tab. If another agent opens, select **Antigravity** in the secondary side bar alongside the other agents. In a narrow side bar, open **…** to see the other tabs.
 4. Sign in through Google's panel. The extension installs and starts its own `agy` server.
 
 Finish setup before you add a worktree with a task. If Worktabs cannot confirm the draft, choose **Copy task** and paste it into a new chat.

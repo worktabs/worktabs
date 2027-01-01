@@ -1,11 +1,6 @@
-// Google contributes its one chat to the primary side bar. Move the view itself so that
-// Chat and Review can use VS Code's secondary side bar without opening a second session.
 async function showAntigravityChat(vscode, { activate = false } = {}) {
   const extension = vscode.extensions.getExtension('google.google-antigravity');
   if (!extension) throw new Error('Antigravity is unavailable');
-  await vscode.commands.executeCommand('vscode.moveViews', {
-    viewIds: ['antigravity.panel'], destinationId: 'workbench.view.extension.worktabs-antigravity',
-  });
   await vscode.commands.executeCommand('antigravity.panel.focus', { preserveFocus: true });
   if (activate) await extension.activate();
 }
