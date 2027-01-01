@@ -114,10 +114,11 @@ function usageScanner(onLine) {
 
 // Posts to a route of the app's hook server (WORKTABS_HOOK_URL is its /hook), with the same
 // headers the http hooks send. Resolves however it goes, with what `read` makes of the answer or
-// null: the app being down must never fail or delay the session.
+// null: the app being down must never fail or delay the session. An answer that breaks off has no
+// 'end', and the request may have no error.
 /** @param {string} route @param {Buffer} body @param {string | undefined} procId @param {Record<string, string>} [headers]
  *  @param {(res: http.IncomingMessage, resolve: (value?: any) => void) => void} [read] @returns {Promise<any>} */
-function post(route, body, procId, headers = {}, read = (res, resolve) => { res.resume(); res.on('end', resolve); }) {
+function post(route, body, procId, headers = {}, read = (res, resolve) => { res.resume(); res.on('close', resolve); }) {
   return new Promise((resolve) => {
     let url;
     try {

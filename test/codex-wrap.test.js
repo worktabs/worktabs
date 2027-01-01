@@ -9,8 +9,10 @@ const { agentToken, eventQueue, jsonScanner, run } = require('../src/codex/codex
 const { keyEnv, launchArgs, tokenEnv } = require('../src/mcp/agent-tokens');
 const { HookServer } = require('../src/conversations/hooks');
 const { localFiles } = require('../src/code-server/code-server-launch');
+const { within } = require('../src/util');
 const { tempDir } = require('./support');
 const { ERROR, MESSAGES, OUTPUT } = require('./codex-wrap-fixture');
+const { BREAKS, breakingServer } = require('./wrap-fixture');
 
 test('the Codex scanner handles byte splits, CRLF, malformed and oversized lines', () => {
   const messages = [];
@@ -113,6 +115,12 @@ test('the Codex event queue keeps closure, deletion, restore failures and quota 
   assert.deepEqual(sent, events);
 });
 
+function setEnvForTest(t, vars) {
+  const saved = Object.keys(vars).map((key) => [key, process.env[key]]);
+  t.after(() => { for (const [key, value] of saved) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
+  Object.assign(process.env, vars);
+}
+
 function fixture(t) {
   const dir = tempDir(t);
   const args = ['space here', 'quote"here', '日本語', 'C:\\path with spaces\\', ''];
@@ -141,6 +149,21 @@ test('the Codex node proxy preserves arguments, decisions, output, stderr and ex
   assert.equal(events[0].title, '日本語');
 });
 
+for (const [how, breakOff] of Object.entries(BREAKS)) {
+  test(`the Codex wrapper sends the next events after an answer that ${how} in its body`, { timeout: 15000 }, async (t) => {
+    const f = fixture(t);
+    const server = await breakingServer(t, breakOff);
+    const input = new PassThrough();
+    setEnvForTest(t, { WORKTABS_HOOK_URL: server.url, WORKTABS_HOOK_TOKEN: server.token, WORKTABS_TAB_ID: 'tab' });
+    const done = run({ binary: process.execPath, args: f.args, input, output: new PassThrough().resume(), error: new PassThrough().resume() });
+    input.write(`${f.input}\n`);
+    assert.equal(await within(done, 8000, 'still waiting for the answer'), 7);
+    input.destroy();
+    assert.deepEqual(server.events.filter((e) => e.threadId).map((e) => e.state), ['idle', 'working', 'waiting', 'working', 'done']);
+    assert.equal(server.events.at(-1).type, 'codex-usage');
+  });
+}
+
 // Writes its arguments and the token variable it got, as JSON.
 const ENV_CHILD = `process.stdout.write(JSON.stringify({ args: process.argv.slice(2), token: process.env[${JSON.stringify(tokenEnv)}] || '-',
   keys: [process.env[${JSON.stringify(keyEnv.claude)}] || '-', process.env[${JSON.stringify(keyEnv.codex)}] || '-'] }));`;
@@ -157,10 +180,7 @@ test('the app-server gets its local MCP token before the subcommand, only in its
     let out = '';
     output.setEncoding('utf8').on('data', (text) => { out += text; });
     // A token Codex would inherit from another session must not reach it, nor either key.
-    const names = [tokenEnv, keyEnv.claude, keyEnv.codex];
-    const saved = names.map(name => process.env[name]);
-    Object.assign(process.env, { [tokenEnv]: 'cd'.repeat(32), [keyEnv.claude]: 'claude-key', [keyEnv.codex]: 'codex-key' });
-    t.after(() => names.forEach((name, n) => { if (saved[n] === undefined) delete process.env[name]; else process.env[name] = saved[n]; }));
+    setEnvForTest(t, { [tokenEnv]: 'cd'.repeat(32), [keyEnv.claude]: 'claude-key', [keyEnv.codex]: 'codex-key' });
     const done = run({ binary: process.execPath, args: [script, ...args], input, output, error: new PassThrough(), send: async () => {}, procId: '77', token });
     // Closing the input would stop the app-server before it writes.
     await done;
@@ -189,9 +209,7 @@ test('the Codex wrapper asks the hook server for its token with the tab and proc
     issue: (...args) => { calls.push(['issue', ...args]); return { token: 'ab'.repeat(32), args: ['-c', 'x="1 2"'] }; },
     release: (...args) => calls.push(['release', ...args]),
   };
-  const saved = { ...process.env };
-  t.after(() => { for (const key of ['WORKTABS_HOOK_URL', 'WORKTABS_HOOK_TOKEN', 'WORKTABS_TAB_ID', keyEnv.codex]) if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key]; });
-  Object.assign(process.env, { WORKTABS_HOOK_URL: server.url, WORKTABS_HOOK_TOKEN: server.token, WORKTABS_TAB_ID: 'tab', [keyEnv.codex]: 'codex-key' });
+  setEnvForTest(t, { WORKTABS_HOOK_URL: server.url, WORKTABS_HOOK_TOKEN: server.token, WORKTABS_TAB_ID: 'tab', [keyEnv.codex]: 'codex-key' });
   assert.deepEqual(await agentToken('55'), { token: 'ab'.repeat(32), args: ['-c', 'x="1 2"'] });
   assert.equal(await agentToken('55', 'agent-token/release'), null);
   // With Codex's own key, which proves which agent asks, and from this machine: no WSL relay.

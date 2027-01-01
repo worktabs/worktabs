@@ -3,6 +3,7 @@
 // they take the same command line, so they are held to the same run here.
 const { spawn } = require('child_process');
 const fs = require('fs');
+const http = require('http');
 const path = require('path');
 const { keyEnv, launchArgs, tokenEnv } = require('../src/mcp/agent-tokens');
 
@@ -122,7 +123,30 @@ function serveAgentToken(server, { on = true } = {}) {
   return calls;
 }
 
+// After a part of the body, the connection closes, or it stays open and nothing more comes.
+const BREAKS = { 'is cut': (res) => res.socket.end(), stops: () => {} };
+// Stands in for the app's hook server. Only its answer to the first event breaks off, and it gives
+// the wrapper no MCP token.
+async function breakingServer(t, breakOff) {
+  const events = [];
+  const server = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    if (req.url.startsWith('/agent-token')) return res.end();
+    events.push(JSON.parse(body));
+    if (events.length > 1) return res.end();
+    res.writeHead(200, { 'Content-Length': 10 });
+    res.write('x');
+    breakOff(res);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const { port } = /** @type {import('net').AddressInfo} */ (server.address());
+  return { url: `http://127.0.0.1:${port}/hook`, token: 'hook-token', events };
+}
+
 module.exports = {
+  BREAKS, breakingServer,
   MCP_ARGS, MCP_KEYS, MCP_TOKEN, keyEnv, serveAgentToken, tokenEnv,
   CHILD, EXPECTED_CODE, EXPECTED_ERR, EXPECTED_OUT, FIRST, REORDERED, REST, USAGE, runWrapper, settingsCases, writeChild,
 };

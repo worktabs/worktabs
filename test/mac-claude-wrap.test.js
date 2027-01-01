@@ -8,7 +8,7 @@ const test = require('node:test');
 const { HookServer } = require('../src/conversations/hooks');
 const { installWrapper, shellQuote, usageScanner, wrapperScript } = require('../src/agents/mac-claude-wrap');
 const { tempDir } = require('./support');
-const { EXPECTED_CODE, EXPECTED_ERR, EXPECTED_OUT, MCP_ARGS, MCP_KEYS, MCP_TOKEN, keyEnv, REORDERED, USAGE, runWrapper, serveAgentToken, settingsCases, tokenEnv,
+const { BREAKS, breakingServer, EXPECTED_CODE, EXPECTED_ERR, EXPECTED_OUT, MCP_ARGS, MCP_KEYS, MCP_TOKEN, keyEnv, REORDERED, USAGE, runWrapper, serveAgentToken, settingsCases, tokenEnv,
   writeChild } = require('./wrap-fixture');
 
 // The script is sh, and the program runs on whatever node started the test.
@@ -74,6 +74,18 @@ test('the wrapper passes claude\'s output through as it comes, and posts the rat
   assert.deepEqual(usage, [JSON.parse(USAGE), JSON.parse(REORDERED)]);
   assert.deepEqual(hooks, []);
 });
+
+for (const [how, breakOff] of Object.entries(BREAKS)) {
+  test(`the wrapper sends the next usage events after an answer that ${how} in its body`, { skip, timeout: 60000 }, async (t) => {
+    const dir = tempDir(t);
+    const wrapper = installWrapper({ dir, exe: process.execPath });
+    const server = await breakingServer(t, breakOff);
+    const { code } = await runWrapper(wrapper, writeChild(dir), wrapperEnv(server));
+    assert.equal(code, EXPECTED_CODE);
+    // The wrapper also posts a line that only contains a rate_limit_event; the app drops it.
+    assert.deepEqual(server.events.map((e) => e.type), ['other', 'rate_limit_event', 'rate_limit_event']);
+  });
+}
 
 test('the wrapper puts the app\'s settings before claude\'s arguments, and names itself in claude\'s environment', { skip, timeout: 30000 }, async (t) => {
   const dir = tempDir(t);
