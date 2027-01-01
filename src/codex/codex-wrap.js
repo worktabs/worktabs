@@ -68,10 +68,10 @@ const KEY_ENV = 'WORKTABS_CODEX_MCP_KEY';
 const KEY_ENVS = ['WORKTABS_CLAUDE_MCP_KEY', KEY_ENV];
 
 // Posts to a route of the app's hook server. Resolves however it goes, with what `read` makes of
-// the answer or null.
+// the answer or null. An answer that breaks off has no 'end', and the request may have no error.
 /** @param {string} route @param {object} body @param {string} procId @param {Record<string, string>} [headers]
  *  @param {(res: http.IncomingMessage, resolve: (value?: any) => void) => void} [read] @returns {Promise<any>} */
-function post(route, body, procId, headers = {}, read = (res, resolve) => { res.resume(); res.on('end', resolve); }) {
+function post(route, body, procId, headers = {}, read = (res, resolve) => { res.resume(); res.on('close', resolve); }) {
   const { WORKTABS_HOOK_URL: url, WORKTABS_HOOK_TOKEN: token, WORKTABS_TAB_ID: tab } = process.env;
   if (!url || !token || !tab) return Promise.resolve(null);
   return new Promise((resolve) => {
