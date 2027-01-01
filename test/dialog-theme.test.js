@@ -3,15 +3,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-const { Document } = require('./support/sidebar-dom');
+const { pageDocument } = require('./support/sidebar-dom');
 
 test('dialogs follow the system until ready and use the themes sent with each prompt and update', async () => {
   const directory = path.join(__dirname, '..', 'src', 'dialog');
   const html = fs.readFileSync(path.join(directory, 'index.html'), 'utf8');
-  const document = new Document();
-  for (const [, tag, id] of html.matchAll(/<(\w+)[^>]* id="([^"]+)"/g)) {
-    document.createElement(tag).setAttribute('id', id);
-  }
+  const document = pageDocument('dialog');
   const ready = Promise.withResolvers();
   let show, updateTheme, change;
   const media = {

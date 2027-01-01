@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { inZone } = require('./support');
-const { Document } = require('./support/sidebar-dom');
+const { pageDocument } = require('./support/sidebar-dom');
 const { t } = require('../src/i18n');
 const usageModel = require('../src/harness-view/usage-model');
 const timeModel = require('../src/harness-view/time-model');
@@ -253,42 +253,17 @@ test('models take two shades of their provider at most, grouped by provider', ()
 });
 
 function panel({ storage = new Map(), names = {} } = {}) {
-  const document = new Document();
-  const add = (parent, tag, id, attrs = {}) => {
-    const node = document.createElement(tag);
-    if (id) node.setAttribute('id', id);
-    for (const [name, value] of Object.entries(attrs)) {
-      if (name === 'value') node.value = value;
-      else node.setAttribute(name, value);
-    }
-    parent.append(node);
-    return node;
-  };
-  const overview = add(document.body, 'div', 'overview');
-  const scope = add(overview, 'div', 'overview-scope');
-  for (const value of ['all', 'repo', 'worktree']) {
-    const button = add(scope, 'button', null, { value, 'aria-pressed': String(value === 'all') });
-    // overview.js marks the chosen scope.
+  const document = pageDocument('harness-view');
+  const $ = (id) => document.getElementById(id);
+  $('overview').hidden = false;
+  const scope = $('overview-scope');
+  // overview.js marks the chosen scope.
+  for (const button of scope.children) {
     button.addEventListener('click', () => {
       for (const other of scope.children) other.setAttribute('aria-pressed', String(other === button));
     });
   }
-  const column = add(overview, 'div', 'usage');
-  const views = add(column, 'div', 'usage-views');
-  for (const value of ['usage', 'time', 'pulls']) add(views, 'button', null, { value, 'aria-pressed': String(value === 'usage') });
-  add(column, 'div', 'usage-status');
-  add(add(column, 'section', 'usage-consent'), 'button', 'usage-settings');
-  const parts = { usage: add(column, 'div', null, { 'data-view': 'usage' }), time: add(column, 'div', null, { 'data-view': 'time' }),
-    pulls: add(column, 'div', null, { 'data-view': 'pulls' }) };
-  for (const id of ['usage-body', 'usage-tiles', 'usage-legend', 'usage-chart', 'usage-chart-title', 'usage-models-title',
-    'usage-repos-title', 'usage-models', 'usage-repos']) add(parts.usage, 'div', id);
-  for (const id of ['time-body', 'time-tiles', 'time-legend', 'time-chart', 'time-chart-title', 'time-repos-title', 'time-repos']) add(parts.time, 'div', id);
-  for (const id of ['pull-status', 'pull-status-text', 'pull-refresh', 'pull-body', 'pull-tiles', 'pull-chart-card', 'pull-chart-title', 'pull-legend',
-    'pull-chart', 'pull-list-title', 'pull-list', 'pull-more', 'pull-repos-title', 'pull-repos']) add(parts.pulls, id.endsWith('refresh') || id.endsWith('more') ? 'button' : 'div', id);
-  const period = add(overview, 'div', 'usage-period');
-  for (const value of ['daily', 'monthly']) add(period, 'button', null, { value, 'aria-pressed': String(value === 'daily') });
-  const breakdown = add(overview, 'div', 'usage-breakdown');
-  for (const value of ['type', 'model', 'repo']) add(breakdown, 'button', null, { value, 'aria-pressed': String(value === 'type') });
+  const parts = Object.fromEntries(['usage', 'time', 'pulls'].map((name) => [name, $('usage').querySelector(`[data-view=${name}]`)]));
   let requests = 0;
   let clock;
   const sent = [];
@@ -301,8 +276,7 @@ function panel({ storage = new Map(), names = {} } = {}) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/harness-view', file), 'utf8'), context, { filename: file });
   }
   const view = context.createUsagePanel(() => requests++, (message) => sent.push({ ...message }));
-  const $ = (id) => document.getElementById(id);
-  return { view, document, $, scope, period, breakdown, views, parts, storage, sent, requests: () => requests, clock: () => clock };
+  return { view, document, $, scope, period: $('usage-period'), breakdown: $('usage-breakdown'), views: $('usage-views'), parts, storage, sent, requests: () => requests, clock: () => clock };
 }
 
 test('Usage and PRs link to Settings while log collection is off and Time remains available', () => {
@@ -619,6 +593,7 @@ test('the PR view lists the PRs, opens one, asks GitHub again, and shows what gh
   assert.deepEqual(sent.at(-1), { type: 'usage-pull', key: 'app#12' });
   assert.equal($('pull-more').hidden, true);
   assert.equal($('pull-chart-card').hidden, true);
+  assert.equal($('pull-status').hidden, false);
   assert.match($('pull-status-text').textContent, /^gh is not signed in for lib\. Their tokens count as not in a merged PR\. Merged PRs as of /);
   $('pull-refresh').click();
   assert.deepEqual(sent.at(-1), { type: 'usage-pulls' });
@@ -635,6 +610,7 @@ test('the PR view lists the PRs, opens one, asks GitHub again, and shows what gh
   const many = Array.from({ length: 12 }, (_, i) => ({ key: `k${i}`, repo: 0, number: i + 100, title: `PR ${i}`, merged: '2026-12-15' }));
   view.update({ ...data, pulls: { ...pulls, list: many, rows: many.map((_, i) => ['2026-12-15', 0, 3, i, 1000 + i]) } });
   assert.equal($('pull-list').children.length, 10);
+  assert.equal($('pull-more').hidden, false);
   assert.equal($('pull-more').textContent, 'Show all 12');
   $('pull-more').click();
   assert.equal($('pull-list').children.length, 12);

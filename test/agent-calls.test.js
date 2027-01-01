@@ -12,7 +12,7 @@ const wsl = require('../src/wsl/wsl');
 const worktrees = require('../src/repos/worktrees');
 const agentCli = require('../src/agents/agent-cli');
 const { tempDir } = require('./support');
-const { makeDocument } = require('./support/sidebar-dom');
+const { Document } = require('./support/sidebar-dom');
 const { textElementFor } = require('../src/text-element');
 
 // The modules below take these as they load, so the fakes go in first. Nothing here runs git,
@@ -269,7 +269,7 @@ test('a scheduled refresh reads the agents turned on in their order, and records
 
 // What the footer shows, one line per agent: its icon, heading, status and rows.
 function shownBy(state) {
-  const document = makeDocument();
+  const document = new Document();
   const element = document.createElement('footer');
   const el = textElementFor(document);
   const t = (key, params = {}) => key.replace(/\{(\w+)\}/g, (_, name) => params[name]);

@@ -980,6 +980,25 @@ test('cloning and adding a worktree reveal only their own section and refresh ex
   assert.deepEqual(reads, [api, tool, api]);
 });
 
+test('a page that is being left draws no answer that arrives later', async () => {
+  const tool = 'C:\\ghq\\github.com\\acme\\tool';
+  for (const left of [false, true]) {
+    let answer;
+    const host = new Proxy({
+      getState: async () => ({ tabs: [{ id: 'tab', folder: tool, repo: tool, branch: 'main', server: 'running', agent: null, conversations: [] }], removing: [], repoUsed: {}, usage: [] }),
+      getRepos: async () => ({ seq: 1, reading: false, repos: [{ path: tool, name: 'tool', owner: 'acme', git: true, sources: ['ghq'] }] }),
+      getWorktrees: () => new Promise((resolve) => { answer = resolve; }),
+      github: async () => null,
+    }, { get: (target, key) => target[key] || (() => {}) });
+    const { document, window } = await loadSidebar({ host });
+    await new Promise((resolve) => setImmediate(resolve));
+    if (left) window.dispatchEvent({ type: 'beforeunload' });
+    answer([{ path: tool, branch: 'main', main: true }, { path: `${tool}-topic`, branch: 'topic' }]);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(document.querySelectorAll('#open-tree .row.worktree').some((row) => row.dataset.folder === `${tool}-topic`), !left);
+  }
+});
+
 test('ending a search on an open tab unfolds the rows above it, which the filter had opened up', async (t) => {
   const tool = 'C:\\ghq\\github.com\\acme\\tool';
   const tab = { id: 'tab', folder: tool, repo: tool, branch: 'main', server: 'running', agent: null, conversations: [] };

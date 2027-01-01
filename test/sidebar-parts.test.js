@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { Document, makeDocument } = require('./support/sidebar-dom');
+const { Document, pageDocument } = require('./support/sidebar-dom');
 const { textElementFor } = require('../src/text-element');
 const { PROGRESS_CYCLE_MS, createUpdateCard } = require('../src/sidebar/update-card');
 const { createAppUpdateCard } = require('../src/sidebar/app-update-card');
@@ -432,7 +432,7 @@ test('icons are 16px line drawings, logos fill a 24px box, and every icon the pa
 });
 
 test('the section of the repositories not cloned lists them under their owners, and clones from a row', () => {
-  const document = makeDocument();
+  const document = pageDocument('sidebar');
   const { el, icon } = dom();
   const logo = (name) => el('span', `logo ${name}`);
   const rowButton = (name, title, onClick) => {
@@ -458,6 +458,7 @@ test('the section of the repositories not cloned lists them under their owners, 
     visibilities: { public: { label: 'Public' }, private: { icon: 'lock', label: 'Private' } }, t,
   });
   section.render();
+  assert.equal(document.getElementById('uncloned-toggle').getAttribute('aria-expanded'), 'true');
   const tree = document.getElementById('uncloned-tree');
   const rows = tree.children;
   assert.deepEqual(rows.map((row) => row.className), ['row repo owner', 'row uncloned', 'row repo owner', 'row uncloned removing']);

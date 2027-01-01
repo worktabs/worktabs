@@ -3,7 +3,7 @@ const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { Document, makeLocalStorage } = require('./support/sidebar-dom');
+const { makeLocalStorage, pageDocument } = require('./support/sidebar-dom');
 const { t } = require('../src/i18n');
 const { activityText } = require('../src/sidebar/time');
 const activityAxis = require('../src/harness-view/timeline');
@@ -114,31 +114,10 @@ test('tick labels thin out to the same round times and never cross the ends or N
 });
 
 function fixture(DateClass = Date, stored = {}) {
-  const document = new Document();
-  const add = (id) => {
-    const node = document.createElement('div');
-    node.setAttribute('id', 'overview' + (id ? '-' + id : ''));
-    document.body.append(node);
-    return node;
-  };
-  for (const id of ['', 'summary', 'error', 'empty', 'ticks', 'axis', 'legend']) add(id);
-  const periods = document.createElement('div');
-  periods.setAttribute('id', 'activity-period');
-  document.body.append(periods);
-  for (const value of ['30m', '2h', '8h', '24h']) {
-    const button = document.createElement('button');
-    button.value = value;
-    periods.append(button);
-  }
-  const list = add('list');
-  const scope = add('scope');
-  const target = add('target');
-  target.selectedOptions = [];
-  for (const value of ['all', 'repo', 'worktree']) {
-    const button = document.createElement('button');
-    button.value = value;
-    scope.append(button);
-  }
+  const document = pageDocument('harness-view');
+  const byId = (id) => document.getElementById(id);
+  byId('overview-target').selectedOptions = [];
+  byId('overview').hidden = false;
   const opened = [];
   const dismissed = [];
   let clock, observer, resized;
@@ -165,7 +144,7 @@ function fixture(DateClass = Date, stored = {}) {
   }
   const view = context.createSessionList((key) => opened.push(key), (key) => dismissed.push(key));
   const show = (count = running.size) => observer([...running].slice(0, count).map((target) => ({ target, isIntersecting: true })));
-  return { document, list, scope, periods, createScopeControls: context.createScopeControls, opened, dismissed, view, show, localStorage, clock: () => clock, resize: () => resized() };
+  return { document, list: byId('overview-list'), scope: byId('overview-scope'), periods: byId('activity-period'), createScopeControls: context.createScopeControls, opened, dismissed, view, show, localStorage, clock: () => clock, resize: () => resized() };
 }
 
 const prompt = Date.now();

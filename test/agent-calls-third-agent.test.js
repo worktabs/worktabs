@@ -19,7 +19,7 @@ const { worktreeDialog } = require('../src/window/message-box');
 const { translator } = require('../src/i18n/translate');
 const { AGENT_NAMES } = require('../src/agents/agent-names');
 const { formKey } = require('../src/dialog/keys');
-const { Document } = require('./support/sidebar-dom');
+const { pageDocument } = require('./support/sidebar-dom');
 const { tempDir } = require('./support');
 const { addSampleAgent } = require('./support/sample-agent');
 
@@ -79,13 +79,7 @@ test('it has no command line: nothing is looked up or run, and a branch name is 
 // The add-worktree form as its page runs it, over a fake document. `task` is what the main
 // process reads in the task field.
 function addForm(dialog, task) {
-  const document = new Document();
-  for (const id of ['add', 'add-repo', 'add-task-label', 'add-task', 'add-task-hint', 'add-suggestion-hint', 'add-branch', 'add-branch-hint',
-    'add-suggest', 'add-create', 'add-cancel', 'worktree-account']) {
-    const element = document.createElement('div');
-    element.setAttribute('id', id);
-    document.body.append(element);
-  }
+  const document = pageDocument('dialog');
   const asked = [];
   const created = [];
   const context = vm.createContext({

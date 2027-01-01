@@ -6,7 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const { tempDir } = require('./support');
-const { Document } = require('./support/sidebar-dom');
+const { pageDocument } = require('./support/sidebar-dom');
 const { ConversationStore } = require('../src/conversations/conversation-store');
 const { discovery } = require('../src/mcp/discovery');
 const { LocalMcpSettings } = require('../src/mcp/settings');
@@ -18,10 +18,8 @@ const ENDPOINT = 'http://127.0.0.1:48741/mcp';
 
 /** The page over `settings`, as index.html loads it. */
 function page(settings, targets = []) {
-  const document = new Document();
-  const root = document.createElement('div');
-  root.setAttribute('id', 'settings-mcp');
-  document.body.append(root);
+  const document = pageDocument('dialog');
+  const root = document.getElementById('settings-mcp');
   // As a browser does with the focus of an element that leaves the page.
   const { replaceChildren } = root;
   root.replaceChildren = (...nodes) => {
