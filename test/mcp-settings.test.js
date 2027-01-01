@@ -166,6 +166,19 @@ test('clients can be added, changed, rotated and removed', t => {
   assert.throws(() => settings.removeClient(issued.id), /missing/);
 });
 
+test('Settings counts what each permission of a client lets it see', t => {
+  const { settings, sessions, file } = setup(t);
+  sessions.handleCodex('a', { threadId: 'one', state: 'waiting', pending: [{ kind: 'question' }] }, 'owner');
+  sessions.handleCodex('a', { threadId: 'two', state: 'working' }, 'owner');
+  sessions.handleCodex('c', { threadId: 'three', state: 'working' }, 'owner');
+  const scope = (folder, alias, ...actions) => ({ folder, alias, actions, conversations: '*' });
+  fs.writeFileSync(file, JSON.stringify({ port: 4000, clients: [{ id: 'manual', tokenHash: hash('ef'.repeat(32)), workspaces: [
+    scope(repo, 'app', 'list_conversations', 'send_message'), scope(linked, 'linked', 'list_workspaces'),
+    scope(notes, 'notes', 'list_conversations'),
+  ] }] }));
+  assert.deepEqual(settings.status().clients[0].visible, { repositories: 1, workspaces: 1, conversations: 3, waiting: 1, tools: 3 });
+});
+
 test('entries made by hand keep their scopes, and an unreadable file is never overwritten', t => {
   const { settings, file, json } = setup(t);
   const scopes = [{ folder: repo, alias: 'app', actions: ['list_workspaces', 'list_conversations'], conversations: ['claude:abc'] }];
