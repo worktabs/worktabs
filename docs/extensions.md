@@ -13,6 +13,12 @@ The page has no **Save** button: these are saved to the [settings file](config.m
 
 Settings and extension management follow the Worktabs UI language, including action labels, source status, file-picker titles, and import validation errors. Extension and product names, version numbers, paths, and target platform identifiers keep their original text.
 
+## Google Antigravity
+
+In **Extensions and updates**, add `Google.google-antigravity` under **Extra extensions to install (Open VSX)**. After installation, reopen the local tab and select **Antigravity** in VS Code's Activity Bar. Sign in through Google's panel. Google starts a local server for the chat.
+
+The panel runs in local tabs with the code-server that Worktabs manages. WSL and SSH tabs do not use this integration. Antigravity is an extra extension. Worktabs does not list it in the agent picker or track its conversations in Activity. If a code-server update changes how webviews load, the editor can still start but the panel may be blank.
+
 ## Sources and update responsibilities
 
 | Extension | Default source | How to update |

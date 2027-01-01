@@ -4,6 +4,7 @@
 // webview content runs on the same site and should reach no more of code-server than that.
 // Testable without Electron; attach() takes the session.
 const { WEBVIEW_HOST, WEBVIEW_PATH } = require('./tab-preload');
+const { attachAntigravity } = require('./antigravity-panel');
 const { requestHooks } = require('../network/request-hooks');
 
 const parse = (url) => { try { return new URL(url); } catch { return null; } };
@@ -59,9 +60,11 @@ function createWebviewSites() {
 
   // Electron takes one listener of each per session, which the outbound check shares
   // (request-hooks.js). The outbound check runs first: a denied request gets no cookie.
-  /** @param {import('electron').Session} session */
-  function attach(session) {
+  /** @param {import('electron').Session} session
+   * @param {() => import('./antigravity-panel').LocalServer | null} [local] */
+  function attach(session, local) {
     const hooks = requestHooks(session);
+    if (local) attachAntigravity(hooks, local, port => cookies.has(port));
     hooks.add('beforeSendHeaders', { urls: [`http://*${WEBVIEW_HOST}/*`] }, (details) => {
       const headers = requestHeaders(details.url, details.requestHeaders || {});
       return headers ? { requestHeaders: headers } : undefined;

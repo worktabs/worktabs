@@ -18,9 +18,9 @@ const EVENTS = /** @type {const} */ ({
 /** @typedef {keyof typeof EVENTS} HookEvent */
 /**
  * What a handler answers: `cancel` stops the request (the first cancel wins and later handlers
- * are not asked); the headers replace those the next handler and Electron get. Nothing, or an
- * empty object, leaves the request as it is.
- * @typedef {{ cancel?: boolean, requestHeaders?: Record<string, string | string[]>, responseHeaders?: Record<string, string[]> }} HookResult
+ * are not asked). beforeRequest can redirect if no check cancels. The headers replace those
+ * the next handler and Electron get. Nothing, or an empty object, leaves the request as it is.
+ * @typedef {{ cancel?: boolean, redirectURL?: string, requestHeaders?: Record<string, string | string[]>, responseHeaders?: Record<string, string[]> }} HookResult
  */
 /**
  * @typedef {{ url: string, requestHeaders?: Record<string, string | string[]>, responseHeaders?: Record<string, string[]>,
@@ -115,6 +115,7 @@ function createHooks(session) {
         callback({ cancel: true });
         return false;
       }
+      if (result && event === 'beforeRequest' && result.redirectURL) answer.redirectURL = result.redirectURL;
       if (result && event !== 'beforeRequest' && result[key]) {
         answer[key] = /** @type {any} */ (result[key]);
         current = { ...current, [key]: result[key] };
