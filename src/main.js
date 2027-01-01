@@ -2047,7 +2047,7 @@ app.whenReady().then(async () => {
   protectSession(session.fromPartition('worktabs-header'), 'header');
   protectSession(session.fromPartition('persist:worktabs-github'), 'github');
   session.fromPartition(PARTITION).registerPreloadScript({ type: 'frame', id: 'worktabs-codex-frame', filePath: CODEX_FRAME_PRELOAD });
-  webviewSites.attach(session.fromPartition(PARTITION));
+  webviewSites.attach(session.fromPartition(PARTITION), config.devCodeServerDir ? undefined : codeServers.local);
   if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate(macMenuTemplate()));
   // Electron starts taking clicks on notifications from Windows (as a COM server) with its first
   // notification. A click on one left from before the app started starts the app, and reaches
