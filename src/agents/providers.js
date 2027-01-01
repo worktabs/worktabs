@@ -56,9 +56,10 @@
  * - `focusGuard`: the panel needs CHAT_FOCUS_GUARD (chat-frames.js).
  * - `loaded`: what else its frame gets as it loads. `current` says whether the tab is open and
  *   the frame still this agent's chat.
+ * - `openOptions`: helper options for opening a chat. A cold start can take longer than the usual timeout.
  * - `opened`: reads what the helper answered to /new-conversation. Without it, the call's success
  *   is the answer.
- * - `firstTask`: the app puts a new worktree's task in by `script`, which resolves
+ * - `firstTask`: `script` inserts or verifies a new worktree's task in the chat or its nested `frame`. It resolves
  *   { filled, reason }, and tries no more after a reason in `rejected`. Without it, the helper
  *   puts the task in as it opens the chat.
  * - `confirm`: the helper's answer to /reveal does not mean that the conversation is in view:
@@ -78,9 +79,10 @@
  *   opensOnStart?: Record<string, unknown>,
  *   probe?: { id: (document: any, propsOf: (element: any) => any[], mountedOf: Function) => string | null, uses?: Function[] },
  *   focusGuard?: boolean,
- *   loaded?: (frame: any, app: { current: () => boolean, guidance: any, approvalMode: () => string }) => void,
+ *   openOptions?: { timeout: number },
+ *   loaded?: (frame: any, app: { current: () => boolean, folder: string, report: (input: any) => void, guidance: any, approvalMode: () => string }) => void,
  *   opened?: (answer: any) => boolean,
- *   firstTask?: { script: (prompt: string, wait?: number) => string, rejected: string[] },
+ *   firstTask?: { frame?: (wrapper: any) => any, script: (prompt: string, wait?: number) => string, rejected: string[] },
  *   confirm?: {
  *     script: (threadId: string) => string,
  *     wait: (options: { threadId: string, current: () => boolean, read: () => Promise<any[]>, pause: () => Promise<any> }) => Promise<boolean>,
@@ -93,6 +95,7 @@
  * The agent's command line, which its extension bundles. Without it, nothing is run for the agent.
  *
  * - `missing`, `missingInWsl`: what to say when it cannot be run.
+ * - `localBinary`: a separate installation in the local user's home, resolved without the extension index.
  * - `binary`: its path inside the extension, from the platform's names; `executable` adds .exe on
  *   Windows.
  * - `naming`: the arguments and working folder that ask it for a branch name. Without it, no name
@@ -101,7 +104,8 @@
  * @typedef {{
  *   missing: () => string,
  *   missingInWsl: (distro: string) => string,
- *   binary: (names: { system: string, machine: string, executable: (name: string) => string }) => string[],
+ *   localBinary?: (executable: (name: string) => string) => string,
+ *   binary?: (names: { system: string, machine: string, executable: (name: string) => string }) => string[],
  *   naming?: (question: { folder: string, instruction: string, prompt: string }) => { args: string[], cwd: string },
  * }} CliRules
  */
@@ -147,7 +151,7 @@
  *   clearTab?: (tabId: string) => void,
  *   lastReceivedAt?: () => number | null,
  *   expire?: () => boolean,
- *   take: (...report: any[]) => boolean,
+ *   take?: (...report: any[]) => boolean,
  * }} UsageTrackerRules
  * @typedef {{
  *   label: () => string,
@@ -240,7 +244,7 @@
  */
 
 /** @type {Record<string, { conversations: ConversationRules, chat: ChatRules, cli?: CliRules, accounts?: AccountRules, usage?: UsageRules, mcp?: McpRules, logs?: LogRules }>} */
-const PROVIDERS = { claude: require('./claude'), codex: require('./codex') };
+const PROVIDERS = { claude: require('./claude'), codex: require('./codex'), antigravity: require('./antigravity') };
 
 /** The module of the agent `id` names, or null for one Worktabs does not know. @param {unknown} id */
 function providerOf(id) {

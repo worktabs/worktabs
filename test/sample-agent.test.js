@@ -71,12 +71,12 @@ test('the first-start question offers it, by itself or with every agent', async 
     }, () => {});
     return { done, asked, config };
   };
-  const only = await choose(2, false);
-  assert.deepEqual(only.asked.buttons, ['Claude Code', 'Codex', 'Sample Agent', 'Quit']);
-  assert.deepEqual([only.asked.cancelId, only.asked.checkboxLabel], [3, 'Enable all agents']);
+  const only = await choose(3, false);
+  assert.deepEqual(only.asked.buttons, ['Claude Code', 'Codex', 'Antigravity', 'Sample Agent', 'Quit']);
+  assert.deepEqual([only.asked.cancelId, only.asked.checkboxLabel], [4, 'Enable all agents']);
   assert.deepEqual([only.config.agents, only.config.defaultAgent, only.config.extensions], [['sample'], 'sample', [SAMPLE.extension]]);
-  assert.deepEqual((await choose(2, true)).config.agents, ['claude', 'codex', 'sample']);
-  assert.equal((await choose(3, false)).done, false);
+  assert.deepEqual((await choose(3, true)).config.agents, ['claude', 'codex', 'antigravity', 'sample']);
+  assert.equal((await choose(4, false)).done, false);
 });
 
 test('a desktop import of its extension lists the rest of its pack under it', (t) => {
@@ -165,9 +165,9 @@ test('Settings lists it, with no account group and no promise of branch names', 
   addSampleAgent(t);
   const page = settingsPage({ agents: ['claude', 'sample'], defaultAgent: 'sample' }, { platform: 'win32', accountProfiles: [] },
     { sample: SAMPLE.names });
-  assert.deepEqual(page.agents(), ['Claude Code', 'Codex', 'Sample Agent']);
+  assert.deepEqual(page.agents(), ['Claude Code', 'Codex', 'Antigravity', 'Sample Agent']);
   const inputs = page.byId('settings-agent-list').querySelectorAll('input[name="settings-agents"]');
-  assert.deepEqual(inputs.map((input) => [input.value, input.checked]), [['claude', true], ['codex', false], ['sample', true]]);
+  assert.deepEqual(inputs.map((input) => [input.value, input.checked]), [['claude', true], ['codex', false], ['antigravity', false], ['sample', true]]);
   assert.deepEqual(page.accountGroups(), ['Claude Code', 'Codex']);
   const select = page.byId('settings-default-agent');
   const hint = page.byId('settings-default-agent-hint');

@@ -29,7 +29,7 @@ const never = (what) => () => assert.fail(what);
 
 test('it has no usage limits: no tracker, footer entry, read or launch', async () => {
   const trackers = usageTrackers();
-  assert.deepEqual(Object.keys(trackers), ['claude', 'codex']);
+  assert.deepEqual(Object.keys(trackers), ['claude', 'codex', 'antigravity']);
   const accountUsage = new AccountUsage({ trackers, betaEnabled: () => true });
   const tab = { id: 't', folder: 'C:/project', accountIds: { claude: '', codex: '' } };
   accountUsage.started(tab, 'sample', '1');

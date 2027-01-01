@@ -171,8 +171,12 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runCheck
     // A worktree added just before this choice must not open its initial draft on a later reload.
     tab.newConversation = null;
     const agent = tabAgent(tab);
+    if (!agent) {
+      await messageBox({ type: 'warning', message: t('No enabled agent is available in this tab.') });
+      return false;
+    }
     const { chat } = providerOf(agent);
-    const answer = await callHelper(tab.id, '/new-conversation', { agent, fresh: true }, { result: Boolean(chat.opened) });
+    const answer = await callHelper(tab.id, '/new-conversation', { agent, fresh: true }, { result: Boolean(chat.opened), ...chat.openOptions });
     if (!current(tab, request) || tab.server !== 'running') return false;
     if (chatOpened(chat, answer)) return true;
     await messageBox({ type: 'warning', message: t('The new chat could not be opened.') });
@@ -202,7 +206,7 @@ function createConversationOpening({ tabs, helpers, sessions, activeId, runCheck
     request.trace('reveal');
     const answer = await callHelper(tabId, '/reveal', {
       sessionId: conversation.threadId || sessionId, agent,
-    }, { result: true });
+    }, { result: true, ...chat.openOptions });
     request.trace('helper-response');
     const opened = chat.confirm && answer?.opened ? await chat.confirm.wait({ threadId: conversation.threadId, current: valid,
       read: () => read(tab, conversation.threadId, agent), pause,

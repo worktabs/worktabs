@@ -9,25 +9,34 @@ Click the gear in the title bar and choose **Extensions and updates**. When an u
 The page has no **Save** button: these are saved to the [settings file](config.md#settings-file) as you change them.
 
 - **Check for updates at start** (`updateCheck`) looks for new versions of Worktabs, code-server and the extensions when Worktabs starts. Turning it off also stops the checks while Worktabs runs (Worktabs twice a day, imported extensions every minute) without a restart; **Check for updates** here and **Check for Worktabs updates** still check when you choose them.
-- **Extra extensions to install (Open VSX)** lists the `extensions` setting. Type an ID such as `publisher.name` and choose **Add**: Worktabs saves it and installs it at once, as a start installs a missing extension, from Open VSX and after the [minimum release age](#minimum-release-age). The table then shows it, or why it is missing. WSL tabs install it at their next start. **Remove from list** takes an entry out of the setting; the extension stays installed. Claude Code, Codex and the language pack are not listed: Worktabs adds them itself for the agents in use and the display language.
+- **Extra extensions to install (Open VSX)** lists the `extensions` setting. Type an ID such as `publisher.name` and choose **Add**: Worktabs saves it and installs it at once, as a start installs a missing extension, from Open VSX and after the [minimum release age](#minimum-release-age). The table then shows it, or why it is missing. WSL tabs install it at their next start. **Remove from list** takes an entry out of the setting; the extension stays installed. Worktabs manages the selected agents and language pack separately.
 
 Settings and extension management follow the Worktabs UI language, including action labels, source status, file-picker titles, and import validation errors. Extension and product names, version numbers, paths, and target platform identifiers keep their original text.
 
 ## Google Antigravity
 
-In **Extensions and updates**, add `Google.google-antigravity` under **Extra extensions to install (Open VSX)**. After installation, reopen the local tab and select **Antigravity** in VS Code's Activity Bar. Sign in through Google's panel. Google starts a local server for the chat.
+1. In **Settings > Agents**, select **Antigravity**. To open it in new local tabs, select it as the default agent.
+2. Choose **Save**. Check the **Google Antigravity** row in **Extensions and updates** to follow the Open VSX installation.
+3. Open a local tab. If another agent opens, select **Antigravity** in VS Code's Activity Bar.
+4. Sign in through Google's panel. The extension installs and starts its own `agy` server.
 
-The panel runs in local tabs with the code-server that Worktabs manages. WSL and SSH tabs do not use this integration. Antigravity is an extra extension. Worktabs does not list it in the agent picker or track its conversations in Activity. If a code-server update changes how webviews load, the editor can still start but the panel may be blank.
+Finish setup before you add a worktree with a task. If Worktabs cannot confirm the draft, choose **Copy task** and paste it into a new chat.
+
+If you previously added `Google.google-antigravity` as an extra extension, Worktabs keeps it enabled and preserves your default agent.
+
+Antigravity requires a local tab with Worktabs-managed code-server. WSL and SSH tabs use another enabled agent if one is available. If you selected only Antigravity, remote tabs open without an agent.
+
+Worktabs reads [usage limits](usage.md#antigravity-usage) and tracks conversations while the panel is loaded. Set permissions in Antigravity. The extension shares Google's local sign-in across projects. Worktabs project accounts, local MCP message delivery, subagent rows, and Dashboard token totals are unavailable for Antigravity. Changes to Google's panel messages or the way code-server loads webviews can interrupt tracking or leave the panel blank.
 
 ## Sources and update responsibilities
 
 | Extension | Default source | How to update |
 |---|---|---|
-| Claude Code and Codex | Publisher's Open VSX release for the selected target | Check and apply updates in Worktabs, or re-import from the selected VS Code folder or VSIX file |
+| Claude Code, Codex, and Google Antigravity | Publisher's Open VSX release for the selected target | Check and apply updates in Worktabs, or re-import from the selected VS Code folder or VSIX file |
 | Extra configured extensions | Open VSX, unless imported | Apply Worktabs updates, or re-import from the recorded source |
 | Language pack and Worktabs helper | Worktabs-managed | Keep with code-server and the app's helper version |
 
-Claude does not require desktop VS Code. Anthropic [documents Open VSX installation for VS Code forks](https://code.claude.com/docs/en/vs-code#install-the-extension). Worktabs saves compatible Open VSX releases of both agents as local packages (snapshots). Codex Audio is excluded because it requires a desktop UI extension host that code-server does not provide. Existing Audio snapshots are not installed, updated, or restored with Codex. An already installed copy can be uninstalled from the Extensions view; Worktabs will not reinstall it. See [Taking releases from Open VSX](#taking-releases-from-open-vsx).
+Claude does not require desktop VS Code. Anthropic [documents Open VSX installation for VS Code forks](https://code.claude.com/docs/en/vs-code#install-the-extension). Worktabs saves compatible Open VSX releases of enabled agents as local packages (snapshots). Codex Audio is excluded because it requires a desktop UI extension host that code-server does not provide. Existing Audio snapshots are not installed, updated, or restored with Codex. An already installed copy can be uninstalled from the Extensions view; Worktabs will not reinstall it. See [Taking releases from Open VSX](#taking-releases-from-open-vsx).
 
 - Worktabs downloads missing agents at startup and when you enable them in **Settings**. A tab waits for its own agent. Tabs starting together share the same download. If it fails, select the tab to try again.
 - At startup, Worktabs checks the local extension list and the installed manifests. If the requested version is installed, Worktabs leaves its saved package unopened. It checks the package against its saved SHA-256 before using it for installation, repair or rollback. A damaged backup can therefore go unnoticed until it is needed.
@@ -35,7 +44,7 @@ Claude does not require desktop VS Code. Anthropic [documents Open VSX installat
 - On the first update of a local gallery install, Worktabs saves the working files before replacing them. If the copy fails, the current version stays installed. If the update fails, Worktabs restores the saved copy without downloading the old version. After a successful update, expand the row to restore the last different version.
 - WSL uses separate Linux snapshots for each architecture. See [WSL](#wsl).
 
-Branch name suggestions also use the executable inside the selected provider's active Worktabs extension. A separate CLI install on `PATH` is not required for Claude or Codex. Each suggestion reads the active extension index again, so applying an update, re-importing, or restoring an extension changes the executable used on the next attempt. Worktabs keeps executable installation and updates with the extension's source above.
+For Antigravity, branch name suggestions use the extension's installation of `agy` under `~/.gemini/bin`. For Claude Code and Codex, suggestions use the executable inside the active extension. A separate CLI install on `PATH` is not required for Claude or Codex. Each suggestion reads the active extension index again, so applying an update, re-importing, or restoring an extension changes the executable used on the next attempt. Worktabs keeps executable installation and updates with the extension's source above.
 
 If the extension or executable is missing, the add-worktree dialog points to setup in Worktabs. Enable the agent to install it from Open VSX, choose a version on its row in **Worktabs settings > Extensions and updates**, or import it for the computer's platform and architecture. If authentication is missing or expired, open the provider's chat panel in a Worktabs tab and sign in. For WSL, use a tab in the same distribution as the repository; its Linux extension and login are separate from Windows. Worktabs does not manage Codex login or edit its configuration.
 

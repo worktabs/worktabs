@@ -13,7 +13,7 @@ const { fakeVsCode } = require('./support/vscode');
 const changed = (count, changeAt) => ({ count, changeAt, files: Array.from({ length: count }, (_, i) => `f${i}`), deleted: [], staged: [] });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 
-function setup({ ids = ['a', 'b'], view = 'code' } = {}) {
+function setup({ ids = ['a', 'b'], view = 'code', agent = 'claude' } = {}) {
   const chosen = { view };
   const active = { id: ids[0] };
   const boxes = [];
@@ -47,7 +47,7 @@ function setup({ ids = ['a', 'b'], view = 'code' } = {}) {
   const count = createReviewCount({ tabs, changed: () => {}, read: async (tab) => ({ ...changes[tab.id] }),
     watching: (tab) => chat.watching(tab) });
   chat = createImmersiveChat({
-    tabs, runCheck: () => () => true, helpers: new Map(ids.map((id) => [id, {}])), tabAgent: () => 'claude',
+    tabs, runCheck: () => () => true, helpers: new Map(ids.map((id) => [id, {}])), tabAgent: () => agent,
     async callHelper(id, route, body) {
       if (route === '/review-in-view' && held) await held;
       if (route === '/review-in-view') return allDiffsInView(code[id].vscode, { open: 5, status: 5, step: 1 });
@@ -83,6 +83,14 @@ test('typing goes to the chat, although the diffs take the focus late', async ()
   const { chat, code } = setup();
   await chat.choose('review');
   assert.equal(code.a.workbench.focus, 'chat');
+});
+
+test('Review still opens diffs in a tab with no supported agent', async () => {
+  const { chat, code, boxes } = setup({ agent: null });
+  await chat.choose('review');
+  assert.deepEqual(code.a.tabs(), ['changes']);
+  assert.notEqual(code.a.workbench.focus, 'chat');
+  assert.deepEqual(boxes, []);
 });
 
 test('changes count in Review too while its diffs are not in view', async () => {

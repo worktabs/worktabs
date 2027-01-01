@@ -14,7 +14,7 @@ test('the permission mode, idle minutes and language are taken only as Settings 
 });
 
 test('the extra extensions leave out the agents, and an ID is added once, checked', () => {
-  assert.deepEqual(extraExtensions(['Anthropic.claude-code', 'acme.tools', 'OpenAI.chatgpt', '', 7, 'C:\\x.vsix', 'b.c@1.0.0']), ['acme.tools', 'C:\\x.vsix', 'b.c@1.0.0']);
+  assert.deepEqual(extraExtensions(['Anthropic.claude-code', 'acme.tools', 'OpenAI.chatgpt', 'Google.google-antigravity', '', 7, 'C:\\x.vsix', 'b.c@1.0.0']), ['acme.tools', 'C:\\x.vsix', 'b.c@1.0.0']);
   assert.deepEqual(extraExtensions(undefined), []);
   const errors = {
     invalid: (text) => new Error(`invalid ${text}`),
@@ -28,5 +28,5 @@ test('the extra extensions leave out the agents, and an ID is added once, checke
   // In any case, and with a version written in the file.
   assert.throws(() => addedExtension(['ACME.Tools'], 'acme.tools', errors), /duplicate acme.tools/);
   assert.throws(() => addedExtension(['b.c@1.0.0'], 'B.C', errors), /duplicate B.C/);
-  for (const id of ['anthropic.claude-code', 'openai.chatgpt', 'worktabs.worktabs-helper']) assert.throws(() => addedExtension([], id, errors), /managed/);
+  for (const id of ['anthropic.claude-code', 'openai.chatgpt', 'google.google-antigravity', 'worktabs.worktabs-helper']) assert.throws(() => addedExtension([], id, errors), /managed/);
 });

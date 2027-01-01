@@ -24,7 +24,7 @@ const readonly = (names) => Object.fromEntries(names.map((name) => [name, 'reado
 
 // An agent's name as a fallback (`x || 'claude'`, `agent = 'claude'`, `x === 'codex' ? 'Codex' :
 // 'Claude'`) makes every other agent pass as that one (#580).
-const AGENT_NAME = '/^(claude|codex|Claude|Codex|Claude Code)$/';
+const AGENT_NAME = '/^(claude|codex|antigravity|Claude|Codex|Antigravity|Claude Code)$/';
 const AGENT_FALLBACKS = [
   `LogicalExpression[operator!='&&'] > Literal.right[value=${AGENT_NAME}]`,
   `AssignmentExpression[operator=/^(\\|\\||\\?\\?)=$/] > Literal.right[value=${AGENT_NAME}]`,
@@ -51,11 +51,11 @@ const AGENT_LISTLESS = [
   'src/usage/usage-view.js', 'src/harness/harness-view-data.js', 'src/window/visualizer.js', 'src/harness-view/overview.js',
 ];
 const AGENT_TABLES = [
-  'Property[key.name=/^(claude|codex)$/]',
-  'Property[key.value=/^(claude|codex)$/]',
-  'ArrayExpression > Literal[value=/^(claude|codex)$/]',
-  // /^(claude|codex):/ lists them as well.
-  'Literal[regex.pattern=/claude|codex/]',
+  'Property[key.name=/^(claude|codex|antigravity)$/]',
+  'Property[key.value=/^(claude|codex|antigravity)$/]',
+  'ArrayExpression > Literal[value=/^(claude|codex|antigravity)$/]',
+  // /^(claude|codex|antigravity):/ lists them as well.
+  'Literal[regex.pattern=/claude|codex|antigravity/]',
 ].map((selector) => ({
   selector,
   message: 'Do not list the agents here: go through PROVIDERS in src/agents/providers.js, and put what differs in the agent\'s own module.',

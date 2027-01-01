@@ -12,7 +12,7 @@ Get the installer or the zip for Windows, the zip for macOS, or the tar.gz for L
 - (Optional) WSL2. Repositories inside WSL can be opened too ([wsl.md](wsl.md)). git is also needed inside WSL
 - To build from source, you also need Node.js and npm
 
-On first launch, choose Claude Code or Codex for new tabs. To use both, check **Enable both agents** before choosing the default. Worktabs then asks how to handle approvals for new conversations with each agent.
+On first launch, choose Claude Code, Codex, or [Google Antigravity](extensions.md#google-antigravity) for new tabs. To use all three, check **Enable all agents** before choosing the default. Worktabs asks about approvals for Claude Code and Codex. Set Antigravity permissions in Google's panel.
 
 - **Claude Code** asks before edits or commands that need permission in **Manual** mode. In **Auto**, Claude Code can allow or block an action without asking you.
 - **Codex** lets you decide when it needs permission with **Ask for approval**. With **Approve for me**, a reviewer can allow or deny eligible requests without asking you. The sandbox stays on. This does not grant Full Access. If the extension lacks automatic review or your organization disables it, Codex keeps its current mode, usually **Ask for approval**.

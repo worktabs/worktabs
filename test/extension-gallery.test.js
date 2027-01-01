@@ -16,6 +16,7 @@ test('the gallery allows unrelated extensions and pins only managed installed ve
   assert.deepEqual(allowed['configured.tool'], ['1.2.3']);
   assert.deepEqual(allowed['worktabs.worktabs-helper'], ['1.2.3']);
   assert.equal(allowed['openai.chatgpt'], false);
+  assert.equal(allowed['google.google-antigravity'], false);
   assert.equal(allowed['openai.codex-audio'], false);
   assert.equal(Object.hasOwn(allowed, 'unrelated.tool'), false);
 });

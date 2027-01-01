@@ -412,6 +412,21 @@ test('following a chat file link chooses Code for all tabs and restores its widt
   }
 });
 
+test('a link in the redirected Antigravity chat restores Code only for its verified hub', async () => {
+  const { hubs } = require('../src/tabs/antigravity-hub');
+  for (const verified of [true, false]) {
+    const { chat, tab, choice, watches } = setup();
+    await chat.choose('chat');
+    frameLink(tab, { agent: 'google.google-antigravity' });
+    const [frame] = tab.view.webContents.mainFrame.framesInSubtree;
+    frame.url = 'http://localhost:5200/';
+    hubs.set(frame.parent, verified ? 'http://localhost:5200' : 'http://localhost:5201');
+    watches[0].resolve(chatOnly({ maximized: false }));
+    await settle();
+    assert.equal(choice.view, verified ? 'code' : 'chat');
+  }
+});
+
 // Claude Code's tool rows (Read, Edit, Write) link to "#!" and open the file by script.
 test('a file named in a Claude Code tool row restores Code width, as text and as an image', async () => {
   for (const { customEditor, ...options } of [

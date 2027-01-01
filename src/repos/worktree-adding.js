@@ -29,7 +29,7 @@ function createWorktreeAdding({ dialogs, windowOpen, remotes, githubRepo, addWor
       messageBox({ type: 'error', message: error.message });
       return;
     }
-    dialogs.open(worktreeDialog({ repo, name: path.basename(repo), github, accountLabel: label, suggestionAgent: defaultAgent() }));
+    dialogs.open(worktreeDialog({ repo, name: path.basename(repo), github, accountLabel: label, suggestionAgent: defaultAgent(repo) }));
   }
 
   // Whether `repo` is the repository of the dialog that adds a worktree, which is in front: what
@@ -76,7 +76,7 @@ function createWorktreeAdding({ dialogs, windowOpen, remotes, githubRepo, addWor
 
   // The dialog may have waited behind Settings. Only send to the agent shown in the form.
   function suggestWorktreeBranch(repo, task) {
-    if (dialogs.current?.suggestionAgent !== defaultAgent()) {
+    if (dialogs.current?.suggestionAgent !== defaultAgent(repo)) {
       return { error: t('The default agent changed. Reopen Add worktree to request a suggestion.') };
     }
     return suggestBranch(repo, task);

@@ -75,6 +75,17 @@ test('the agent chat replaces only the built-in chat', async () => {
   assert.deepEqual(calls[0], ['helper', 'w', '/show-chat', { agent: 'claude' }]);
 });
 
+test('a tab without a supported agent keeps the workbench and the task text', async () => {
+  const tab = tabOf('w', path.resolve('repo-fix'), { view: BUILT_IN_CHAT });
+  const { panel, calls } = setup([tab], { agent: null });
+  await panel.showAgentChat(tab);
+  assert.deepEqual(calls, []);
+  await panel.startFirstConversation(tab, 'Fix the bug');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'dialog');
+  assert.match(calls[0][1], /Fix the bug/);
+});
+
 test("the task's dialog names the agent as the app does", async () => {
   const tab = tabOf('w', path.resolve('repo-fix'), { width: { chat: 300, shared: 1200 } });
   const { panel, calls } = setup([tab], { helper: null });

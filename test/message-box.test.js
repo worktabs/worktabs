@@ -84,6 +84,7 @@ test('settingsDialog carries agent choices and editor defaults', () => {
   assert.equal(editorFields.find((field) => field.key === 'window.menuBarVisibility').initial, 'classic');
   assert.deepEqual(options, {
     kind: 'settings',
+    noAccounts: ['antigravity'],
     platform: process.platform,
     appVersion: '0.17.0',
     codeServerVersion: DEFAULTS.codeServerVersion,

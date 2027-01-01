@@ -1,0 +1,60 @@
+const { isSavedId } = require('../../conversations/conversation-values');
+const { AGENTS } = require('../agents');
+
+const rowId = (tabId, threadId) => `antigravity:${tabId}:${threadId}`;
+
+// In Google.google-antigravity 1.14.0, a new run can still carry the previous
+// termination reason, and an idle executor can have a command running in the background.
+function stateOf(input) {
+  if (input.status === 3) return 'working';
+  if (input.waiting) return 'waiting';
+  if (input.status !== 1 || input.busy) return 'working';
+  if (input.interrupted || input.reason === 2) return 'interrupted';
+  if (input.reason === 1) return 'error';
+  if (input.reason === 4) return 'done';
+  return 'idle';
+}
+
+function handle(store, tabId, input) {
+  if (!isSavedId(input?.threadId) || ![1, 2, 3, 4].includes(input.status)) return;
+  const id = rowId(tabId, input.threadId);
+  const state = stateOf(input);
+  const previous = store.sessions.get(id);
+  // Snapshots include past conversations. Only end a run seen working or waiting here.
+  const active = state === 'working' || state === 'waiting';
+  if (!active && previous?.state !== 'working' && previous?.state !== 'waiting') return;
+  const now = store.now();
+  const session = previous ?? store.add(id, { tabId, provider: 'antigravity', threadId: input.threadId,
+    conversation: true, procs: new Set(), state: 'idle', since: now, archived: false, unread: false });
+  const requests = new Map();
+  if (state === 'waiting' && Array.isArray(input.pending)) {
+    for (const kind of input.pending.slice(0, 100)) {
+      if (kind === 'question' || kind === 'approval') requests.set(requests.size, { id: requests.size, kind });
+    }
+  }
+  if (session.state === state && !input.submitted && session.requests?.size === requests.size &&
+      [...requests].every(([id, request]) => session.requests.get(id)?.kind === request.kind)) return;
+  session.requests = requests;
+  store.observeFolder(session, input.cwd);
+  if (input.submitted) store.submitted(session, now, null, { cwd: input.cwd });
+  if (active) {
+    session.archived = false;
+    session.unread = false;
+    session.lastOutcome = null;
+  } else if (state === 'done' || state === 'error') {
+    store.recordOutcome(session, state === 'done' ? 'completed' : 'failed', now);
+  }
+  if (state === 'interrupted') store.interrupt(id, session);
+  else if (session.state !== state) store.setState(id, session, state, now);
+  store.emit('change', tabId);
+}
+
+const conversations = {
+  handle, rowId,
+  conversationId: row => row.threadId,
+  rowFields: ({ threadId }) => ({ threadId, savedLabel: `${AGENTS.antigravity.short} · ${threadId.slice(-8)}` }),
+  save: (_id, { threadId, archived, cwd, lastPromptAt }) => ({ agent: 'antigravity', threadId, archived, cwd, lastPromptAt }),
+  restore: (tabId, { threadId }) => isSavedId(threadId) ? { id: rowId(tabId, threadId), fields: { threadId } } : null,
+};
+
+module.exports = { conversations };

@@ -828,6 +828,8 @@ async function migration(t, id) {
     installed.push(item.version);
     active = item.version === old.version ? old : next;
   };
+  context.config.agents = Object.keys(AGENTS);
+  context.config.resolvedExtensions = Object.values(AGENTS).map(agent => agent.extension);
   const apply = async () => {
     await context.service.useOpenVsx([id], target, [], next.version);
     await runScheduled(context.scheduled);
@@ -839,7 +841,8 @@ for (const { id: agent, extension, label } of Object.values(AGENTS)) {
   const id = extension.toLowerCase();
 
   test(`${label}: repair reuses the saved Open VSX file and preserves the fallback`, async (t) => {
-    const { version, repair, records, calls, scheduled, coordinator } = repairSetup(t, 'vsix', {}, id);
+    const { version, repair, records, calls, scheduled, coordinator, config } = repairSetup(t, 'vsix', {}, id);
+    config.agents = [agent];
     const current = { id, version, file: 'saved.vsix', source: { kind: 'openvsx' }, previous: { version: '1.0.0' } };
     records.push(structuredClone(current));
     await repair();
@@ -863,6 +866,12 @@ for (const { id: agent, extension, label } of Object.values(AGENTS)) {
       assert.deepEqual(lookups, []);
       config.agents = [agent];
       const both = Promise.all([service.ensureAgent(agent, target), service.ensureAgent(agent, target)]);
+      if (agent === 'antigravity' && target === 'linux-arm64') {
+        await both;
+        assert.deepEqual(lookups, []);
+        assert.deepEqual(scheduled, []);
+        continue;
+      }
       await runScheduled(scheduled);
       await both;
       await service.ensureAgent(agent, target);
@@ -920,8 +929,9 @@ for (const { id: agent, extension, label } of Object.values(AGENTS)) {
     const other = agent === 'codex' ? 'anthropic.claude-code' : 'openai.chatgpt';
     for (const kind of ['vsix', 'vscode']) {
       const openVsx = fakeOpenVsx({ latest: { [other]: release(other, '2.0.0') } });
-      const { service, records } = setup({ openVsx, localExtensions: () => [id, other].map((key) =>
+      const { service, records, config } = setup({ openVsx, localExtensions: () => [id, other].map((key) =>
         ({ ...candidate('1.0.0'), id: key, installSource: 'gallery' })) });
+      config.agents = Object.keys(AGENTS);
       records.push({ id, version: '1.0.0', source: { kind } });
       await service.ensureAgent(agent);
       const { updates } = await service.openVsxUpdates();
@@ -931,6 +941,21 @@ for (const { id: agent, extension, label } of Object.values(AGENTS)) {
     }
   });
 }
+
+test('Antigravity appears in local updates only, even with a prior Linux snapshot', async () => {
+  const id = 'google.google-antigravity';
+  const openVsx = fakeOpenVsx();
+  const { config, records, service } = setup({ openVsx });
+  config.agents = ['antigravity'];
+  config.resolvedExtensions = [id];
+  assert.equal(service.extensionState().rows[0].name, 'Antigravity');
+  await service.ensureAgent('antigravity', 'linux-x64');
+  records.push({ id, version: '1.0.0', source: { kind: 'openvsx' } });
+  assert.deepEqual(service.extensionState('linux-x64').rows, []);
+  assert.deepEqual(service.extensionSpecs('linux-x64'), ['helper.vsix']);
+  await service.openVsxUpdates('linux-x64', true);
+  assert.deepEqual(openVsx.asked, []);
+});
 
 // ---- Codex from Open VSX by default (#50)
 

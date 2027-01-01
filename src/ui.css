@@ -298,6 +298,10 @@ button[data-pending='label']::before {
   stroke: none;
 }
 
+.icon.agent-icon.antigravity .fill {
+  fill: var(--accent);
+}
+
 .icon.agent-icon.claude .fill {
   fill: #d97757;
   stroke: none;

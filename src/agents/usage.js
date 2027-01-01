@@ -127,10 +127,7 @@ class UsageTracker {
   }
 
   providerView(now = Date.now()) {
-    const windows = this.view(now).map((window) => now - this.receivedAt(window.key) < STALE_AFTER ? window : {
-      ...window, percent: null, pace: null, level: 'unknown', detail: t('Stale usage'),
-      title: [t('Stale usage'), window.resets, window.received].filter(Boolean).join('\n'),
-    });
+    const windows = this.view(now).map((window) => freshUsage(window, this.receivedAt(window.key), now));
     // NO_LIMIT is spelled out for the translation check, which reads t()'s string literals.
     const status = this.status === NO_LIMIT ? t('No 5-hour or weekly limit') : t(this.status || 'Waiting for refresh');
     return { windows, status: windows.length ? '' : status };
@@ -182,28 +179,37 @@ function spendOf({ used, limit, places, currency, reached }, at) {
 // resets, title }. pace is how much of the window has passed (windowPace), or null. level is
 // 'ok', 'warn' (from WARN_AT) or 'over' (the cap reached).
 function usageView(windows, now = Date.now()) {
-  return WINDOWS.filter(({ key }) => windows[key] && windows[key].resetsAt * 1000 > now).map(({ key, minutes, words }) => {
-    const { label, name } = words();
-    const { utilization, resetsAt, at } = windows[key];
-    const percent = Math.round(utilization * 100);
-    const pace = windowPace(resetsAt, minutes, now);
-    const resets = new Date(resetsAt * 1000);
-    const title = [t('{name}: {percent}% used', { name, percent })];
-    if (pace !== null) title.push(t('Even pace: {percent}% by now', { percent: Math.round(pace) }));
-    title.push(t('Resets {time}', { time: timeText(resets, now, { weekday: true }) }));
-    if (Number.isFinite(at)) title.push(t('Received {time}', { time: timeText(new Date(at), now) }));
-    return {
-      key,
-      label,
-      percent,
-      pace,
-      level: utilization >= 1 ? 'over' : utilization >= WARN_AT ? 'warn' : 'ok',
-      resets: t('Resets {time}', { time: timeText(resets, now) }),
-      resetTime: timeText(resets, now),
-      received: Number.isFinite(at) ? t('Received {time}', { time: timeText(new Date(at), now) }) : '',
-      title: title.join('\n'),
-    };
-  });
+  return WINDOWS.filter(({ key }) => windows[key] && windows[key].resetsAt * 1000 > now)
+    .map(({ key, minutes, words }) => usageWindow({ key, minutes, ...words() }, windows[key], now));
+}
+
+function freshUsage(window, at, now) {
+  if (now - at < STALE_AFTER) return window;
+  return {
+    ...window, percent: null, pace: null, level: 'unknown', detail: t('Stale usage'),
+    title: [t('Stale usage'), window.resets, window.received].filter(Boolean).join('\n'),
+  };
+}
+
+function usageWindow({ key, label, minutes, name }, { utilization, resetsAt, at }, now) {
+  const percent = Math.round(utilization * 100);
+  const pace = windowPace(resetsAt, minutes, now);
+  const resets = new Date(resetsAt * 1000);
+  const title = [t('{name}: {percent}% used', { name, percent })];
+  if (pace !== null) title.push(t('Even pace: {percent}% by now', { percent: Math.round(pace) }));
+  title.push(t('Resets {time}', { time: timeText(resets, now, { weekday: true }) }));
+  if (Number.isFinite(at)) title.push(t('Received {time}', { time: timeText(new Date(at), now) }));
+  return {
+    key,
+    label,
+    percent,
+    pace,
+    level: utilization >= 1 ? 'over' : utilization >= WARN_AT ? 'warn' : 'ok',
+    resets: t('Resets {time}', { time: timeText(resets, now) }),
+    resetTime: timeText(resets, now),
+    received: Number.isFinite(at) ? t('Received {time}', { time: timeText(new Date(at), now) }) : '',
+    title: title.join('\n'),
+  };
 }
 
 // An amount in minor units as money in the UI language: "$0.09". `short` leaves out the decimals
@@ -240,4 +246,4 @@ function spendView(spend, now = Date.now()) {
   }];
 }
 
-module.exports = { UsageTracker, isSpend, spendView, usageView, windowsOf };
+module.exports = { UsageTracker, isSpend, spendView, usageView, usageWindow, freshUsage, windowsOf };

@@ -56,6 +56,9 @@ test('a helper in WSL or on an SSH host is called through its agent, not over lo
   const helper = createHelperClient(helpers, { request: async () => assert.fail('not over localhost'), timeout: 5000, remote: () => remote });
   assert.deepEqual(await helper.callHelper('w', '/codex-active', {}, { result: true }), { active: true });
   assert.deepEqual(calls, [{ message: { op: 'helper', port: 4100, token: 'secret', route: '/codex-active', body: {}, timeout: 5000 }, timeout: 6000 }]);
+  await helper.callHelper('w', '/new-conversation', {}, { timeout: 60000 });
+  assert.equal(calls.at(-1).message.timeout, 60000);
+  assert.equal(calls.at(-1).timeout, 61000);
   // An agent that is gone, or a helper that refuses, resolves false as a failed call here does.
   remote.request = async () => { throw new Error('The WSL agent is not running'); };
   assert.equal(await helper.callHelper('w', '/show-chat'), false);

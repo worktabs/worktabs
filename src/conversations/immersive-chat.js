@@ -281,7 +281,8 @@ function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, se
     const run = (action) => chatRequest(tab, action) ?? contents.executeJavaScript(hostedChatScripts[action]);
     let banner = false;
     try {
-      const showChat = () => callHelper(tab.id, '/show-chat', { agent: tabAgent(tab) });
+      const agent = tabAgent(tab);
+      const showChat = () => agent && callHelper(tab.id, '/show-chat', { agent });
       if (!(await ensureAgentChat(() => run('view'), current, showChat))) return;
       // Already hidden by a request this one replaced: the width read then stands.
       const sidebar = state.maximized ? state.sidebar : (await run('widths'))?.sidebar ?? null;

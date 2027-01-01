@@ -40,7 +40,7 @@ function placeholderUrl(title, detail = '', theme = null, lang = 'en', progress 
 // agent. `progress`: the part done of what a starting tab's detail says (downloading or extracting
 // code-server for WSL), when known.
 function tabPlaceholder(name, state, detail, preparing, agent, progress = null) {
-  if (state === 'initial') detail = t('Suspended. Select the tab to start it.');
+  if (state === 'initial' || (state === 'suspended' && !agent)) detail = t('Suspended. Select the tab to start it.');
   else if (state === 'starting' && !detail) detail = preparing ? t('Preparing code-server and extensions…') : t('Starting code-server…');
   else if (state === 'suspended') detail = t('Suspended. Click the tab to start it. {agent} conversations can be resumed from the history.', { agent });
   const title = state === 'error' ? t('Could not start {name}', { name }) : name;

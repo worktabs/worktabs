@@ -7,6 +7,7 @@ const { sleep: wait } = require('../util');
 const { providerOf } = require('../agents/providers');
 const { CHAT_FOCUS_GUARD, chatAgent, pageFocusScript } = require('../conversations/chat-frames');
 const { CHAT_FILE_LINKS, followPageLinks } = require('../conversations/chat-file-links');
+const { isAntigravityHub } = require('./antigravity-hub');
 const { CHAT_IME_RESYNC } = require('../conversations/chat-ime');
 const { CHAT_LEFT_SCRIPT } = require('../conversations/chat-left');
 
@@ -26,7 +27,7 @@ function switchingKey(input) {
 // conversation in view (SeenConversations reads it again). `openFile(file, tab)`: opens an HTML
 // page clicked in a chat in its default app, and resolves whether it did.
 function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExternal, hostKeys, current, approvalMode, changed, chatLoaded, guidance,
-  openFile, applyButtons = (_tab) => {}, vsCodeLoaded = (_tab) => {}, input = (_tab) => {}, pageGone = (_tab, _how = {}) => {} }) {
+  openFile, report = (_tab, _agent, _input) => {}, applyButtons = (_tab) => {}, vsCodeLoaded = (_tab) => {}, input = (_tab) => {}, pageGone = (_tab, _how = {}) => {} }) {
   return function createTabView(tab) {
     const view = makeView(tab);
     const contents = view.webContents;
@@ -77,11 +78,18 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
     };
     contents.on('focus', tellGuardedChats);
     contents.on('blur', tellGuardedChats);
+    function installChatScripts(frame) {
+      // Remove with chat-ime.js once Electron has both Chromium fixes (#90, #485).
+      frame.executeJavaScript(CHAT_IME_RESYNC).catch(() => {});
+      frame.executeJavaScript(CHAT_FILE_LINKS)
+        .then(() => followPageLinks(frame, { contents, tabFolder: tab.folder, openFile: (file) => openFile(file, tab) })).catch(() => {});
+    }
     // Each chat gets its scripts when its frame loads (VS Code replaces the frame when the chat's
     // page changes): those its agent's module asks for, then those every chat gets.
     contents.on('did-frame-finish-load', (_event, isMainFrame, processId, routingId) => {
       if (isMainFrame) return;
       const frame = frameOf(processId, routingId);
+      if (frame && isAntigravityHub(frame)) return installChatScripts(frame);
       const agent = frame && chatAgent(frame);
       if (!agent) return;
       const { chat } = providerOf(agent);
@@ -90,12 +98,13 @@ function createTabViews({ makeView, frameOf, folderFromUrl, openTab, openExterna
         frame.executeJavaScript(CHAT_FOCUS_GUARD).catch(() => {});
       }
       // `current`: whether the tab is open and the frame still that agent's chat.
-      chat.loaded?.(frame, { current: () => current(tab) && chatAgent(frame) === agent, guidance, approvalMode });
+      const active = () => current(tab) && chatAgent(frame) === agent;
+      chat.loaded?.(frame, {
+        current: active, folder: tab.folder, guidance, approvalMode,
+        report: input => { if (active()) report(tab, agent, input); },
+      });
       contents.executeJavaScript(CHAT_LEFT_SCRIPT).catch(() => {});
-      // Remove with chat-ime.js once Electron has both Chromium fixes (#90, #485).
-      frame.executeJavaScript(CHAT_IME_RESYNC).catch(() => {});
-      frame.executeJavaScript(CHAT_FILE_LINKS)
-        .then(() => followPageLinks(frame, { contents, tabFolder: tab.folder, openFile: (file) => openFile(file, tab) })).catch(() => {});
+      installChatScripts(frame);
       chatLoaded(tab, agent);
       input(tab);
     });

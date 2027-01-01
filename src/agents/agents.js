@@ -16,6 +16,13 @@ const AGENTS = {
     // extensions), which is of no use without it.
     pack: ['openai.codex-audio'],
   },
+  antigravity: {
+    id: 'antigravity',
+    ...AGENT_NAMES.antigravity,
+    extension: 'Google.google-antigravity',
+    pack: [],
+    localOnly: true,
+  },
 };
 
 // Audio requires the desktop UI extension host, which code-server does not provide.
@@ -43,6 +50,12 @@ function normalizeAgents(value) {
   return agents.length ? agents : [DEFAULT_AGENT];
 }
 
+// Keep an empty remote selection empty. Falling back to Claude could enable it without consent.
+/** @param {string[]} agents @param {boolean} remote */
+function agentsForLocation(agents, remote) {
+  return remote ? agents.filter(id => !AGENTS[id].localOnly) : agents;
+}
+
 function normalizeAgent(value, agents, fallback = DEFAULT_AGENT) {
   const enabled = normalizeAgents(agents);
   const agent = validAgent(value);
@@ -68,8 +81,8 @@ function isAgentExtension(id) {
 
 // The extensions (lowercase IDs) of the agents that `agents` leaves out, with the rest of their
 // extension packs, and extensions unsupported by code-server.
-function leftOutExtensions(agents) {
-  const enabled = normalizeAgents(agents);
+function leftOutExtensions(agents, remote = false) {
+  const enabled = agentsForLocation(normalizeAgents(agents), remote);
   return unique([...UNSUPPORTED_EXTENSIONS, ...Object.values(AGENTS).filter((agent) => !enabled.includes(agent.id))
     .flatMap((agent) => [agent.extension, ...agent.pack].map((id) => id.toLowerCase()))]);
 }
@@ -135,6 +148,7 @@ module.exports = {
   DEFAULT_AGENT,
   UNSUPPORTED_EXTENSIONS,
   agentExtensions,
+  agentsForLocation,
   extensionListForAgents,
   agentFor,
   codexSetupWarnings,

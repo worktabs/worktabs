@@ -114,7 +114,7 @@ function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), u
   hooks.on('usage', (input, tabId, procId) => {
     const tab = tabs.get(tabId);
     if (tabId && !live(tab)) return;
-    if (accountUsage.source(tab, 'claude', procId)?.take(input)) pushState();
+    if (accountUsage.source(tab, 'claude', procId)?.take?.(input)) pushState();
   });
   hooks.on('codex-observer', (tabId) => {
     const tab = tabs.get(tabId);
@@ -124,7 +124,7 @@ function wireHooks({ hooks, tabs, sessions, accountUsage = new AccountUsage(), u
     const tab = tabs.get(tabId);
     if (!live(tab)) return;
     const tracker = accountUsage.source(tab, 'codex', procId);
-    if (tracker?.take(tabId, procId, input)) pushState();
+    if (tracker?.take?.(tabId, procId, input)) pushState();
     // The default sign-in's account changed, so its limits are read again.
     if (tracker && tracker === accountUsage.defaults.codex && input.type === 'codex-account') usagePolling.refresh('codex');
   });

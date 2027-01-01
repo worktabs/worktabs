@@ -119,7 +119,7 @@ const { SeenConversations } = require('./conversations/seen-conversations');
 const { displayLocale, language, messages, resolveLanguage, setLanguage, t, withLanguagePack } = require('./i18n');
 const { downloadRelease, ensureCodeServer } = require('./code-server/install');
 const { installWrapper } = require('./agents/mac-claude-wrap');
-const { AGENTS, isAgentExtension, managedAgentSettings, normalizeAgent } = require('./agents/agents');
+const { AGENTS, agentsForLocation, isAgentExtension, managedAgentSettings, normalizeAgent } = require('./agents/agents');
 const { mcpOf, providerOf } = require('./agents/providers');
 const { settingsDialog } = require('./window/message-box');
 const { createDialogView } = require('./window/dialog-view');
@@ -232,8 +232,13 @@ function connectInstance(port, cookie, folder = '') {
 // Outside the asar archive in the packaged app, since Windows cannot run an exe from inside it
 // and code-server cannot read a VSIX there.
 const NATIVE_DIR = app.isPackaged ? path.join(process.resourcesPath, 'native') : path.join(__dirname, '..', 'native');
+function availableAgents(tab) {
+  return agentsForLocation(config.agents, Boolean(tab?.folder && parseLinuxPath(tab.folder)));
+}
+
 function tabAgent(tab) {
-  return normalizeAgent(tab?.provider, config.agents, config.defaultAgent);
+  const enabled = availableAgents(tab);
+  return enabled.length ? normalizeAgent(tab?.provider, enabled, config.defaultAgent) : null;
 }
 
 // Only the tab that needs a missing agent waits for it. WSL prepares its own packages.
@@ -590,7 +595,7 @@ function setMultipleAccounts(enabled) {
 
 function suggestProjectBranch(repo, task) {
   return suggestBranch(repo, task, {
-    agent: config.defaultAgent, extensionsDir: config.resolvedExtensionsDir, accountEnvFor: accounts?.suggestionEnv,
+    agent: tabAgent({ folder: repo }), extensionsDir: config.resolvedExtensionsDir, accountEnvFor: accounts?.suggestionEnv,
   });
 }
 
@@ -691,7 +696,7 @@ const stateView = createViewState({
   },
   lifecycle, sessions, tabAgent, settingsPage: () => dialogs.current?.kind === 'settings' ? appDialogs.view()?.webContents : null,
   update: () => updateCoordinator.displayState, appUpdate: () => selfUpdate.state, removing, cloning,
-  repoUsed: () => tabStore.repoUsed(), repoPrompted: () => tabStore.repoPrompted(), agents: () => config.agents, accountUsage,
+  repoUsed: () => tabStore.repoUsed(), repoPrompted: () => tabStore.repoPrompted(), agents: () => availableAgents(tabs.get(lifecycle.activeId)), accountUsage,
   harness: () => ({ open: harness.current() }), pair: () => tabPair.folder(),
   installFailures: () => failedInstalls(),
   shown: (tab) => seenConversations.shownIds(tab), pulls: (tab, urls) => conversationPulls.view(tab, urls), theme: () => theme.current(), views: () => ({ win, sidebar, harnessView }),
@@ -827,6 +832,9 @@ const hosted = hostedViews({
 
 const createTabView = createTabViews({
   applyButtons: (tab) => applyLaunchButtons(tab, config.editorSettings), vsCodeLoaded: (tab) => panelWidths.follow(tab),
+  report: (tab, agent, input) => {
+    if (config.agents.includes(agent) && !parseLinuxPath(tab.folder)) sessions.report(agent, tab.id, input, null);
+  },
   guidance: createCodexGuidance(path.join(dataDir, 'codex-guidance.json')),
   makeView: (tab) => new WebContentsView({ webPreferences: viewPreferences({
     ...WORKBENCH_VIEW, partition: workbenchSession(tab.folder).partition,
@@ -878,7 +886,7 @@ function tabDependencies() {
     resolveFolder: normalizeFolder,
     describe: (folder, provider = config.defaultAgent) => ({
       name: path.basename(folder), branch: null,
-      provider: normalizeAgent(provider, config.agents, config.defaultAgent),
+      provider: tabAgent({ folder, provider }),
     }),
     mount: (tab) => {
       tab.view = createTabView(tab);
@@ -951,7 +959,7 @@ function tabDependencies() {
 }
 
 function showTabPlaceholder(tab, state, detail, progress) {
-  const page = tabPlaceholder(tab.name, state, detail, startup.status === 'pending', AGENTS[tabAgent(tab)].short, progress);
+  const page = tabPlaceholder(tab.name, state, detail, startup.status === 'pending', AGENTS[tabAgent(tab)]?.short, progress);
   tab.view.webContents.loadURL(placeholderUrl(page.title, page.detail, page.progress));
 }
 
@@ -984,7 +992,7 @@ function createWslServers(distro) {
     // A Linux package is prepared per architecture and installed by the distribution.
     // A failed download should not keep a tab of the other agent from opening.
     beforeSync: async (target, onProgress) => {
-      for (const agent of config.agents) {
+      for (const agent of agentsForLocation(config.agents, true)) {
         if (hasAgent(agent, target)) continue;
         const name = AGENTS[agent].label;
         onProgress(t('Installing {name} from Open VSX…', { name }));
@@ -1471,7 +1479,7 @@ function helperExtensions() {
 // ---- Adding and removing worktrees ---------------------------------------------------------
 
 const { addWorktreeDialog, addingTo, addWorktreeTab, suggestWorktreeBranch } = createWorktreeAdding({
-  accountLabel: repo => accounts?.label(repo, config.defaultAgent), defaultAgent: () => config.defaultAgent, suggestBranch: suggestProjectBranch,
+  accountLabel: repo => accounts?.label(repo, tabAgent({ folder: repo })), defaultAgent: repo => tabAgent({ folder: repo }), suggestBranch: suggestProjectBranch,
   dialogs, windowOpen: () => Boolean(win), remotes: () => repositories.remotes, githubRepo, addWorktree,
   setBranchLink, gitMessage, firstPrompt, openTab, tabs, forgetFocus: appDialogs.forgetFocus,
   send: (channel, ...args) => {

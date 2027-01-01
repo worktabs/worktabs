@@ -24,6 +24,8 @@ In a GitHub repository, typing an issue or PR number triggers a lookup through `
 
 Your first chat message stays in the extension as an editable draft until you send it. Agents and extensions can send prompts, code, and tool results to their providers or configured services. On upgrade, check **Settings > Agents** before starting a chat. Existing profiles can skip the initial questions. Resumed chats keep their own permissions.
 
+When you enable Antigravity, Worktabs runs `agy usage --json` to read the local account's limits. The Activity list uses conversation IDs, states, and the kinds of requests waiting for you. Worktabs checks workspace paths inside the panel. It does not copy Google's chat text into the Activity list.
+
 ## When you use Dashboard
 
 **Settings > Agents > Read agent logs for Dashboard usage** is off by default, including after upgrades. Enabling it scans existing and new sessions in the background and when Dashboard opens. This includes earlier CLI sessions, unrelated projects, and both agents even if you selected only one.

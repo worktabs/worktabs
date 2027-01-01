@@ -45,18 +45,25 @@ function setup(overrides = {}) {
 }
 
 test('New chat activates the project and requests a fresh blank chat for its agent', async () => {
-  for (const agent of ['claude', 'codex']) {
+  for (const agent of ['claude', 'codex', 'antigravity']) {
     const h = setup();
     h.select('other');
     h.tabs.get('tab').provider = agent;
     assert.equal(await h.service.newChat('/folder'), true);
     assert.deepEqual(h.calls, [
       ['open', '/folder', { activate: false }],
-      ['helper', 'tab', '/new-conversation', { agent, fresh: true }, { result: agent === 'codex' }],
+      ['helper', 'tab', '/new-conversation', { agent, fresh: true }, { result: agent === 'codex', ...(agent === 'antigravity' ? { timeout: 60000 } : {}) }],
     ]);
     assert.deepEqual(h.seen, []);
     assert.equal(h.timers.size, 0);
   }
+});
+
+test('New chat explains when no enabled agent can run in the selected tab', async () => {
+  const h = setup({ tabAgent: () => null });
+  assert.equal(await h.service.newChat('/folder'), false);
+  assert.equal(h.calls.some(([action]) => action === 'helper'), false);
+  assert.equal(h.warnings.length, 1);
 });
 
 test('New chat and history supersede each other while the helper starts', async () => {

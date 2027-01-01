@@ -50,6 +50,20 @@ test('saving settings takes the agents, tells open Codex chats, and updates the 
   assert.deepEqual(calls.filter((call) => call[0] === 'usage').map((call) => call[1]), ['claude', 'codex']);
 });
 
+test('selecting Antigravity installs it and refreshes usage without asking about other agents', async () => {
+  const installed = [];
+  const { actions, calls, config } = setup({ ensureAgent: async agent => { installed.push(agent); } });
+  config.codexApprovalMode = 'auto-review';
+  config.unsetApprovals = ['permissionMode', 'codexApprovalMode'];
+  const input = { agents: ['antigravity'], defaultAgent: 'antigravity' };
+  assert.deepEqual(await actions.saveSettings(input), { ok: true });
+  assert.equal(config.defaultAgent, 'antigravity');
+  assert.deepEqual(config.extensions, ['Google.google-antigravity']);
+  assert.deepEqual(installed, ['antigravity']);
+  assert.deepEqual(calls.filter(([name]) => name === 'usage'), [['usage', 'antigravity']]);
+  assert.deepEqual(config.unsetApprovals, ['permissionMode', 'codexApprovalMode']);
+});
+
 test('enabling a second agent requires its own choice and preserves it through restart', async (t) => {
   const previous = process.env.WORKTABS_CONFIG;
   delete process.env.WORKTABS_CONFIG;
