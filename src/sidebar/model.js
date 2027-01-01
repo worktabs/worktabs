@@ -313,7 +313,7 @@ const sidebarModel = (() => {
   function conversationName(conversation, newName = 'New conversation') {
     if (conversation.subagent) {
       return conversation.agentNickname || conversation.title || conversation.agentRole
-        || conversation.agentPath?.split('/').filter(Boolean).at(-1) || newName;
+        || conversation.agentPath?.split('/').filter(Boolean).at(-1) || conversation.savedLabel || newName;
     }
     return conversation.title || conversation.prompt || conversation.savedLabel || newName;
   }

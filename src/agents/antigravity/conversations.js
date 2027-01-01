@@ -20,9 +20,8 @@ function handle(store, tabId, input) {
   const id = rowId(tabId, input.threadId);
   const state = stateOf(input);
   const previous = store.sessions.get(id);
-  // Snapshots include past conversations. Only end a run seen working or waiting here.
   const active = state === 'working' || state === 'waiting';
-  if (!active && previous?.state !== 'working' && previous?.state !== 'waiting') return;
+  if (!active && !previous) return;
   const now = store.now();
   const session = previous ?? store.add(id, { tabId, provider: 'antigravity', threadId: input.threadId,
     conversation: true, procs: new Set(), state: 'idle', since: now, archived: false, unread: false });
@@ -32,6 +31,11 @@ function handle(store, tabId, input) {
   if (nested) {
     session.subagent = true;
     session.parentThreadId = input.parentThreadId;
+  }
+  // Past conversations can be renamed, but only end a run we saw in progress.
+  if (!active && session.state !== 'working' && session.state !== 'waiting') {
+    if (renamed || nested) store.emit('change', tabId);
+    return;
   }
   const requests = new Map();
   if (state === 'waiting' && Array.isArray(input.pending)) {

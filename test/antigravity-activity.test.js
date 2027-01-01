@@ -138,6 +138,26 @@ test('running, questions, approvals, background work, interruption and later res
   assert.equal(row.unread, false);
 });
 
+test('renaming a completed conversation updates history without repeating a notification', async () => {
+  const { connect, store } = fixture();
+  const { update } = connect();
+  update(entry('done', 2), entry('done', 1, 4));
+  await setImmediate();
+  const [row] = store.displayRows('one');
+  store.markSeen('one', row.id);
+  const events = [];
+  store.on('state', () => events.push('state'));
+  store.on('change', () => events.push('change'));
+  const renamed = entry('done', 1, 4);
+  renamed.summary.annotations = { title: 'Review docs' };
+  update(renamed);
+  update(renamed);
+  await setImmediate();
+  assert.deepEqual(events, ['change']);
+  assert.equal(store.history('one')[0].title, 'Review docs');
+  assert.equal(store.hasUnread('one'), false);
+});
+
 test('the chat can identify only a conversation the hub reports as visible', async () => {
   const { connect } = fixture();
   const { document, send } = connect();
