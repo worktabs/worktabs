@@ -31,6 +31,10 @@ function fixture(t) {
     git(repo, 'commit', '-qm', message);
     return git(repo, 'rev-parse', 'HEAD').trim();
   };
+  const steps = () => {
+    for (const step of ['deslop', 'no-comments', 'blast-radius']) evidence('add', step, 'HEAD', 'nothing found');
+    evidence('add', 'Independent verdict', 'HEAD', 'PASS');
+  };
   const rows = () => evidence('table', 'main').stdout.trim().split('\n').slice(2).map((row) => row.split(' | ').map((cell) => cell.replace(/^\| | \|$/g, '')));
   /** Checks a filled-in report with the current table, and `more` text, for the pull request at `pull`. */
   const check = (more = git(repo, 'rev-parse', 'HEAD'), pull = 'HEAD', edit = (text) => text) => {
@@ -38,7 +42,7 @@ function fixture(t) {
     fs.writeFileSync(report, edit(`${evidence('table').stdout}\n${HEADINGS}\n${more}\n`));
     return evidence('check', report, '7');
   };
-  return { repo, folder, report, evidence, write, commit, rows, check };
+  return { repo, folder, report, evidence, write, commit, steps, rows, check };
 }
 
 test('a result names the commit it ran on and the files changed since', (t) => {
@@ -86,9 +90,10 @@ test('a run without a result replaces an earlier pass', (t) => {
 });
 
 test('a check that should fail counts when it fails', (t) => {
-  const { evidence, rows, check } = fixture(t);
+  const { evidence, rows, steps, check } = fixture(t);
   assert.equal(evidence('fails', 'Old code', '--', process.execPath, '-e', 'process.exitCode = 1').status, 0);
   assert.equal(rows()[0][1], 'failed (exit 1), as it should');
+  steps();
   assert.equal(check().status, 0);
   assert.equal(evidence('fails', 'Old code', '--', process.execPath, '-e', '').status, 1);
   assert.match(evidence('table').stderr, /PROBLEM Old code: passed/);
@@ -112,10 +117,11 @@ test('evidence cannot go into the worktree that cleanup deletes', (t) => {
 });
 
 test('a report needs the current table, the head and a clean worktree', (t) => {
-  const { evidence, write, commit, check, report } = fixture(t);
+  const { evidence, write, commit, steps, check, report } = fixture(t);
   write('a.js', '1');
   commit('feat: a');
   assert.match(evidence('table').stderr, /PROBLEM There is no evidence/);
+  steps();
   evidence('add', 'Verdict', 'HEAD', 'PASS');
   const good = check();
   assert.deepEqual([good.status, good.stderr], [0, '']);
@@ -136,10 +142,31 @@ test('a report needs the current table, the head and a clean worktree', (t) => {
   commit('fix: a');
   const late = evidence('check', report, '7');
   assert.equal(late.status, 1);
-  assert.match(late.stderr, /Repeat these, .*:\n {2}Verdict \(a\.js\)/);
+  assert.match(late.stderr, /Repeat these, [^]*\n {2}Verdict \(a\.js\)/);
   assert.match(late.stderr, /not have the table as it is now/);
   // With a current table, an older check is the reader's judgment.
   assert.equal(check().status, 0);
+});
+
+test('a report needs an entry for each required step', (t) => {
+  const { evidence, rows, check } = fixture(t);
+  const missing = () => [...check().stderr.matchAll(/^PROBLEM (.+?):/gm)].map(([, name]) => name);
+  evidence('add', 'Tests', 'HEAD', 'passed');
+  evidence('add', 'deslop, no-comments, blast-radius', 'HEAD', 'nothing found');
+  assert.deepEqual(missing(), ['deslop', 'no-comments', 'blast-radius', 'Independent verdict']);
+  evidence('add', 'deslop', 'HEAD', 'read the diff, one comment shortened');
+  for (const nothing of ['', ' ', 'skipped', 'Skipped: ']) {
+    const { status, stderr } = evidence('add', 'no-comments', 'HEAD', nothing);
+    assert.deepEqual([status, stderr.trim()], [1, 'Say what the check found, or why it was skipped.']);
+  }
+  evidence('add', 'Independent verdict', 'HEAD', 'no PASS yet');
+  assert.deepEqual(missing(), ['Independent verdict', 'no-comments', 'blast-radius']);
+  evidence('add', 'no-comments', 'HEAD', 'skipped: the diff has no comment');
+  evidence('add', 'blast-radius', 'HEAD', 'no other caller');
+  evidence('add', 'Independent verdict', 'HEAD', 'PASS, 2 notes');
+  const { status, stderr } = check();
+  assert.deepEqual([status, stderr], [0, '']);
+  assert.equal(rows().find(([name]) => name === 'no-comments')[1], 'skipped: the diff has no comment');
 });
 
 test('a renamed file and a commit that is gone count as changed', (t) => {
