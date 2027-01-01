@@ -2,6 +2,36 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.43.2] - 2027-01-01
+
+### Bug fixes
+- keep sending the agents' events after an answer that breaks off ([#846](https://github.com/worktabs/worktabs/pull/846))
+- confirm an opened Codex conversation while Codex Diff is in view ([#836](https://github.com/worktabs/worktabs/pull/836))
+
+### Refactoring
+- read the shown conversation in tests as the page does ([#845](https://github.com/worktabs/worktabs/pull/845))
+- share the child process code of the two Windows wrappers ([#840](https://github.com/worktabs/worktabs/pull/840))
+- send the agent wrappers' requests with one function per file ([#839](https://github.com/worktabs/worktabs/pull/839))
+- pass a one-time approval to the decision instead of storing it ([#838](https://github.com/worktabs/worktabs/pull/838))
+- use the shared helpers for waits and for counting a download ([#837](https://github.com/worktabs/worktabs/pull/837))
+- return the props of a chat's React tree without a reason ([#834](https://github.com/worktabs/worktabs/pull/834))
+- check once that the clone dialog is in front ([#833](https://github.com/worktabs/worktabs/pull/833))
+- build the elements of the dialog page in one way ([#832](https://github.com/worktabs/worktabs/pull/832))
+- list the dialog's forms and their empty state once ([#831](https://github.com/worktabs/worktabs/pull/831))
+- read and write stored view choices in one place ([#830](https://github.com/worktabs/worktabs/pull/830))
+- decide once whether Usage, Time and PRs can be shown ([#829](https://github.com/worktabs/worktabs/pull/829))
+- remove values that the Dashboard and Harness models compute for nobody ([#828](https://github.com/worktabs/worktabs/pull/828))
+- remove the side bar functions that only pass a call on ([#827](https://github.com/worktabs/worktabs/pull/827))
+- remove the combined session tracker that only tests used ([#826](https://github.com/worktabs/worktabs/pull/826))
+- import names from the files that define them ([#825](https://github.com/worktabs/worktabs/pull/825))
+- remove the unpinned extension rule of WSL tabs ([#824](https://github.com/worktabs/worktabs/pull/824))
+- remove the coverage query that the app never sends to the core ([#823](https://github.com/worktabs/worktabs/pull/823))
+- build Monitor decisions with the existing recorded() ([#822](https://github.com/worktabs/worktabs/pull/822))
+
+### Documentation
+- stop a readiness report that lacks a required step ([#842](https://github.com/worktabs/worktabs/pull/842))
+- ask for replaced code to go in the same change ([#841](https://github.com/worktabs/worktabs/pull/841))
+
 ## [0.43.1] - 2026-12-31
 
 ### Bug fixes
