@@ -148,10 +148,10 @@ const sidebarModel = (() => {
     let listed = [];
     if (group.git) listed = worktrees || state.worktrees.get(group.key)?.items || state.savedWorktrees.get(group.key) || [];
     else if (!group.other) listed = [{ path: group.path, branch: null, main: false }];
-    const folders = listed.map((folder) => ({ ...folder, repo, tab: state.tabsByFolder.get(keyOf(folder.path)) }));
+    const folders = listed.filter((folder) => !folder.missing).map((folder) => ({ ...folder, repo, tab: state.tabsByFolder.get(keyOf(folder.path)) }));
     for (const tab of group.tabs) {
       if (folders.some((folder) => keyOf(folder.path) === keyOf(tab.folder))) continue;
-      folders.push({ path: tab.folder, branch: tab.branch, main: Boolean(tab.repo) && keyOf(tab.folder) === keyOf(tab.repo), repo, tab });
+      folders.push({ path: tab.folder, unlisted: true, branch: tab.branch, main: Boolean(tab.repo) && keyOf(tab.folder) === keyOf(tab.repo), repo, tab });
     }
     return folders;
   }
@@ -188,6 +188,12 @@ const sidebarModel = (() => {
     return rows;
   }
 
+  // A tab can outlive its worktree. Only a root still listed by Git can host another tab's chat.
+  function linkedFolder(folders, path) {
+    const key = pathKey(path);
+    return folders.find((folder) => !folder.main && !folder.missing && !folder.unlisted && pathKey(folder.path) === key);
+  }
+
   // A chat on main follows only the newest folder outside main. Once it disappears,
   // older worktrees are history and should not supply the chat's code or branch.
   function placedIn(folders, tab, conversation) {
@@ -196,7 +202,7 @@ const sidebarModel = (() => {
     if (pathKey(tab.folder) !== main) return null;
     const newest = conversation.workFolders?.find((path) => pathKey(path) !== main);
     if (!newest) return null;
-    return folders.find((folder) => !folder.main && pathKey(folder.path) === pathKey(newest)) ?? null;
+    return linkedFolder(folders, newest) ?? null;
   }
 
   // placedIn for a view that does not go by repository (Sessions).
@@ -438,6 +444,6 @@ const sidebarModel = (() => {
     return choices;
   }
 
-  return { placement, orderedPulls, pullLabel, projectChoices, sessionCards, sessionStates, tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
+  return { linkedFolder, placedIn, placement, orderedPulls, pullLabel, projectChoices, sessionCards, sessionStates, tabSnapshot, matches, groupKeyOf, groups, ghqOwner, ownerOf, ownerKeyOf, byOwner, sections, followOpenTabs, expandedRepos, foldersOf, ownerExpanded, shownOwners, shownFolder, shownGroups, shownOwnerGroups, badgeOf, conversationBadge, conversationName, nestConversations, shortName, folderName, branchOf, mostUrgent, keyOf, basename, dirname, pathKey, isInside };
 })();
 if (typeof module === 'object') module.exports = sidebarModel;

@@ -21,8 +21,12 @@ async function gitWorktrees(repo) {
       entry[key] = rest.join(' ') || true;
     }
     if (!entry.worktree || entry.bare) continue;
+    const folder = localPath(repo, entry.worktree);
+    // A missing .git file alone can make a worktree prunable. Its folder may still hold files.
+    const missing = index > 0 && entry.prunable && !entry.locked && !parseSshPath(folder) && isGone(folder);
     worktrees.push({
-      path: localPath(repo, entry.worktree),
+      path: folder,
+      ...(missing ? { missing: true } : {}),
       branch: typeof entry.branch === 'string' ? entry.branch.replace(/^refs\/heads\//, '') : null,
       // The commit it has checked out, which git knows even when its folder is gone.
       head: typeof entry.HEAD === 'string' ? entry.HEAD : null,
@@ -469,9 +473,8 @@ function isGone(folder) {
 // The repository and branch of `folder` when it is a worktree that can be removed (a linked
 // one, not the main worktree or a folder inside a worktree), else null: { repo, branch, head,
 // locked, missing }. A worktree whose folder was deleted by hand stays in git's list (as
-// prunable), and in the side bar, until it is removed; without the folder to ask, `repo` (the
-// side bar's row says it) has to name its repository (missing: true). Only when nothing is
-// there: a folder that git does not take for a worktree is not deleted on the row's word.
+// prunable). Without the folder to ask, the repository menu supplies `repo` (missing: true).
+// If the folder exists, only Git can establish whether it is a worktree.
 async function removableWorktree(folder, repo = null) {
   let main = await mainWorktree(folder);
   const missing = !main && !parseSshPath(folder) && typeof repo === 'string' && isGone(folder);

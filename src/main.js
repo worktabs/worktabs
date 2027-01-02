@@ -1325,7 +1325,14 @@ function logRepos(line) {
 function repoMessage() { return repositories.message(); }
 function unclonedView() { return repositories.uncloned(); }
 function refreshRepos(options) { return repositories.refresh(options); }
-function rememberWorktrees(repo, items) { repositories.remember(repo, items); }
+function rememberWorktrees(repo, items) {
+  repositories.remember(repo, items);
+  const before = tabPair.folder();
+  tabPair.refreshed(repo, items);
+  stateView.refreshed(repo, items);
+  // In Chat there may be no editor tab to signal the change in selection.
+  if (before !== tabPair.folder()) stateView.push();
+}
 function refreshApproved(all = false) { return repositories.refreshApproved(all); }
 
 function sendRepos() {
@@ -1546,6 +1553,7 @@ function openConversationPull(tabId, sessionId, url) {
 
 const { showAddMenu, showTabMenu, showRepoMenu, showWorktreeMenu, showCloneMenu, showUnclonedMenu, showOwnerMenu, showPullsMenu } = createMenus({
   pullsOf,
+  worktrees: repo => repositories.worktrees.get(repo.toLowerCase()) || [],
   accountMenu: repo => accounts?.menu(repo) || [],
   persistent: tab => !!codeServers.forFolder(tab.folder)?.persistent,
   popup: (template) => Menu.buildFromTemplate(template).popup({ window: win }),

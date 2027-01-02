@@ -2,6 +2,7 @@
 // window's title, which counts the conversations waiting and working. The window and its views
 // are injected, so fakes test it.
 const { t } = require('../i18n');
+const { linkedFolder, pathKey } = require('../sidebar/model');
 const { coalesce } = require('../util');
 const { AccountUsage } = require('../agents/usage-accounts');
 
@@ -46,7 +47,7 @@ function createViewState({ lifecycle, sessions, tabAgent, deliveryState = null, 
           branch: tab.branch,
           // A restored WSL group is only a display hint. Settings and worktree operations
           // still use the result of this session's Git lookup on the tab itself.
-          repo: tab.sidebarRepo ?? tab.repo,
+          repo: orphaned.has(tab) ? null : tab.sidebarRepo ?? tab.repo,
           folder: tab.folder,
           server: tab.server,
           port: lifecycle.ports.port(id) || null,
@@ -106,7 +107,22 @@ function createViewState({ lifecycle, sessions, tabAgent, deliveryState = null, 
   // tab and conversation: they go once on the next turn of the event loop.
   const push = coalesce(pushNow, schedule);
 
-  return { viewState, updates, push };
+  // A fresh Git list can retire a worktree while its editor has unsaved changes.
+  // Keep that tab in Other folders. A new tab at the same path gets its own lookup.
+  const orphaned = new WeakSet();
+  function refreshed(repo, items) {
+    const key = pathKey(repo);
+    for (const tab of lifecycle.tabs.values()) {
+      if (!tab.linkedWorktree || !tab.repo || pathKey(tab.repo) !== key) continue;
+      const missing = !linkedFolder(items, tab.root);
+      if (missing === orphaned.has(tab)) continue;
+      if (missing) orphaned.add(tab);
+      else orphaned.delete(tab);
+      push();
+    }
+  }
+
+  return { viewState, updates, push, refreshed };
 }
 
 module.exports = { createViewState, windowTitle };
