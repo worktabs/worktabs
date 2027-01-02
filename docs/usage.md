@@ -279,7 +279,7 @@ An agent started on the main worktree often makes another worktree and works the
 
 - It applies to conversations of a tab open on the repository's main worktree. A conversation opened in another worktree stays there.
 - Working in a folder means editing a file there, running a command after `cd` into it, or `git -C` with it. Reading a file elsewhere does not count. For Codex it is the folder a command ran in.
-- The row goes under the newest worktree of the same repository that the conversation has worked in and that still exists. Going back to an earlier worktree does not move it. When none is left, it returns under the main worktree. Work in another repository does not move it.
+- When the conversation starts work in a new worktree of this repository, its row moves there. Revisiting an older worktree leaves the row in place. If you remove the new worktree or start work in another repository for the first time, the row returns to the main worktree.
 - The row still belongs to the main worktree's tab. A home icon marks it. Archiving it and its menu go to that tab, and that tab's counts and stop warnings include it.
 - Clicking it shows its chat beside the code of the worktree that lists it. The chat stays in the main worktree's tab, and the code is the worktree's own tab, which opens if it was not open. A click on its card in Sessions, on a notification or on a badge does the same. In **Chat**, only the chat shows, and the worktree's tab opens when you press **Review** or **Code**.
   - **Review** shows the changes of that worktree, and its number counts them. The side bar highlights the worktree's row.

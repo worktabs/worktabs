@@ -188,15 +188,15 @@ const sidebarModel = (() => {
     return rows;
   }
 
-  // The linked worktree of `folders` that a conversation of the main worktree's tab is listed under,
-  // else null. The newest still listed wins, so going back and forth does not move its row.
+  // A chat on main follows only the newest folder outside main. Once it disappears,
+  // older worktrees are history and should not supply the chat's code or branch.
   function placedIn(folders, tab, conversation) {
-    if (!tab?.repo || pathKey(tab.folder) !== pathKey(tab.repo)) return null;
-    for (const worked of conversation.workFolders || []) {
-      const found = folders.find((folder) => !folder.main && pathKey(folder.path) === pathKey(worked));
-      if (found) return found;
-    }
-    return null;
+    if (!tab?.repo) return null;
+    const main = pathKey(tab.repo);
+    if (pathKey(tab.folder) !== main) return null;
+    const newest = conversation.workFolders?.find((path) => pathKey(path) !== main);
+    if (!newest) return null;
+    return folders.find((folder) => !folder.main && pathKey(folder.path) === pathKey(newest)) ?? null;
   }
 
   // placedIn for a view that does not go by repository (Sessions).
