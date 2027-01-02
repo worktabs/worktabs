@@ -386,6 +386,19 @@ function frameLink(tab, { target = 'file:///repo/src/index.js#L20', text = 'link
   };
 }
 
+test('Codex Settings in the active editor chooses Code and restores its width', async () => {
+  for (const background of [false, true]) {
+    const widths = [];
+    const { chat, tab, choice, watches } = setup({ others: ['other'], switchWidth: next => () => widths.push(next) });
+    await chat.choose('chat');
+    watches[background ? 1 : 0].resolve(chatOnly({ maximized: false, codexSettings: true }));
+    await settle();
+    assert.equal(choice.view, background ? 'chat' : 'code');
+    assert.deepEqual(widths, background ? ['chat'] : ['chat', 'code']);
+    assert.equal(Boolean(tab.immersive), background);
+  }
+});
+
 test('following a chat file link chooses Code for all tabs and restores its width', async () => {
   for (const options of [
     { agent: 'anthropic.claude-code', target: 'src/index.js:20' },
