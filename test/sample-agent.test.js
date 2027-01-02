@@ -136,7 +136,7 @@ test('its side bar row has its name and a mark of its own, never another agent\'
 });
 
 // Settings as dialog/index.html loads its scripts, for the part that lists the agents.
-function settingsPage(config, options, agentNames) {
+function settingsPage(config, options, agentNames, antigravityPermissionPreset) {
   const dialog = settingsDialog({ ...DEFAULTS, ...config }, { extensions: [], appVersion: '', canCheckApp: false, systemLanguage: 'en', ...options });
   const document = pageDocument('dialog');
   const nothing = () => {};
@@ -148,10 +148,20 @@ function settingsPage(config, options, agentNames) {
     if (script === 'i18n/translate.js') vm.runInContext('var t = translator({})', context);
     if (script === 'agents/agent-names.js') Object.assign(vm.runInContext('AGENT_NAMES', context), agentNames);
   }
-  context.showSettingsForm(dialog);
+  context.showSettingsForm({ ...dialog, antigravityPermissionPreset });
   const byId = (id) => document.getElementById(id);
   return {
     byId,
+    async save() {
+      let saved;
+      context.window.host = { settings: { save: async input => { saved = input; } }, answer: nothing };
+      context.runPending = require('../src/button-feedback').runPending;
+      context.takeTypedGithubHost = () => true;
+      context.repoSourceChoices = context.repoLocationChanges = nothing;
+      byId('settings-stalled-days').checkValidity = () => true;
+      await context.saveSettings();
+      return saved;
+    },
     agents: () => byId('settings-agent-list').querySelectorAll('.agent-row').map((row) => row.textContent),
     accountGroups: () => byId('account-list').querySelectorAll('.account-group').map((group) => group.getAttribute('aria-label')),
     choose: (value) => {
@@ -204,6 +214,42 @@ test('Settings asks for a mode on first enable and restores a saved one on re-en
         assert.equal(select.hidden, !checked);
       }
     }
+  }
+});
+
+test('Settings offers Auto when enabling Antigravity and leaves the global preset alone when disabled', async () => {
+  const page = settingsPage({ agents: ['claude'] }, {}, {}, '');
+  const input = page.byId('settings-agent-list').querySelectorAll('input[name="settings-agents"]').find(row => row.value === 'antigravity');
+  const select = page.byId('settings-antigravity-preset');
+  assert.equal(select?.hidden, true);
+  for (const checked of [true, false]) {
+    input.checked = checked;
+    input.dispatchEvent({ type: 'change' });
+    assert.equal(select?.hidden, !checked);
+    assert.equal(select.value, 'auto');
+    const saved = await page.save();
+    assert.equal(saved.antigravityPermissionPreset, checked ? 'auto' : undefined);
+    assert.equal(saved.previousAntigravityPermissionPreset, checked ? '' : undefined);
+  }
+});
+
+test('Settings preserves existing Antigravity defaults and sends the prior preset with deliberate changes', async () => {
+  for (const preset of ['', 'auto', 'request-review', 'turbo', null, undefined]) {
+    const page = settingsPage({ agents: ['antigravity'] }, {}, {}, preset);
+    const select = page.byId('settings-antigravity-preset');
+    assert.equal(select?.hidden, false);
+    assert.equal(select.disabled, preset == null);
+    assert.equal(select.value, preset ?? 'unavailable');
+    assert.ok(select.selectedIndex >= 0);
+    assert.equal(select.options.some(item => item.value === 'turbo' && !item.disabled), false);
+    const untouched = await page.save();
+    assert.equal(Object.hasOwn(untouched, 'antigravityPermissionPreset'), false);
+    assert.equal(Object.hasOwn(untouched, 'previousAntigravityPermissionPreset'), false);
+    if (select.disabled) continue;
+    select.value = preset === 'auto' ? 'request-review' : 'auto';
+    const saved = await page.save();
+    assert.equal(saved.antigravityPermissionPreset, select.value);
+    assert.equal(saved.previousAntigravityPermissionPreset, preset);
   }
 });
 
