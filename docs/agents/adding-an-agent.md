@@ -16,7 +16,8 @@ Put it in `src/agents/<id>/index.js` and add it to `PROVIDERS` in [`src/agents/p
 | `accounts` | No | No account menu. The agent keeps the sign-in it has |
 | `usage` | No | No section in the usage footer |
 | `mcp` | No | No key or token, no card in Settings, and no messages or starts from other conversations |
-| `logs` | No | No usage in Dashboard, and the Harness report does not list it |
+| `logs` | No | No JSONL usage in Dashboard, and the Harness report does not list it |
+| `history` | No | No separate database reader for Dashboard. Use `logs` for JSONL files. |
 
 In `conversations`, `handle` keeps its rows in the store. A row is listed when it has `conversation: true`. Every other member is optional.
 

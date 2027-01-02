@@ -17,7 +17,7 @@ async function chooseFirstAgent(config, ask, save, antigravityPermissions) {
   const { response, checkboxChecked } = await ask({
     message: t('Which agent should open in new tabs?'),
     detail: [t('Worktabs installs extensions from Open VSX. You can change this later in Settings > Agents.'),
-      t('Antigravity is available in local tabs only.')].join(' '),
+      t('Antigravity is unavailable in hosted SSH browsers.')].join(' '),
     checkboxLabel: t('Enable all agents'),
     buttons: [...offered.map((id) => AGENTS[id].label), t('Quit')],
     cancelId: offered.length,

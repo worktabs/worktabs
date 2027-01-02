@@ -8,7 +8,7 @@ const { Ledger, digest } = require('./ledger');
 const { withParent } = require('./agent-tokens');
 const { branchName } = require('./grants');
 const { parseWslPath, windowsPath, wslDistro } = require('../wsl/wsl');
-const { conversationIdOf, mcpAgents, mcpOf } = require('../agents/providers');
+const { conversationIdOf, mcpTargets, mcpOf } = require('../agents/providers');
 const { sleep } = require('../util');
 
 const id = { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$' };
@@ -122,9 +122,9 @@ class Assignments {
       'Create the exact new branch and worktree configured for the destination alias. Reuse the request ID on retry.',
       request, args => this.start(client, 'create_worktree', args)));
     if (allowed('start_conversation')) tools.push(operation('start_conversation',
-      'Open a new conversation with an attributed first message. Claude receives it as a message from another session; Codex starts a new thread with it. When that cannot happen, as for a Claude whose settings hold those messages, the target gets a draft a human submits. Repeat the same request for its actual conversation reference.',
+      'Open a new conversation with an attributed first message. Claude and Codex can start directly or leave a draft for review. For Antigravity, draft_ready means the user must review and submit the draft. Worktabs cannot confirm submission or return a report for Antigravity. Repeat the same request to check status.',
       // Clients have always been told of Codex before Claude.
-      { ...request, provider: { type: 'string', enum: mcpAgents().reverse() }, message: { type: 'string', minLength: 1, maxLength: 4096 } },
+      { ...request, provider: { type: 'string', enum: mcpTargets().reverse() }, message: { type: 'string', minLength: 1, maxLength: 4096 } },
       args => this.start(client, 'start_conversation', args)));
     if (allowed('return_events')) tools.push(operation('cancel_assignment',
       'Stop tracking an assignment and suppress its unsent report. Does not interrupt the provider or undo work.',
@@ -203,7 +203,7 @@ class Assignments {
     // The parent runs on this machine or in WSL, whose report the distribution's agent delivers.
     if (!scope || !parent?.live.owner || !parent.live.turnId || parent.tab.server !== 'running' ||
         !sameFolder(parent.row.cwd, parent.tab.folder) || !reachable(parent)) return { status: 'unavailable' };
-    if (args.provider && (!mcpOf(args.provider) || !scope.providers?.includes(args.provider) ||
+    if (args.provider && (!mcpTargets().includes(args.provider) || !scope.providers?.includes(args.provider) ||
         !this.runtime.providers().includes(args.provider))) {
       return { status: 'unsupported_provider' };
     }
@@ -218,7 +218,7 @@ class Assignments {
       this.callers.delete(key);
       return { status };
     };
-    if (args.provider && scope.actions.includes('return_events')) {
+    if (mcpOf(args.provider) && scope.actions.includes('return_events')) {
       entry.returns = digest(client.tokenHash);
       if (!this.replies.client(entry)) return refuse();
     }
@@ -312,7 +312,7 @@ class Assignments {
     const active = () => this.tabs.get(tab.id) === tab && tab.folder === folder && valid() && (!!wsl || local(folder));
     const text = message.replace(/\r\n/g, '\n').trim();
     const agent = mcpOf(entry.provider);
-    const body = agent.messageText ? agent.messageText(text) : text;
+    const body = agent?.messageText ? agent.messageText(text) : text;
     const instruction = entry.returns
       ? 'Reply with one line "Worktabs ' + entry.id + ' result: your summary" (max 512 characters). Use question or failure instead of result when needed. '
       : '';
@@ -320,12 +320,14 @@ class Assignments {
     const pending = { entry, tab, client, wsl, timer: null, after: this.sessions.seq, fingerprint: digest(prompt), active, title: titleOf(text) };
     this.pending.set(entry.id, pending);
     const current = () => this.pending.get(entry.id) === pending && active();
-    if (agent.start && await agent.start(this, pending, prompt, current)) return;
+    if (agent?.start && await agent.start(this, pending, prompt, current)) return;
     if (entry.status !== 'opening') return;
     if (wsl && !await this.checkWsl(pending, null)) return;
     const opened = await this.runtime.first(tab, prompt, entry.provider, current);
     if (entry.status !== 'opening') return;
     if (!opened || !current()) return this.finish(entry, 'inspect_target');
+    // A draft-only provider cannot confirm the submission or identify its turn.
+    if (!agent) return this.finish(entry, 'draft_ready');
     pending.timer = setTimeout(() => this.finish(entry, 'interrupted'), 30 * 60 * 1000);
     pending.timer.unref();
     this.ledger.save(entry, { status: 'review_required' });

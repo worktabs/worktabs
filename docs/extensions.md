@@ -19,7 +19,7 @@ In a local tab, open **Codex Settings** from **Chat** to see the settings over y
 
 ## Google Antigravity
 
-1. In **Settings > Agents**, select **Antigravity**. To open it in new local tabs, select it as the default agent.
+1. In **Settings > Agents**, select **Antigravity**. To open it in new desktop tabs, select it as the default agent.
 2. Check **Antigravity global permission preset** and choose **Save**. Check the **Google Antigravity** row in **Extensions and updates** to follow the Open VSX installation.
 3. Open a local tab. If another agent opens, select **Antigravity** in the secondary side bar alongside the other agents. In a narrow side bar, open **…** to see the other tabs.
 4. Sign in through Google's panel. The extension installs and starts its own `agy` server.
@@ -36,9 +36,9 @@ Finish setup before you add a worktree with a task. If Worktabs cannot confirm t
 
 If you previously added `Google.google-antigravity` as an extra extension, Worktabs keeps it enabled and preserves your default agent.
 
-Antigravity requires a local tab with Worktabs-managed code-server. WSL and SSH tabs use another enabled agent if one is available. If you selected only Antigravity, remote tabs open without an agent.
+Use Worktabs-managed code-server. In desktop tabs, Antigravity runs where you open the folder, including WSL and SSH. Sign in on each host. The permission preset in Worktabs Settings applies to the local computer. SSH tabs that run the browser on the host use another enabled agent if available.
 
-Worktabs reads [usage limits](usage.md#antigravity-usage) and tracks conversations while the panel is loaded. The extension shares Google's local sign-in across projects. Worktabs project accounts, local MCP message delivery, and Dashboard token totals are unavailable for Antigravity. Changes to Google's panel messages or the way code-server loads webviews can interrupt tracking or leave the panel blank.
+Worktabs reads [usage limits](usage.md#antigravity-usage) and tracks conversations while the panel is loaded. Projects on the same host share Google's sign-in. Worktabs cannot assign a different Google account to each project. You can enable [local token history](usage.md#antigravity-usage) and [connect Antigravity to Local MCP](local-mcp.md#connect-antigravity). Changes to Google's panel messages or the way code-server loads webviews can interrupt tracking or leave the panel blank.
 
 ## Sources and update responsibilities
 

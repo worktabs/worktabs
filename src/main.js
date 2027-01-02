@@ -206,6 +206,19 @@ const webviewSites = createWebviewSites();
 // session so the tunnel never carries credentials from another host.
 const sshSessions = new Map();
 
+// Link a remote webview to its own running instance. Never resolve a
+// remote port by searching another host's managers or the local session.
+function panelServer(contents, port) {
+  const tab = pageTabs.get(contents.id);
+  if (tab ? tab.view?.webContents !== contents : !updateProbeContents.has(contents.id)) return null;
+  if (!tab || !parseLinuxPath(tab.folder)) return config.devCodeServerDir ? null : codeServers.local();
+  const manager = codeServers.forFolder(tab.folder);
+  const instance = manager.instances.get(tab.id);
+  if (!instance?.started || instance.port !== port || manager.hosted) return null;
+  return { codeServerDir: manager.codeServerDir, extensionsDir: manager.extensionsDir, files: manager.files,
+    ports: () => manager.ports(), signal: instance.connection.signal };
+}
+
 function workbenchSession(folder) {
   const remote = parseSshPath(folder);
   if (!remote) return { partition: PARTITION, sites: webviewSites };
@@ -216,7 +229,7 @@ function workbenchSession(folder) {
     const storage = session.fromPartition(partition);
     protectSession(storage, 'tabs');
     storage.registerPreloadScript({ type: 'frame', id: 'worktabs-codex-frame', filePath: CODEX_FRAME_PRELOAD });
-    sites.attach(storage);
+    sites.attach(storage, panelServer);
     sshSessions.set(host, { partition, sites });
   }
   return sshSessions.get(host);
@@ -234,7 +247,8 @@ function connectInstance(port, cookie, folder = '') {
 // and code-server cannot read a VSIX there.
 const NATIVE_DIR = app.isPackaged ? path.join(process.resourcesPath, 'native') : path.join(__dirname, '..', 'native');
 function availableAgents(tab) {
-  return agentsForLocation(config.agents, Boolean(tab?.folder && parseLinuxPath(tab.folder)));
+  const host = sshHost(parseSshPath(tab?.folder)?.distro);
+  return agentsForLocation(config.agents, !!host && config.hostedSshHosts.includes(host));
 }
 
 function tabAgent(tab) {
@@ -643,7 +657,7 @@ const codeServers = createServerRegistry({ createWsl: createWslServers });
 const dashboardUsage = createUsageFeed({
   enabled: config.usageFromLogs,
   tokens: {
-    dataDir, analyze: analysis.analyze, isAnalysisRunning: analysis.isRunning, sources: () => usageSources(codeServers),
+    dataDir, analyze: analysis.analyze, isAnalysisRunning: analysis.isRunning, sources: () => usageSources(codeServers, config.antigravityHistory),
     log: (line) => fs.appendFile(path.join(dataDir, 'logs', 'token-usage.log'), `${new Date().toISOString()} ${line}\n`, () => {}),
     worktrees: worktreeLister({
       repos: () => (repositories.list || []).map((repo) => repo.path),
@@ -834,7 +848,7 @@ const hosted = hostedViews({
 const createTabView = createTabViews({
   applyButtons: (tab) => applyLaunchButtons(tab, config.editorSettings), vsCodeLoaded: (tab) => panelWidths.follow(tab),
   report: (tab, agent, input) => {
-    if (config.agents.includes(agent) && !parseLinuxPath(tab.folder)) sessions.report(agent, tab.id, input, null);
+    if (config.agents.includes(agent) && (agent === 'antigravity' || !parseLinuxPath(tab.folder))) sessions.report(agent, tab.id, input, null);
   },
   guidance: createCodexGuidance(path.join(dataDir, 'codex-guidance.json')),
   makeView: (tab) => new WebContentsView({ webPreferences: viewPreferences({
@@ -989,11 +1003,12 @@ function createWslServers(distro) {
     dataDir,
     version: () => config.codeServerVersion,
     download: (options) => downloadRelease({ dataDir, lookupSha256: lookupCodeServerSha256, ...options }),
-    extensionSpecs: (target) => extensionSpecs(target),
+    extensionSpecs: target => extensionSpecs(target).filter(spec =>
+      !manager.hosted || typeof spec === 'string' || spec.id !== AGENTS.antigravity.extension.toLowerCase()),
     // A Linux package is prepared per architecture and installed by the distribution.
     // A failed download should not keep a tab of the other agent from opening.
     beforeSync: async (target, onProgress) => {
-      for (const agent of agentsForLocation(config.agents, true)) {
+      for (const agent of agentsForLocation(config.agents, manager.hosted)) {
         if (hasAgent(agent, target)) continue;
         const name = AGENTS[agent].label;
         onProgress(t('Installing {name} from Open VSX…', { name }));
@@ -1382,6 +1397,8 @@ const { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, set
   // A new stalled period shows on the Dashboard at once.
   dashboardChanged: () => visualizer.refreshStalled(),
   usageChanged: () => {
+    // Stop a history scan even when only its Antigravity permission changed.
+    dashboardUsage.setEnabled(false);
     dashboardUsage.setEnabled(config.usageFromLogs);
     void visualizer.refreshUsage();
   },
@@ -2068,7 +2085,7 @@ app.whenReady().then(async () => {
   protectSession(session.fromPartition('worktabs-header'), 'header');
   protectSession(session.fromPartition('persist:worktabs-github'), 'github');
   session.fromPartition(PARTITION).registerPreloadScript({ type: 'frame', id: 'worktabs-codex-frame', filePath: CODEX_FRAME_PRELOAD });
-  webviewSites.attach(session.fromPartition(PARTITION), config.devCodeServerDir ? undefined : codeServers.local);
+  webviewSites.attach(session.fromPartition(PARTITION), panelServer);
   if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate(macMenuTemplate()));
   // Electron starts taking clicks on notifications from Windows (as a COM server) with its first
   // notification. A click on one left from before the app started starts the app, and reaches

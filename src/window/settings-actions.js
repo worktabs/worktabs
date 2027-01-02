@@ -76,8 +76,8 @@ function createSettingsActions({ config, antigravityPermissions, saveConfig, app
     // The Dashboard's stalled period (Agents page), a whole number of days.
     const stalled = input?.stalledDays === undefined ? config.stalledDays : stalledDays(input.stalledDays);
     if (stalled !== config.stalledDays) changes.stalledDays = stalled;
-    if (typeof input?.usageFromLogs === 'boolean' && input.usageFromLogs !== config.usageFromLogs) {
-      changes.usageFromLogs = input.usageFromLogs;
+    for (const key of ['usageFromLogs', 'antigravityHistory']) {
+      if (typeof input?.[key] === 'boolean' && input[key] !== config[key]) changes[key] = input[key];
     }
     // Outbound recording (Network page): taken by the tabs started from now on (core-service.js).
     if (typeof input?.outboundRecording === 'boolean' && input.outboundRecording !== config.outboundRecording) {
@@ -102,7 +102,7 @@ function createSettingsActions({ config, antigravityPermissions, saveConfig, app
     Object.assign(config, changes);
     if (config.unsetApprovals) config.unsetApprovals = config.unsetApprovals.filter(key => !Object.hasOwn(changes, key));
     if ('stalledDays' in changes) dashboardChanged();
-    if ('usageFromLogs' in changes) usageChanged();
+    if ('usageFromLogs' in changes || 'antigravityHistory' in changes) usageChanged();
     // The Security view says whether tabs are recorded.
     if ('outboundRecording' in changes) outboundChanged();
     if (agentsChanged) agentSetupPending = true;

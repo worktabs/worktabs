@@ -94,6 +94,7 @@ test('settingsDialog carries agent choices and editor defaults', () => {
     previewReleases: false,
     stalledDays: 7,
     usageFromLogs: false,
+    antigravityHistory: false,
     outboundRecording: false,
     editorSettings,
     agents: ['claude', 'codex'],

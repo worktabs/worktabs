@@ -100,6 +100,7 @@ function settingsDialog(config, { extensions, appVersion, canCheckApp, systemLan
     idleSuspendMinutes: Number.isFinite(idleSuspendMinutes) && idleSuspendMinutes >= 0 ? idleSuspendMinutes : 0,
     stalledDays: config.stalledDays,
     usageFromLogs: config.usageFromLogs,
+    antigravityHistory: config.antigravityHistory,
     outboundRecording: config.outboundRecording,
     updateCheck: config.updateCheck !== false,
     previewReleases: config.previewReleases,

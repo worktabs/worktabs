@@ -576,9 +576,11 @@ Uncheck the box and save to stop reading logs for these views. Worktabs hides th
 
 - The tiles show today, this month with its daily average, the period with its split between Claude Code and Codex, and the cache hit rate. The cache hit rate is cache reads divided by all input: cache reads, cache writes and uncached input.
 - The chart stacks each day or month by token type: cache read, cache write, output and input, from the bottom. The bars keep their real proportions, so cache reads usually dominate. Choose **Model** or **Repository** to stack by those instead. Hover over a column or focus the chart and use the arrow keys for its details.
-  - **Model** groups the models by provider behind the Claude Code or Codex mark. Claude models are drawn in shades of terracotta and Codex models in shades of violet. Each provider shows its two largest models, up to four in all. The rest are grouped as **Other**.
+  - **Model** groups the models under each provider’s mark. Claude models use terracotta, Codex models use violet and Antigravity models use teal. Each provider shows its two largest models, up to four in all. The rest are grouped as **Other**.
   - **Repository** colors the four largest repositories green, blue, lime and violet, from the largest. The rest are grouped as **Other**. A color only gives the rank in the period, so a repository can change color when the period or scope changes.
 - The lists rank models and repositories by tokens in the period, with their share and cache hit rate. Models show their provider's mark.
+
+[Antigravity token history](#antigravity-usage) requires a separate opt-in on the same page and covers this computer only.
 
 With the setting on, Worktabs reads only the usage fields, the working folder and its Git branch, and the paths in tool calls from the agents' own logs: Claude Code transcripts under `projects` in `CLAUDE_CONFIG_DIR` (default `~/.claude`), subagent transcripts included, and Codex session logs under `sessions` and `archived_sessions` in `CODEX_HOME` (default `~/.codex`). It counts every conversation in those logs, including CLI sessions outside Worktabs. Each API call counts once, even when a resumed or forked conversation, a subagent or an archived Codex session repeats it in another file. Prompts, replies and tool contents are never stored. Of the paths, only the worktree they point into is kept.
 
@@ -746,6 +748,8 @@ When Codex is enabled, the sidebar footer also shows **Codex · Used**. Worktabs
 While the panel is loaded, Worktabs shows running conversations, questions, approval requests, and results. If Google reports a nested conversation with a parent ID, it appears under its parent. A conversation without a title shows the last part of its ID. Select the row to reopen the conversation.
 
 ## Antigravity usage
+
+For token totals, open **Settings > Agents**, enable **Read agent logs for Dashboard usage**, then check **Include local Antigravity token counts from all projects, including past conversations**. The second box is off by default. Dashboard counts input, output, cache reads and cache writes for saved local conversations. It uses the workspace when Google reports one folder. Google does not report a Git branch for these records. They do not contribute to per-PR counts. Turning off the second box stops new scans and retains previous totals.
 
 When you enable [Antigravity](extensions.md#google-antigravity), Worktabs runs `agy usage --json` at startup and every five minutes. The command reads the local account's quota without sending a prompt. If you just signed in, allow up to five minutes for the first reading.
 

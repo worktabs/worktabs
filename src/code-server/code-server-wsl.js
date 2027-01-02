@@ -689,7 +689,7 @@ class WslCodeServerManager extends InstanceManager {
         managed, shareSettings, sshTerminal: this.host ? terminals : undefined,
         wrapperOptions: { node: this.nodeExe, platform: 'linux', arch: this.arch === 'amd64' ? 'x64' : 'arm64', deliveryKey: this.deliveryKey?.(tabId) },
       });
-      instance = { key, port, tunnel: null, started: false, stopping: false, output: '', shared, owner,
+      instance = { key, port, tunnel: null, connection: new AbortController(), started: false, stopping: false, output: '', shared, owner,
         hostedInteractions: this.hosted && remote?.hostedInteractions === true };
       this.instances.set(tabId, instance);
       const { sessionKey, cookie } = existing ? launchAuthentication(tabId, existing.sessionKey) : this.runtime.authentication(tabId);
@@ -790,6 +790,7 @@ class WslCodeServerManager extends InstanceManager {
   onExit(key, code) {
     const [tabId, instance] = this.byKey(key);
     if (!tabId) return;
+    instance.connection?.abort();
     instance.tunnel?.stop();
     instance.exit = code;
     this.instanceEnded(tabId, instance, code);
@@ -798,6 +799,7 @@ class WslCodeServerManager extends InstanceManager {
   // Ends the instance and everything under it (InstanceManager.stop): the agent stops it in the
   // distribution, unless it has ended already.
   endInstance(instance) {
+    instance.connection?.abort();
     instance.tunnel?.stop();
     if (this.persistent && this.shuttingDown) return;
     if (instance.exit === undefined) this.wsl.request({ op: 'stop', name: instance.key }).catch(() => {});

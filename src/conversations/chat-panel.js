@@ -78,8 +78,8 @@ function createChatPanel({ tabs, runCheck, tabAgent, panelWidths, callHelper,
         const frame = chat.firstTask.frame ? chat.firstTask.frame(frames[0]) : frames[0];
         if (!frame) return null;
         // A delayed page must not insert text after a grant is revoked.
-        // Check once per probe, then yield before checking the grant again.
-        const result = await Promise.race([frame.executeJavaScript(chat.firstTask.script(prompt, assignment ? 0 : wait), true)
+        const timeout = assignment && !chat.firstTask.readOnly ? 0 : wait;
+        const result = await Promise.race([frame.executeJavaScript(chat.firstTask.script(prompt, timeout), true)
           .catch(() => null), late(wait + 5000)]);
         if (assignment && result && !result.filled) await late(200);
         return result;

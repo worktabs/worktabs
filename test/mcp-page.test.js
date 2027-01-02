@@ -119,7 +119,7 @@ test('setup help for another client gives each agent\'s own settings, and a gene
   const [token] = shown.all('.mcp-token .mcp-code').map(node => node.textContent);
   assert.match(token, /^[0-9a-f]{64}$/);
   const help = () => [shown.all('.mcp-steps-head .hint')[0].textContent, shown.all('pre')[0].textContent];
-  assert.deepEqual(shown.all('.mcp-seg button').map(button => button.textContent), ['Claude Code', 'Codex', 'Other']);
+  assert.deepEqual(shown.all('.mcp-seg button').map(button => button.textContent), ['Claude Code', 'Codex', 'Antigravity', 'Other']);
   assert.deepEqual(help(), ['Add an HTTP (Streamable HTTP) MCP server:', `URL: ${ENDPOINT}\nAuthorization: Bearer ${token}`]);
   await shown.click('Claude Code');
   assert.deepEqual(help(), ['Add to "mcpServers" in ~/.claude.json:',
@@ -127,6 +127,9 @@ test('setup help for another client gives each agent\'s own settings, and a gene
   await shown.click('Codex');
   assert.deepEqual(help(), ['Add to ~/.codex/config.toml:',
     `[mcp_servers.worktabs]\nurl = "${ENDPOINT}"\nhttp_headers = { Authorization = "Bearer ${token}" }`]);
+  await shown.click('Antigravity');
+  assert.deepEqual(help(), ['Add to "mcpServers" in ~/.gemini/config/mcp_config.json. This grants access across Antigravity projects.',
+    JSON.stringify({ worktabs: { serverUrl: ENDPOINT, headers: { Authorization: 'Bearer ' + token } } }, null, 2)]);
 });
 
 test('read access is independent for each agent and client, including before first use', async t => {

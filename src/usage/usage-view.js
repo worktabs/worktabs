@@ -6,7 +6,7 @@
 // Testable without Electron.
 const fs = require('node:fs');
 const path = require('node:path');
-const { logAgents } = require('../agents/providers');
+const { logAgents, providerOf } = require('../agents/providers');
 const { dayOf, monthStart } = require('../local-date');
 const { own } = require('../util');
 const { normalizeFolder, parseLinuxPath } = require('../wsl/wsl');
@@ -173,6 +173,9 @@ function usageRows(days, places, active, now) {
     for (const [folder, branches] of Object.entries(days[day])) {
       const { repo, flags } = placed.place(places.get(folder) || { repo: '', worktree: folder });
       for (const providers of Object.values(branches)) {
+        for (const name of Object.keys(providers)) {
+          if (!agents.includes(name) && providerOf(name)?.history) agents.push(name);
+        }
         for (const provider of agents) {
           for (const [model, counts] of Object.entries(providers[provider] || {})) {
             const id = JSON.stringify([day, repo, model, provider, flags]);

@@ -1,7 +1,7 @@
 /* The Dashboard's Usage column (usage.js): Usage, Time and PRs. The chart's four colors are categorical slots, in
    the same order in light and dark themes; a fifth, neutral one is "Other". Models and repositories have
    colors of their own, so neither reads as a token type: a model takes a shade of its provider's color
-   (Claude terracotta, Codex violet), and repositories take theirs by rank. Each set passes the adjacent-pair
+   (Claude terracotta, Codex violet, Antigravity teal), and repositories take theirs by rank. Each set passes the adjacent-pair
    contrast and color-vision checks on both chart surfaces. */
 :root {
   --slot-0: #257de0;
@@ -13,6 +13,8 @@
   --claude-1: #953a1c;
   --codex-0: #7e74e1;
   --codex-1: #4c3db4;
+  --antigravity-0: #00987b;
+  --antigravity-1: #005947;
   --repo-0: #00734d;
   --repo-1: #2f89b9;
   --repo-2: #8a9513;
@@ -28,6 +30,8 @@
   --claude-1: #a5492b;
   --codex-0: #938dee;
   --codex-1: #5d55c6;
+  --antigravity-0: #29b696;
+  --antigravity-1: #00755e;
   --repo-0: #0c8a5e;
   --repo-1: #3fa5cd;
   --repo-2: #9ca81f;
@@ -43,6 +47,8 @@
 .tone-claude-1 { background: var(--claude-1); }
 .tone-codex-0 { background: var(--codex-0); }
 .tone-codex-1 { background: var(--codex-1); }
+.tone-antigravity-0 { background: var(--antigravity-0); }
+.tone-antigravity-1 { background: var(--antigravity-1); }
 .tone-repo-0 { background: var(--repo-0); }
 .tone-repo-1 { background: var(--repo-1); }
 .tone-repo-2 { background: var(--repo-2); }

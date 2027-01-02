@@ -1,4 +1,5 @@
 const { pathToFileURL } = require('node:url');
+const { parseLinuxPath } = require('../../wsl/wsl');
 const { hubOrigin } = require('../../tabs/antigravity-hub');
 
 // Runs in Google's wrapper. Its hub posts conversation summaries, including private text.
@@ -93,8 +94,9 @@ function nextUpdate(document, window, origin, folder, win) {
 // the first snapshot against the origin Electron assigned to this panel.
 async function observe(frame, { current, report, folder }) {
   try {
-    const address = JSON.stringify(pathToFileURL(folder).href);
-    const win = process.platform === 'win32';
+    const linux = parseLinuxPath(folder);
+    const win = !linux && process.platform === 'win32';
+    const address = JSON.stringify(pathToFileURL(linux?.path ?? folder, { windows: win }).href);
     while (current()) {
       const origin = JSON.stringify(hubOrigin(frame) ?? null);
       const update = await frame.executeJavaScript('(' + nextUpdate + ')(document, window, ' + origin + ', ' + address + ', ' + win + ')');

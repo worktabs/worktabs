@@ -80,10 +80,13 @@ test('only explicit consent enables existing local and WSL history, including un
   const dialog = settingsOf(config);
   assert.equal(dialog.focus, 'usageFromLogs');
   assert.equal(dialog.usageFromLogs, false);
-  await saveSettings({ ...dialog, usageFromLogs: 'yes' });
+  assert.equal(dialog.antigravityHistory, false);
+  await saveSettings({ ...dialog, usageFromLogs: 'yes', antigravityHistory: 'yes' });
+  assert.equal(settingsOf(load()).antigravityHistory, false);
   await feed.scan();
   assert.deepEqual(reads, []);
-  await saveSettings({ ...dialog, usageFromLogs: true });
+  await saveSettings({ ...dialog, usageFromLogs: true, antigravityHistory: true });
+  assert.equal(settingsOf(load()).antigravityHistory, true);
   assert.equal(await feed.refresh(), true);
   assert.deepEqual(reads, ['local', 'wsl']);
   const saved = fs.readFileSync(totals, 'utf8');
@@ -91,6 +94,7 @@ test('only explicit consent enables existing local and WSL history, including un
   assert.equal(settingsOf(load()).usageFromLogs, true);
   assert.deepEqual((await open().data(null)).models.sort(), ['gpt', 'opus']);
   await saveSettings(dialog);
+  assert.equal(settingsOf(load()).antigravityHistory, false);
   await feed.scan();
   await checkOff();
   assert.deepEqual(reads, ['local', 'wsl']);

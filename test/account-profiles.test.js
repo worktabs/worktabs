@@ -104,6 +104,8 @@ test('invalid input cannot reassign a project, change the ID or write extra fiel
   store.assign(repo, 'codex', id);
   for (const bad of [' ', null, 'work', ' DEFAULT ', 'a\nb', 'z'.repeat(41)]) assert.throws(() => add('codex', bad));
   assert.throws(() => add('other', 'Work'));
+  assert.throws(() => add('antigravity', 'Work'));
+  assert.throws(() => store.assign(repo, 'antigravity', ''));
   assert.throws(() => store.assign(repo, 'claude', id));
   assert.throws(() => store.assign(repo, 'codex', 'missing'));
   assert.throws(() => store.assign(repo, 'codex', null));

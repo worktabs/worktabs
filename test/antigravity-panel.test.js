@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const http = require('node:http');
+const { EventEmitter, once } = require('node:events');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
@@ -130,6 +132,8 @@ test('the normal workbench survives missing, unrecognized and ambiguous builds',
     else fs.unlinkSync(file);
     assert.deepEqual(await script(), {});
     assert.deepEqual(await hub(), {});
+    fs.writeFileSync(file, SOURCE);
+    assert.ok((await script()).redirectURL, 'a restored build should work on the same manager');
   }
 });
 
@@ -299,4 +303,95 @@ test('a Codex-only install gets the settings editor without enabling the Google 
   install();
   assert.notEqual((await script()).redirectURL, redirectURL);
   assert.ok((await hub()).redirectURL);
+});
+
+test('the Linux Google hub uses only this page and its live authenticated editor tunnel', async t => {
+  const editor = http.createServer((req, res) => {
+    assert.equal(req.headers.cookie, 'tab=editor');
+    assert.equal(req.headers['x-worktabs-hub'], undefined);
+    res.writeHead(200, { 'Set-Cookie': 'other=blocked' });
+    res.end(req.url);
+  });
+  editor.on('upgrade', (req, socket) => {
+    assert.equal(req.url, '/proxy/' + hubPort + '/ws');
+    assert.equal(req.headers.cookie, 'tab=editor');
+    assert.equal(req.headers['x-worktabs-hub'], undefined);
+    socket.end('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\nok');
+  });
+  editor.listen(0, '127.0.0.1');
+  await once(editor, 'listening');
+  t.after(() => editor.close());
+  const port = editor.address().port;
+  const hubPort = port === 5200 ? 5201 : 5200;
+  const origin = 'http://127.0.0.1:' + port;
+  const mainFrame = { url: origin + '/?folder=/test' };
+  const contents = Object.assign(new EventEmitter(), { mainFrame });
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const disk = new Map([
+    ['/home/user/extensions/extensions.json', JSON.stringify([{ identifier: { id: ID }, relativeLocation: 'ext' }])],
+    ['/opt/server/lib/vscode' + SCRIPT, SOURCE],
+  ]);
+  const server = {
+    codeServerDir: '/opt/server', extensionsDir: '/home/user/extensions', ports: () => [port], signal: controller.signal,
+    files: { join: path.posix.join, read: file => disk.get(file), write: (file, text) => disk.set(file, text),
+      mtime: file => disk.has(file) ? 1 : null },
+  };
+  let send, headers;
+  const sites = createWebviewSites();
+  sites.connect(port, { name: 'tab', value: 'editor' });
+  sites.attach({ webRequest: {
+    onBeforeRequest: (_, handler) => { send = handler; },
+    onBeforeSendHeaders: (_, handler) => { headers = handler; },
+    onHeadersReceived() {},
+  } }, (page, requested) => page === contents && port === requested ? server : null);
+  const here = url => url.replace(ORIGIN, origin);
+  const wrapper = { url: here(PRE) + '/fake.html',
+    parent: { url: here(PRE) + '/index.html?extensionId=' + ID, parent: mainFrame } };
+  const frame = { url: '', parent: wrapper };
+  const call = (listener, resourceType, url, target, webContents = contents) => new Promise(resolve => {
+    listener({ resourceType, url, frame: target, webContents }, resolve);
+  });
+  const script = await call(send, 'script', here(STATIC + SCRIPT), mainFrame);
+  const file = path.posix.basename(new URL(script.redirectURL).pathname);
+  assert.match(disk.get(path.posix.join('/opt/server/lib/vscode', path.posix.dirname(SCRIPT), file)), /google.google-antigravity/);
+  assert.deepEqual(await call(send, 'subFrame', here(PROXY), frame, { mainFrame }), {});
+  const hubUrl = here(PROXY).replace('/proxy/5200/', '/proxy/' + hubPort + '/');
+  const { redirectURL } = await call(send, 'subFrame', hubUrl, frame);
+  const target = new URL(redirectURL);
+  assert.equal(target.hostname, 'localhost');
+  assert.equal(target.search, new URL(PROXY).search);
+  const settings = await call(send, 'subFrame', hubUrl.replace('/?', '/settings-standalone?'), {
+    url: '', parent: { ...wrapper },
+  });
+  assert.equal(new URL(settings.redirectURL).origin, target.origin);
+  assert.equal(new URL(settings.redirectURL).pathname, '/settings-standalone');
+  const { requestHeaders } = await call(headers, 'subFrame', redirectURL, frame);
+  assert.ok(requestHeaders);
+  frame.url = redirectURL;
+  const asset = target.origin + '/scripts/chat.js';
+  assert.deepEqual(await call(headers, 'script', asset, { ...frame, parent: { ...wrapper } }), { cancel: true });
+  assert.deepEqual(await call(headers, 'script', asset, frame, { mainFrame }), { cancel: true });
+  const request = (path, headers) => new Promise((resolve, reject) => {
+    const req = http.get({ hostname: '127.0.0.1', port: target.port, path, headers: { host: target.host, ...headers } });
+    req.on('response', async res => {
+      let text = '';
+      for await (const chunk of res) text += chunk;
+      resolve({ text, status: res.statusCode, cookie: res.headers['set-cookie'] });
+    });
+    req.on('upgrade', (_, socket, head) => {
+      if (head.length) resolve(head.toString());
+      else socket.on('data', chunk => resolve(chunk.toString()));
+      socket.on('end', () => socket.destroy());
+    });
+    req.on('error', reject);
+  });
+  assert.equal((await request('/', {})).status, 403);
+  assert.deepEqual(await request('/scripts/chat.js', { ...requestHeaders, cookie: 'other=private' }),
+    { text: '/proxy/' + hubPort + '/scripts/chat.js', status: 200, cookie: undefined });
+  const ws = await call(headers, 'webSocket', 'ws://' + target.host + '/ws', frame);
+  assert.equal(await request('/ws', { ...ws.requestHeaders, connection: 'Upgrade', upgrade: 'websocket' }), 'ok');
+  controller.abort();
+  await assert.rejects(request('/', requestHeaders));
+  assert.deepEqual(await call(headers, 'script', asset, frame), {});
 });

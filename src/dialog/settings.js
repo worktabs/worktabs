@@ -11,6 +11,7 @@ let settingsSection = 'general';
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
 const settingsCodexApprovalEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-codex-approval'));
 const settingsAntigravityPresetEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-antigravity-preset'));
+const settingsHistoryEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-antigravity-history'));
 const settingsUsageFromLogsEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-usage-from-logs'));
 const settingsStalledDaysEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-stalled-days'));
 const settingsOutboundRecordingEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-outbound-recording'));
@@ -232,6 +233,9 @@ function showSettingsForm(dialog) {
   showApprovalChoices(agents);
   settingsStalledDaysEl.value = String(dialog.stalledDays);
   settingsUsageFromLogsEl.checked = dialog.usageFromLogs === true;
+  settingsHistoryEl.checked = dialog.antigravityHistory === true;
+  settingsHistoryEl.disabled = !settingsUsageFromLogsEl.checked;
+  settingsUsageFromLogsEl.onchange = () => { settingsHistoryEl.disabled = !settingsUsageFromLogsEl.checked; };
   settingsOutboundRecordingEl.checked = dialog.outboundRecording === true;
   settingsIdleMinutesEl.value = shownIdleMinutes = String(dialog.idleSuspendMinutes);
   document.getElementById('settings-locale-system').textContent = t('Follow the system ({language})', { language: LANGUAGE_NAMES[dialog.systemLanguage] || LANGUAGE_NAMES.en });
@@ -339,6 +343,7 @@ async function saveSettings() {
       ...(changePreset ? { antigravityPermissionPreset: preset, previousAntigravityPermissionPreset: dialog.antigravityPermissionPreset } : {}),
       stalledDays: Number(settingsStalledDaysEl.value),
       usageFromLogs: settingsUsageFromLogsEl.checked,
+      antigravityHistory: settingsHistoryEl.checked,
       outboundRecording: settingsOutboundRecordingEl.checked,
       ...(idleChanged ? { idleSuspendMinutes: Number(settingsIdleMinutesEl.value) } : {}),
       ...(!settingsPermissionEl.hidden && settingsPermissionEl.value !== shownPermissionMode ? { permissionMode: settingsPermissionEl.value } : {}),

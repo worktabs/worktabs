@@ -34,6 +34,7 @@ When you enable Antigravity, Worktabs runs `agy usage --json` to read the local 
 Worktabs reads the following paths locally and in each connected WSL distribution, using each system's home directory. It skips SSH hosts.
 
 - Claude Code uses `~/.claude/projects`. `CLAUDE_CONFIG_DIR` overrides `~/.claude`.
+- Antigravity requires a separate opt-in and runs on the local computer only. Worktabs reads workspace paths, timestamps, token counts, model names and response IDs from SQLite history in `~/.gemini/antigravity` and `~/.gemini/antigravity-cli`. A background worker skips message text when decoding the metadata.
 - Codex uses `~/.codex/sessions` and `~/.codex/archived_sessions`. `CODEX_HOME` overrides `~/.codex`.
 
 While enabled, `token-usage.json` keeps token and follow-up counts for this month and the previous 12 months by day, agent, folder, and branch. It also stores the model for each token count, log positions, and repository mappings. It omits prompts, replies, and tool contents.

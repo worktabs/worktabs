@@ -3,7 +3,7 @@
 // worktree or clone opened later is included without saving again.
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { mcpAgents } = require('../agents/providers');
+const { mcpTargets } = require('../agents/providers');
 const { parseLinuxPath } = require('../wsl/wsl');
 const { excludedFolders, folderKey, realFolder } = require('./excluded-folders');
 const { mapLimit, within } = require('../util');
@@ -11,7 +11,6 @@ const { mapLimit, within } = require('../util');
 const presetActions = {
   view: ['list_workspaces', 'list_conversations'],
   send: ['list_workspaces', 'list_conversations', 'send_message'],
-  // Starts a conversation in any granted folder, with either provider, and gets its report back.
   // Creates a branch and worktree, named by the agent, from a granted repository. Only for the
   // agents Worktabs launched, whose parent conversation it knows (grants.js).
   delegate: ['list_workspaces', 'list_conversations', 'send_message', 'start_conversation', 'return_events', 'create_worktree'],
@@ -57,7 +56,7 @@ function expandGrants(config, tabs, excluded = excludedFolders, inProgress = fal
     // client first lists them.
     const { access } = client;
     const actions = presetActions[/** @type {keyof typeof presetActions} */ (access.preset)];
-    const providers = actions.includes('start_conversation') ? { providers: mcpAgents() } : {};
+    const providers = actions.includes('start_conversation') ? { providers: mcpTargets() } : {};
     const out = excluded.excludes(client.id, access.exclude, tabs.values(), inProgress);
     return { ...client, workspaces: folders.filter(folder => !out(byFolder.get(folder)))
       .map(folder => ({ folder, alias: names.get(folder), actions: [...actions], conversations: '*', ...providers })) };

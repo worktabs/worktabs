@@ -866,12 +866,6 @@ for (const { id: agent, extension, label } of Object.values(AGENTS)) {
       assert.deepEqual(lookups, []);
       config.agents = [agent];
       const both = Promise.all([service.ensureAgent(agent, target), service.ensureAgent(agent, target)]);
-      if (agent === 'antigravity' && target === 'linux-arm64') {
-        await both;
-        assert.deepEqual(lookups, []);
-        assert.deepEqual(scheduled, []);
-        continue;
-      }
       await runScheduled(scheduled);
       await both;
       await service.ensureAgent(agent, target);
@@ -942,19 +936,20 @@ for (const { id: agent, extension, label } of Object.values(AGENTS)) {
   });
 }
 
-test('Antigravity appears in local updates only, even with a prior Linux snapshot', async () => {
+test('Linux Antigravity snapshots are offered and updated only while enabled', async () => {
   const id = 'google.google-antigravity';
   const openVsx = fakeOpenVsx();
   const { config, records, service } = setup({ openVsx });
   config.agents = ['antigravity'];
   config.resolvedExtensions = [id];
   assert.equal(service.extensionState().rows[0].name, 'Antigravity');
-  await service.ensureAgent('antigravity', 'linux-x64');
   records.push({ id, version: '1.0.0', source: { kind: 'openvsx' } });
-  assert.deepEqual(service.extensionState('linux-x64').rows, []);
-  assert.deepEqual(service.extensionSpecs('linux-x64'), ['helper.vsix']);
+  assert.equal(service.extensionState('linux-x64').rows[0].name, 'Antigravity');
+  assert.equal(service.extensionSpecs('linux-x64')[0].id, id);
   await service.openVsxUpdates('linux-x64', true);
-  assert.deepEqual(openVsx.asked, []);
+  assert.deepEqual(openVsx.asked, [['latest', id]]);
+  config.agents = ['codex'];
+  assert.deepEqual(service.extensionSpecs('linux-x64'), ['helper.vsix']);
 });
 
 // ---- Codex from Open VSX by default (#50)

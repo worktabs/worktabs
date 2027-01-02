@@ -31,7 +31,7 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
   // leaves out, with the rest of its extension pack (Codex Audio comes with Codex, from VS Code
   // as a record of its own).
   function leftOutIds(target, records = extensionImports.records(target)) {
-    const left = new Set(leftOutExtensions(config.agents, target !== localTarget()));
+    const left = new Set(leftOutExtensions(config.agents));
     for (const record of records) {
       if (left.has(record.id)) for (const member of record.bundled || []) left.add(member);
     }
@@ -138,9 +138,6 @@ function createExtensionInventory({ config, extensionImports, updateCoordinator,
     const left = leftOutIds(target, records);
     const versions = releasesByTarget.get(target);
     const agentsById = new Map(Object.values(AGENTS).map(agent => [agent.extension.toLowerCase(), agent]));
-    if (!local) {
-      for (const [id, agent] of agentsById) if ('localOnly' in agent && agent.localOnly) allIds.delete(id);
-    }
     const rows = [...allIds].map((id) => {
       const record = records.find((item) => item.id === id);
       const current = installed.find((item) => item.id === id);
