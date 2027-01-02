@@ -40,7 +40,6 @@ function createAntigravityPermissions(home, env = {}) {
     }
   }
 
-  // A retry after a partial save can already have the requested value.
   function canSave(next, previous, current = snapshot()) {
     return Boolean(current && (next === 'auto' || next === 'request-review') &&
       (current.preset === previous || current.preset === next));

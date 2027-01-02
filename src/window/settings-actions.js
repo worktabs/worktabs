@@ -97,8 +97,6 @@ function createSettingsActions({ config, antigravityPermissions, saveConfig, app
       changes.editorSettings = editorOverrides({ [LOCATION]: previous[LOCATION], ...input.editorSettings });
     }
     saveConfig({ ...config, ...changes }, Object.keys(changes));
-    // Never grant permissions globally if the Worktabs save failed. If Google changed its
-    // file in the meantime, still apply the local changes we just saved.
     const presetSaved = preset == null || antigravityPermissions.save(preset, previousPreset);
     Object.assign(config, changes);
     if (config.unsetApprovals) config.unsetApprovals = config.unsetApprovals.filter(key => !Object.hasOwn(changes, key));

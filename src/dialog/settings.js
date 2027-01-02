@@ -222,13 +222,13 @@ function showSettingsForm(dialog) {
   // An empty mode starts conversations in Manual, as does the extension's 'default'.
   shownPermissionMode = selectShown(settingsPermissionEl, dialog.permissionMode, { '': 'manual', default: 'manual' });
   if (!enabled.has('claude') && dialog.unsetApprovals?.includes('permissionMode')) settingsPermissionEl.value = shownPermissionMode = '';
-  // A save from another page must not turn on Auto for someone already using Antigravity.
   const preset = dialog.antigravityPermissionPreset;
   settingsAntigravityPresetEl.disabled = preset == null;
   for (const item of settingsAntigravityPresetEl.options) {
     if (item.value === '' || item.value === 'turbo') item.hidden = item.value !== preset;
   }
-  settingsAntigravityPresetEl.value = preset === '' && !enabled.has('antigravity') ? 'auto' : preset ?? 'unavailable';
+  const offerAutoOnEnable = preset === '' && !enabled.has('antigravity');
+  settingsAntigravityPresetEl.value = offerAutoOnEnable ? 'auto' : preset ?? 'unavailable';
   showApprovalChoices(agents);
   settingsStalledDaysEl.value = String(dialog.stalledDays);
   settingsUsageFromLogsEl.checked = dialog.usageFromLogs === true;
