@@ -14,6 +14,7 @@ const { hubs } = require('./antigravity-hub');
 
 const { chat } = PROVIDERS.antigravity;
 const GOOGLE = chat.extensionId;
+const CHAT = 'document.querySelector(".monaco-workbench.nomaineditorarea.nosidebar:not(.noauxiliarybar)")';
 const SCRIPT = '/out/vs/code/browser/workbench/workbench.js';
 
 // VS Code inserts new tabs by order, but reads existing tabs in their saved sequence.
@@ -28,9 +29,7 @@ function orderPinned(items, ranks) {
 // VS Code builds the URL and checks the ready message against the same endpoint.
 // Redirecting the webview itself would fail that check. Recognize both uses before
 // changing the method in a companion module alongside the original (relative imports).
-async function companion(dir) {
-  const file = path.join(dir, 'lib/vscode', SCRIPT);
-  const source = await fs.promises.readFile(file, 'utf8');
+function antigravityWorkbench(source) {
   const endpoint = /webviewContentEndpoint\([\w$]+\)\{let ([\w$]+)=this\._environmentService\.webviewExternalEndpoint;(?=if\(!\1\)throw new Error\()/g;
   const matches = [...source.matchAll(endpoint)];
   if (matches.length !== 1 || !/this\.webviewContentEndpoint\([\w$]+\)\}\/index\.html\?/.test(source) ||
@@ -76,8 +75,40 @@ async function companion(dir) {
     const [call, open, uri, editor, group] = handlers[0];
     moduleText = moduleText.replace(call, () => `${open}
       ${editor} === "jetski.settingsEditor" && ${uri}?.scheme === "jetski-settings" && ${uri}.authority === "global" &&
-      document.querySelector(".monaco-workbench.nomaineditorarea.nosidebar:not(.noauxiliarybar)") ? -4 : ${group})`);
+      ${CHAT} ? -4 : ${group})`);
   }
+  return moduleText;
+}
+
+// Codex creates a settings panel and immediately reveals it. Both operations must
+// choose the modal group or the second one restores the main editor over Chat.
+function codexSettings(source) {
+  const open = /openWebview\(([\w$]+),[\w$]+,[\w$]+,[\w$]+,([\w$]+)\)\{(?=let [\w$]+=this\._webviewService\.createWebviewOverlay\(\1\))/g;
+  const reveal = /revealWebview\(([\w$]+),([\w$]+),[\w$]+\)\{(?=let [\w$]+=this\.findTopLevelEditorForWebview\(\1\))/g;
+  const opens = [...source.matchAll(open)];
+  const reveals = [...source.matchAll(reveal)];
+  if (opens.length !== 1 || reveals.length !== 1) return source;
+  const [create, panel, options] = opens[0];
+  const [show, input, group] = reveals[0];
+  const codex = PROVIDERS.codex.chat.extensionId;
+  return source.replace(create, () => create + `
+    if (${panel}.extension?.id?.value?.toLowerCase() === "${codex}" &&
+        ${panel}.providedViewType === "chatgpt.panelView" && ${panel}.title === "Codex Settings" &&
+        ${CHAT}) ${options} = { ...${options}, group: -4 };
+  `).replace(show, () => show + `
+    if (${input}.extension?.id?.value?.toLowerCase() === "${codex}" &&
+        ${input}.providerId === "chatgpt.panelView" && ${input}.getName() === "Codex Settings" &&
+        ${CHAT}) ${group} = -4;
+  `);
+}
+
+async function companion(dir, google) {
+  const file = path.join(dir, 'lib/vscode', SCRIPT);
+  const source = await fs.promises.readFile(file, 'utf8');
+  const workbench = google ? antigravityWorkbench(source) : source;
+  if (!workbench) return null;
+  const moduleText = codexSettings(workbench);
+  if (moduleText === source) return null;
   const hash = crypto.createHash('sha256').update(moduleText).digest('hex');
   const name = `workbench.worktabs-${hash}.js`;
   const target = path.join(path.dirname(file), name);
@@ -112,10 +143,10 @@ function redirectHub(url, frame, main, base) {
 function attachAntigravity(hooks, local, connected) {
   // A code-server update switches directories. Tabs on the same release share the
   // preparation, including concurrent starts, but each checks the current extension list.
-  /** @type {{ dir: string, file: Promise<string | null> } | undefined} */
+  /** @type {{ dir: string, google: boolean, file: Promise<string | null> } | undefined} */
   let prepared;
-  async function moduleName(dir) {
-    if (prepared?.dir !== dir) prepared = { dir, file: companion(dir) };
+  async function moduleName(dir, google) {
+    if (prepared?.dir !== dir || prepared.google !== google) prepared = { dir, google, file: companion(dir, google) };
     const current = prepared;
     try {
       const file = await current.file;
@@ -150,11 +181,12 @@ function attachAntigravity(hooks, local, connected) {
       if (!/^\/stable-[\da-f]+\/static$/.test(prefix)) return;
       pages.delete(main);
       const { byId } = await readExtensionIndex(localFiles, server.extensionsDir);
-      if (!byId.get(GOOGLE)?.validLocation) return;
+      const google = Boolean(byId.get(GOOGLE)?.validLocation);
+      if (!google && !byId.get(PROVIDERS.codex.chat.extensionId)?.validLocation) return;
       const dir = server.codeServerDir;
-      const name = await moduleName(dir);
+      const name = await moduleName(dir, google);
       if (!name || main !== webContents.mainFrame || server.codeServerDir !== dir || !server.ports().includes(Number(url.port))) return;
-      pages.set(main, url.origin + prefix);
+      if (google) pages.set(main, url.origin + prefix);
       return { redirectURL: new URL(name, url).href };
     } catch {
       // A partial extension index or a disappearing frame must let the regular workbench start.

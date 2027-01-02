@@ -10,6 +10,7 @@ const settingsFileEl = /** @type {HTMLButtonElement} */ (document.getElementById
 let settingsSection = 'general';
 const settingsDefaultAgentEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-default-agent'));
 const settingsCodexApprovalEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-codex-approval'));
+const settingsAntigravityPresetEl = /** @type {HTMLSelectElement} */ (document.getElementById('settings-antigravity-preset'));
 const settingsUsageFromLogsEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-usage-from-logs'));
 const settingsStalledDaysEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-stalled-days'));
 const settingsOutboundRecordingEl = /** @type {HTMLInputElement} */ (document.getElementById('settings-outbound-recording'));
@@ -81,6 +82,7 @@ function showApprovalChoices(agents) {
   const codex = agents.includes('codex');
   for (const id of ['settings-permission-label', 'settings-permission-mode', 'settings-permission-hint']) document.getElementById(id).hidden = !claude;
   for (const id of ['settings-codex-label', 'settings-codex-approval', 'settings-codex-hint']) document.getElementById(id).hidden = !codex;
+  for (const id of ['settings-antigravity-label', 'settings-antigravity-preset', 'settings-antigravity-hint']) document.getElementById(id).hidden = !agents.includes('antigravity');
   document.getElementById('settings-approval-hint').hidden = !claude && !codex;
 }
 
@@ -220,6 +222,13 @@ function showSettingsForm(dialog) {
   // An empty mode starts conversations in Manual, as does the extension's 'default'.
   shownPermissionMode = selectShown(settingsPermissionEl, dialog.permissionMode, { '': 'manual', default: 'manual' });
   if (!enabled.has('claude') && dialog.unsetApprovals?.includes('permissionMode')) settingsPermissionEl.value = shownPermissionMode = '';
+  const preset = dialog.antigravityPermissionPreset;
+  settingsAntigravityPresetEl.disabled = preset == null;
+  for (const item of settingsAntigravityPresetEl.options) {
+    if (item.value === '' || item.value === 'turbo') item.hidden = item.value !== preset;
+  }
+  const offerAutoOnEnable = preset === '' && !enabled.has('antigravity');
+  settingsAntigravityPresetEl.value = offerAutoOnEnable ? 'auto' : preset ?? 'unavailable';
   showApprovalChoices(agents);
   settingsStalledDaysEl.value = String(dialog.stalledDays);
   settingsUsageFromLogsEl.checked = dialog.usageFromLogs === true;
@@ -320,10 +329,14 @@ async function saveSettings() {
     settingsErrorEl.hidden = true;
     const inputs = agentInputs();
     const agents = readAgentChoices(inputs, inputs[0]);
+    const preset = settingsAntigravityPresetEl.value;
+    const changePreset = agents.includes('antigravity') && !settingsAntigravityPresetEl.disabled &&
+      ['auto', 'request-review'].includes(preset) && preset !== dialog.antigravityPermissionPreset;
     const result = await window.host.settings.save({
       agents,
       defaultAgent: settingsDefaultAgentEl.value,
       ...(!settingsCodexApprovalEl.hidden ? { codexApprovalMode: settingsCodexApprovalEl.value } : {}),
+      ...(changePreset ? { antigravityPermissionPreset: preset, previousAntigravityPermissionPreset: dialog.antigravityPermissionPreset } : {}),
       stalledDays: Number(settingsStalledDaysEl.value),
       usageFromLogs: settingsUsageFromLogsEl.checked,
       outboundRecording: settingsOutboundRecordingEl.checked,

@@ -165,4 +165,4 @@ function editJsonc(text, changes) {
   return out;
 }
 
-module.exports = { editJsonc, parseJsonc };
+module.exports = { editJsonc, parseJsonc, topMembers };

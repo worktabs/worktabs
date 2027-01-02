@@ -8,8 +8,9 @@ const { AGENTS, extensionListForAgents } = require('./agents');
  * @param {import('../config').Config} config
  * @param {(options: object) => Promise<{response: number, checkboxChecked: boolean}>} ask
  * @param {typeof import('../config').saveConfig} save
+ * @param {ReturnType<typeof import('./antigravity/permissions').createAntigravityPermissions>} antigravityPermissions
  */
-async function chooseFirstAgent(config, ask, save) {
+async function chooseFirstAgent(config, ask, save, antigravityPermissions) {
   if (!config.needsAgentChoice) return true;
   // A button per agent, in this order, then the one that quits.
   const offered = Object.keys(AGENTS);
@@ -38,11 +39,25 @@ async function chooseFirstAgent(config, ask, save) {
     if (answer.response !== 0 && answer.response !== 1) return false;
     choice[approval.key] = answer.response === 0 ? 'manual' : approval.automatic;
   }
+  let useAuto = false;
+  if (agents.includes('antigravity') && antigravityPermissions?.read() === '') {
+    const answer = await ask({
+      message: t('Use Auto for Antigravity?'),
+      detail: t('Auto lets Antigravity approve some commands and edits without asking. This changes the global default, including outside Worktabs. Project and organization rules still apply.'),
+      buttons: [t('Use Auto'), t('Keep current settings'), t('Quit')],
+      cancelId: 2,
+    });
+    if (answer.response !== 0 && answer.response !== 1) return false;
+    useAuto = answer.response === 0;
+  }
   try {
     save({ ...config, ...choice }, Object.keys(choice));
   } catch (error) {
     await ask({ type: 'error', message: t('Could not save the agent choice.'), detail: error.message, buttons: [t('Quit')] });
     return false;
+  }
+  if (useAuto && !antigravityPermissions.save('auto', '')) {
+    await ask({ type: 'error', message: t('Could not save the Antigravity permission preset. Reopen Settings and check the current preset.') });
   }
   config.unsetApprovals = config.unsetApprovals.filter(key => !Object.hasOwn(choice, key));
   Object.assign(config, choice, { extensions: extensionListForAgents(agents, config.extensions), needsAgentChoice: false });

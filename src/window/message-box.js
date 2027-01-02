@@ -84,14 +84,15 @@ function lacking(key, has) {
 // user added, not all of `config.extensions`.
 /** @param {import('../config').Config} config
  * @param {{ extensions: string[], appVersion: string, canCheckApp: boolean, systemLanguage: string, section?: string, focus?: string, platform?: string,
- *   accountProfiles?: { id: string, agent: string, name: string }[] }} options */
-function settingsDialog(config, { extensions, appVersion, canCheckApp, systemLanguage, section, focus, platform = process.platform, accountProfiles }) {
+ *   antigravityPermissionPreset?: string | null, accountProfiles?: { id: string, agent: string, name: string }[] }} options */
+function settingsDialog(config, { extensions, appVersion, canCheckApp, systemLanguage, section, focus, platform = process.platform, accountProfiles, antigravityPermissionPreset = null }) {
   const { idleSuspendMinutes } = config;
   return {
     kind: 'settings',
     agents: config.agents,
     defaultAgent: config.defaultAgent,
     codexApprovalMode: config.codexApprovalMode,
+    antigravityPermissionPreset,
     // As the settings file has them: the page shows a value it does not offer as it is.
     permissionMode: text(config.permissionMode),
     locale: text(config.locale),

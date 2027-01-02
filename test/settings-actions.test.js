@@ -64,6 +64,60 @@ test('selecting Antigravity installs it and refreshes usage without asking about
   assert.deepEqual(config.unsetApprovals, ['permissionMode', 'codexApprovalMode']);
 });
 
+test('only an explicit Antigravity choice updates Google settings, never the Worktabs profile', async t => {
+  const permissions = require('../src/agents/antigravity/permissions').createAntigravityPermissions(tempDir(t));
+  const { actions, calls } = setup({ antigravityPermissions: permissions });
+  const agents = ['antigravity'];
+  const input = { agents, antigravityPermissionPreset: 'auto', previousAntigravityPermissionPreset: '' };
+  assert.ok((await actions.saveSettings({ ...input, agents: ['claude'] })).error);
+  assert.equal(permissions.read(), '');
+  assert.deepEqual(await actions.saveSettings({ agents }), { ok: true });
+  assert.equal(permissions.read(), '');
+  assert.deepEqual(await actions.saveSettings(input), { ok: true });
+  assert.equal(permissions.read(), 'auto');
+  assert.ok((await actions.saveSettings({ ...input, antigravityPermissionPreset: 'request-review' })).error);
+  assert.equal(permissions.read(), 'auto');
+  assert.ok(calls.filter(([name]) => name === 'save').every(([, keys]) => !keys.includes('antigravityPermissionPreset')));
+});
+
+test('saving a preset waits for the profile selected by the login shell', async t => {
+  const home = tempDir(t);
+  const env = {};
+  const permissions = Promise.resolve().then(() => {
+    require('../src/shell-env').applyShellEnv(env, { ANTIGRAVITY_CONFIG_REL_DIR: 'alternate' });
+    return require('../src/agents/antigravity/permissions').createAntigravityPermissions(home, env);
+  });
+  const { actions } = setup({ antigravityPermissions: permissions });
+  const result = await actions.saveSettings({
+    agents: ['antigravity'], antigravityPermissionPreset: 'auto', previousAntigravityPermissionPreset: '',
+  });
+  assert.match(result.error, /Reopen Settings/);
+  assert.equal(fs.existsSync(path.join(home, '.gemini')), false);
+});
+
+test('a failed Worktabs save cannot grant permissions outside Worktabs', async t => {
+  const permissions = require('../src/agents/antigravity/permissions').createAntigravityPermissions(tempDir(t));
+  const { actions } = setup({ antigravityPermissions: permissions, saveConfig() { throw new Error('disk full'); } });
+  await assert.rejects(actions.saveSettings({
+    agents: ['antigravity'], antigravityPermissionPreset: 'auto', previousAntigravityPermissionPreset: '',
+  }), /disk full/);
+  assert.equal(permissions.read(), '');
+});
+
+test('a concurrent preset change leaves the Worktabs save in effect and reports the conflict', async t => {
+  const permissions = require('../src/agents/antigravity/permissions').createAntigravityPermissions(tempDir(t));
+  const { actions, config, calls } = setup({
+    antigravityPermissions: permissions, saveConfig() { permissions.save('request-review', ''); },
+  });
+  const result = await actions.saveSettings({
+    agents: ['antigravity'], antigravityPermissionPreset: 'auto', previousAntigravityPermissionPreset: '',
+  });
+  assert.match(result.error, /Reopen Settings/);
+  assert.equal(permissions.read(), 'request-review');
+  assert.deepEqual(config.agents, ['antigravity']);
+  assert.ok(calls.some(([name]) => name === 'push'));
+});
+
 test('enabling a second agent requires its own choice and preserves it through restart', async (t) => {
   const previous = process.env.WORKTABS_CONFIG;
   delete process.env.WORKTABS_CONFIG;

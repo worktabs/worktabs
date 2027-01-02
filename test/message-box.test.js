@@ -69,6 +69,7 @@ test('settingsDialog carries agent choices and editor defaults', () => {
   // The Dashboard's "Change period" opens Settings at its field.
   const { section, focus, stalledDays } = settingsOf({ stalledDays: 14 }, { section: 'general', focus: 'stalledDays' });
   assert.deepEqual([section, focus, stalledDays], ['general', 'stalledDays', 14]);
+  assert.equal(settingsOf({}, { antigravityPermissionPreset: 'auto' }).antigravityPermissionPreset, 'auto');
   assert.equal(settingsOf({ outboundRecording: true }).outboundRecording, true);
   // The general settings (#484), as the file has them; an empty permission mode stays empty.
   const general = settingsOf({ permissionMode: '', idleSuspendMinutes: 30, locale: 'de', updateCheck: false }, { systemLanguage: 'ja', extensions: ['acme.tools'] });
@@ -98,6 +99,7 @@ test('settingsDialog carries agent choices and editor defaults', () => {
     agents: ['claude', 'codex'],
     defaultAgent: 'codex',
     codexApprovalMode: 'auto-review',
+    antigravityPermissionPreset: null,
     permissionMode: 'auto',
     idleSuspendMinutes: 0,
     locale: '',
