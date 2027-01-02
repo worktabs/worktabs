@@ -280,7 +280,7 @@ body {
 .session-line .prompt-date { margin-left: auto; }
 .session-card.active .prompt-date { color: inherit; }
 
-.session-line, .session-count {
+.session-line, .session-path, .session-count {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -292,7 +292,7 @@ body {
   gap: 2px;
 }
 
-.session-name, .session-path {
+.session-name {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;

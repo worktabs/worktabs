@@ -1,7 +1,7 @@
 // Sessions uses the same tab snapshots and reveal action as Projects. Its
 // filter and disclosure choices are independent of the repository tree.
-function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, logo, repoLogo, agentIcon, activityLine, updateArchive, backgroundChip, quietChip, cardPulls, pullLines, loadStored, store, conversationName, text }) {
-  const { LABELS, WSL_PATH, AGENT_NAMES } = text;
+function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, logo, repoLogo, agentIcon, activityLine, updateArchive, visibilityMark, backgroundChip, quietChip, cardPulls, pullLines, loadStored, store, conversationName, text }) {
+  const { LABELS, WSL_PATH, AGENT_NAMES, VISIBILITIES } = text;
   const panel = document.getElementById('sessions');
   const list = document.getElementById('session-list');
   const counts = document.getElementById('session-counts');
@@ -20,6 +20,7 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, l
   // The states shown; none selected shows every state.
   const selected = new Set();
   let lastTabs;
+  let lastVisibility;
   // Cards name worktrees, so new lists redraw them.
   let lastLists = [];
   const listedWorktrees = () => [...[...state.worktrees.values()].map((entry) => entry.items), ...state.savedWorktrees.values()];
@@ -65,7 +66,7 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, l
   }
 
   function showCard(button, card, shortcut) {
-    const { tab, repo, conversation, title, children, state, since, branch } = card;
+    const { tab, repo, conversation, title, children, since, branch } = card;
     const now = Date.now();
     const { agent } = conversation;
     const host = hostOf(tab.folder);
@@ -82,15 +83,20 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, l
     if (!shortcut) line.append(el('span', 'prompt-date', date));
     const meta = el('span', 'session-line session-meta');
     if (host) meta.append(el('span', 'session-wsl', host.detail));
-    meta.append(el('span', 'session-path', repo));
+    const visibility = tab.repo && VISIBILITIES[state.visibility[sidebarModel.keyOf(card.path)]];
+    const path = el('span', 'session-path');
+    path.append(el('span', 'session-name', repo));
+    if (visibility?.icon) path.append(visibilityMark(visibility));
+    meta.append(path);
     if (branch !== repo || tab.repo) meta.append(el('span', 'session-name', branch));
     const pulls = cardPulls(tab, conversation);
     if (pulls) meta.append(pulls);
-    const display = conversation.display || { state, since };
+    const display = conversation.display || { state: card.state, since };
     const text = activityText(display, now);
     if (shortcut) button.replaceChildren(line, meta);
     else button.replaceChildren(line, meta, activityLine(display, now));
-    button.title = [title, date, provider, repo, branch, host?.detail, tab.folder, text.label, sinceText(state, since, now), text.detail,
+    button.title = [title, date, provider, repo, visibility && `GitHub: ${visibility.label}`, branch, host?.detail, tab.folder,
+      text.label, sinceText(card.state, since, now), text.detail,
       ...(conversation.pulls?.length ? pullLines(conversation.pulls) : []),
       ...(children.length ? [t('Subagents'), ...children] : [])].filter(Boolean).join('\n');
     button.setAttribute('aria-label', button.title);
@@ -102,9 +108,10 @@ function createSidebarSessions({ state, filterEl, githubBar, render, el, icon, l
     const day = dates.day(new Date());
     const lists = listedWorktrees();
     const sameLists = lists.length === lastLists.length && lists.every((items, i) => items === lastLists[i]);
-    if (!force && state.tabs === lastTabs && sameLists && today === day) return;
+    if (!force && state.tabs === lastTabs && state.visibility === lastVisibility && sameLists && today === day) return;
     today = day;
     lastTabs = state.tabs;
+    lastVisibility = state.visibility;
     lastLists = lists;
     const cards = sidebarModel.sessionCards(state.tabs, conversationName, sidebarModel.placement(state));
     const term = query.trim().toLowerCase();
