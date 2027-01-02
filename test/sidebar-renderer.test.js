@@ -1696,12 +1696,14 @@ test('a conversation on main is listed, and named in Sessions, under the worktre
   conversation().click();
   assert.deepEqual(revealed, [['main', 'chat']]);
 
-  // The worktree is removed: the row goes back under its tab.
+  // Removing the current worktree must not move the chat to an older one.
   worktrees.pop();
+  worktrees.push({ path: `${repo}-older`, branch: 'older', main: false });
+  tab.conversations[0].workFolders.push(`${repo}-older`);
   await reload([repo]);
   await new Promise((resolve) => setImmediate(resolve));
   update({ tabs: [structuredClone(tab)], repoUsed: {}, removing: [] });
-  assert.deepEqual(names(), ['main', 'Fix it']);
+  assert.deepEqual(names(), ['main', 'Fix it', 'older']);
   assert.equal(conversation().querySelector('.visiting-home'), null);
 
   // Sessions follows a folded repository too, also when the window comes back to the front.

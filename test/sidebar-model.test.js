@@ -287,16 +287,15 @@ function placing(conversations, { tabs = [], filter = '' } = {}) {
 }
 const row = (id, state, workFolders, extra = {}) => ({ id, state, unread: true, workFolders, ...extra });
 
-test('a conversation on main is listed under the newest listed linked worktree it has worked in', () => {
+test('a conversation returns to main when its newest linked worktree disappears', () => {
   const { rows } = placing([
-    row('nested', 'waiting', ['/src/repo/.claude/worktrees/two', '/src/repo-one']),
-    // The newest one is removed.
-    row('fallback', 'done', ['/src/repo-removed', '/SRC/repo-one', '/src/repo']),
+    row('nested', 'waiting', ['/SRC/repo', '/SRC/repo/.claude/worktrees/two', '/src/repo-one']),
+    row('finished', 'done', ['/src/repo-removed', '/src/repo-one', '/src/repo']),
     // Another repository, and main itself, leave it where it was opened.
-    row('other', 'idle', ['/src/other', '/src/repo']),
+    row('other', 'idle', ['/src/other', '/src/repo', '/src/repo-one']),
   ]);
   assert.deepEqual(rows, {
-    main: ['idle', 'other@main'], one: ['done', 'fallback@main'], two: ['waiting', 'nested@main'],
+    main: ['done', 'finished@main', 'other@main'], one: ['closed'], two: ['waiting', 'nested@main'],
   });
 });
 

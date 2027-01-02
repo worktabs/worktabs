@@ -143,6 +143,11 @@ test('a worktree whose folder is gone and an SSH tab never pair', () => {
   const missing = setup({ gone: [ONE] });
   missing.reveal('one');
   assert.equal(missing.shown(), null);
+  const removed = setup();
+  removed.conversations[0].workFolders = [ONE, TWO];
+  removed.worktrees.get(REPO.toLowerCase()).splice(1, 1);
+  removed.reveal('one');
+  assert.equal(removed.pair.code().folder, REPO);
   const ssh = setup({ repo: 'ssh://box/src/repo', folders: ['ssh://box/src/repo-one', 'ssh://box/src/repo-two'] });
   ssh.reveal('one');
   assert.equal(ssh.shown(), null);
