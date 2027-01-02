@@ -18,7 +18,7 @@ const { checkedLocationChanges, checkedSourceChoices } = require('../repos/repo-
 const { stalledDays } = require('../repos/stalled');
 const { addedExtension, checkedIdleMinutes, checkedLocale, checkedPermissionMode, extraExtensions } = require('./general-settings');
 
-function createSettingsActions({ config, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
+function createSettingsActions({ config, antigravityPermissions, saveConfig, applySettings, tabs, servers, wslServers, managedSettings,
   applyButtons = (_tab, _settings) => {}, extensionSpecs, refreshResolvedExtensions, usagePolling,
   pushState, messageBox, showOpenDialog, openPath, repositories, refreshRepos, repoRoot,
   rememberCandidate, readVsix, localExtensions, saveSources = (_choices, _lists) => {}, dashboardChanged = () => {}, usageChanged = () => {}, outboundChanged = () => {}, ensureAgent = async (_agent) => {}, log = (_message) => {}, platform = process.platform, env = process.env,
@@ -52,6 +52,12 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     const permissionMode = checkedPermissionMode(input?.permissionMode);
     if ((firstCodex && !['manual', 'auto-review'].includes(input?.codexApprovalMode)) || (firstClaude && !permissionMode)) {
       return { error: t('Choose how to handle approvals for each new agent.') };
+    }
+    const preset = input?.antigravityPermissionPreset;
+    const previousPreset = input?.previousAntigravityPermissionPreset;
+    const presetError = () => ({ error: t('Could not save the Antigravity permission preset. Reopen Settings and check the current preset.') });
+    if (preset !== undefined && (!agents.includes('antigravity') || !antigravityPermissions.canSave(preset, previousPreset))) {
+      return presetError();
     }
     // The Locations pane's rows and lists, first: a settings file that cannot be written (or a
     // host that is not a host name) stops the whole Save, and the dialog shows why.
@@ -91,6 +97,9 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
       changes.editorSettings = editorOverrides({ [LOCATION]: previous[LOCATION], ...input.editorSettings });
     }
     saveConfig({ ...config, ...changes }, Object.keys(changes));
+    // Never grant permissions globally if the Worktabs save failed. If Google changed its
+    // file in the meantime, still apply the local changes we just saved.
+    const presetSaved = preset === undefined || antigravityPermissions.save(preset, previousPreset);
     Object.assign(config, changes);
     if (config.unsetApprovals) config.unsetApprovals = config.unsetApprovals.filter(key => !Object.hasOwn(changes, key));
     if ('stalledDays' in changes) dashboardChanged();
@@ -126,7 +135,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
       for (const tab of tabs.values()) applyButtons(tab, config.editorSettings);
     }
     // Changing the editor alone should not download extensions or check agent setup.
-    if (!agentSetupPending) return { ok: true };
+    if (!agentSetupPending) return presetSaved ? { ok: true } : presetError();
     config.extensions = extensionListForAgents(config.agents, config.extensions);
     refreshResolvedExtensions();
     // Updating the preference affects the next empty composer, not an explicit choice in one
@@ -141,7 +150,7 @@ function createSettingsActions({ config, saveConfig, applySettings, tabs, server
     pushState();
     setupAgents({ agents, defaultAgent });
     agentSetupPending = false;
-    return { ok: true };
+    return presetSaved ? { ok: true } : presetError();
   }
 
   // Adds the git repository containing a chosen folder to config.repos, so it shows up in the

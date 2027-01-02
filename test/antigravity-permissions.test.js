@@ -3,12 +3,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { tempDir } = require('./support');
-const { antigravityPermissions } = require('../src/agents/antigravity/permissions');
+const { createAntigravityPermissions } = require('../src/agents/antigravity/permissions');
 
 function setup(t) {
   const home = tempDir(t);
   const dir = path.join(home, '.gemini', 'config');
-  return { home, dir, file: path.join(dir, 'config.json'), permissions: antigravityPermissions(home) };
+  return { home, dir, file: path.join(dir, 'config.json'), permissions: createAntigravityPermissions(home) };
 }
 
 test('Antigravity keeps the global preset outside the Worktabs profile', t => {
@@ -23,6 +23,17 @@ test('Antigravity keeps the global preset outside the Worktabs profile', t => {
   assert.equal(permissions.save('request-review', 'auto'), true);
   assert.equal(permissions.read(), 'request-review');
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).userSettings.permissionPreset, 'AGENT_PERMISSION_PRESET_REQUEST_REVIEW');
+});
+
+test('a custom Google profile leaves the default home alone', t => {
+  const { home, file } = setup(t);
+  assert.equal(createAntigravityPermissions(home, { GEMINI_HOME: path.join(home, '.gemini') }).read(), '');
+  for (const env of [{ GEMINI_HOME: tempDir(t) }, { ANTIGRAVITY_CONFIG_REL_DIR: 'alternate' }]) {
+    const custom = createAntigravityPermissions(home, env);
+    assert.equal(custom.read(), null);
+    assert.equal(custom.save('auto', ''), false);
+  }
+  assert.equal(fs.existsSync(file), false);
 });
 
 test('an external preset change wins over a stale dialog, but retrying the same save is safe', t => {

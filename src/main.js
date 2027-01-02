@@ -52,6 +52,7 @@ const { effectiveEditorSettings } = require('./code-server/editor-defaults');
 const { loadConfig, saveConfig, saveReleaseAge } = require('./config');
 const { createAccountProfiles } = require('./agents/account-profiles');
 const { createProjectAccounts } = require('./agents/project-accounts');
+const { createAntigravityPermissions } = require('./agents/antigravity/permissions');
 const { chooseFirstAgent } = require('./agents/first-agent');
 const { migrateRepoSources, saveSourceChoice } = require('./repos/repo-sources');
 const { createSourcesPane } = require('./repos/sources-pane');
@@ -1364,8 +1365,9 @@ const sourcesPane = createSourcesPane({
 });
 
 // Settings, the repositories added by hand, and extensions picked by hand.
+const antigravityPermissions = createAntigravityPermissions(os.homedir(), process.env);
 const { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
-  config, saveConfig, applySettings, applyButtons: applyLaunchButtons, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
+  config, antigravityPermissions, saveConfig, applySettings, applyButtons: applyLaunchButtons, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
   extensionSpecs, refreshResolvedExtensions, ensureAgent, log: logUpdate,
   usagePolling, pushState, messageBox, showOpenDialog: (options) => dialog.showOpenDialog(win, options),
   openPath: (target) => shell.openPath(target), repositories, refreshRepos, repoRoot,
@@ -1445,6 +1447,7 @@ function openSettingsDialog(section = 'general', focus = '') {
     return messageBox({ type: 'error', message: error.message });
   }
   return appDialogs.openOnce(settingsDialog(config, {
+    antigravityPermissionPreset: antigravityPermissions.read(),
     accountProfiles: profiles, section, focus, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable,
     // Only the extensions the user added: Worktabs adds the agents' and the language pack itself.
     extensions: extraExtensions(config.extensions),
@@ -2096,7 +2099,7 @@ app.whenReady().then(async () => {
   // Ask before loading the sidebar or restoring tabs so neither can save or
   // start a tab with the compatibility default while the user is deciding.
   if (primaryInstance && config.needsAgentChoice) {
-    const chosen = await chooseFirstAgent(config, messageBox, saveConfig);
+    const chosen = await chooseFirstAgent(config, messageBox, saveConfig, antigravityPermissions);
     if (!win) return;
     if (!chosen) return win.close();
     refreshResolvedExtensions();
