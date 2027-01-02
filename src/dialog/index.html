@@ -175,6 +175,13 @@
               <span data-i18n="Read agent logs for Dashboard usage"></span>
             </label>
             <div id="settings-usage-scope" class="hint" data-i18n="Include Claude Code and Codex sessions on this computer and in connected WSL distributions, even in other projects and from before you installed Worktabs."></div>
+            <label class="agent-row">
+              <span class="checkbox">
+                <input id="settings-antigravity-history" type="checkbox" aria-describedby="settings-usage-saved settings-usage-github" />
+                <svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.75" /></svg>
+              </span>
+              <span data-i18n="Include local Antigravity token counts from all projects, including past conversations"></span>
+            </label>
             <div id="settings-usage-saved" class="hint" data-i18n="Worktabs saves counts by folder, branch and model locally for this month and the previous 12 months. It does not save prompts or replies in these totals. Turning this off keeps existing totals."></div>
             <div id="settings-usage-github" class="hint" data-i18n="Dashboard may send repository and branch names and PR numbers to GitHub to match usage to pull requests."></div>
           </fieldset>

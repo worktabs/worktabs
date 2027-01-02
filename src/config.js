@@ -63,6 +63,7 @@ const DEFAULTS = {
   // conversation or worktree as stalled (src/repos/stalled.js).
   stalledDays: 7,
   usageFromLogs: false,
+  antigravityHistory: false,
   // Hosts of GitHub Enterprise Server whose remotes are on GitHub, besides github.com, the hosts
   // named github.*, <tenant>.ghe.com and the hosts gh is signed in to (see readRemote in
   // github.js).
@@ -96,6 +97,7 @@ const SAVED_KEYS = [
   'idleSuspendMinutes',
   'stalledDays',
   'usageFromLogs',
+  'antigravityHistory',
   'updateCheck',
   'previewReleases',
   'editorSettings',
@@ -161,6 +163,7 @@ function loadConfig(appDir, userDataDir, isPackaged) {
   config.previewReleases = user.previewReleases === true;
   config.stalledDays = stalledDays(config.stalledDays);
   config.usageFromLogs = user.usageFromLogs === true;
+  config.antigravityHistory = user.antigravityHistory === true;
   config.outboundRecording = config.outboundRecording === true;
   config.githubHosts = Array.isArray(config.githubHosts) ? [...config.githubHosts] : [];
   config.hiddenGithubOwners = Array.isArray(config.hiddenGithubOwners) ? config.hiddenGithubOwners.filter((owner) => typeof owner === 'string') : [];

@@ -13,7 +13,7 @@ const usageModel = (() => {
   const SLOTS = 4;
   // A model takes a shade of its provider's color (usage.css), and each provider with colors there
   // has two. A provider's further models, and those of a provider without colors, join "Other".
-  const SHADES = { claude: 2, codex: 2 };
+  const SHADES = { claude: 2, codex: 2, antigravity: 2 };
 
   const dateOf = (day) => {
     const [year, month, date] = day.split('-').map(Number);

@@ -214,7 +214,7 @@
 
 /**
  * The agent's logs of what its sessions used. Without it, no log folder is looked for, the
- * Dashboard has no usage for the agent and the Harness report does not list it.
+ * Dashboard needs a separate history reader and the Harness report does not list it.
  *
  * - `home`: its folder in the user's home, and the variable that names another one.
  * - `folders`: the folders under it that hold logs, which are .jsonl files.
@@ -243,7 +243,10 @@
  * }} LogRules
  */
 
-/** @type {Record<string, { conversations: ConversationRules, chat: ChatRules, cli?: CliRules, accounts?: AccountRules, usage?: UsageRules, mcp?: McpRules, logs?: LogRules }>} */
+/** @typedef {(home: string, since: number, signal: AbortSignal) =>
+ *   Promise<{ calls: import('../usage/usage-logs').Call[], failed: string[] }>} HistoryReader */
+
+/** @type {Record<string, { conversations: ConversationRules, chat: ChatRules, cli?: CliRules, accounts?: AccountRules, usage?: UsageRules, mcp?: McpRules, logs?: LogRules, history?: HistoryReader }>} */
 const PROVIDERS = { claude: require('./claude'), codex: require('./codex'), antigravity: require('./antigravity') };
 
 /** The module of the agent `id` names, or null for one Worktabs does not know. @param {unknown} id */

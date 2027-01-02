@@ -80,6 +80,9 @@ const KEEP_MONTHS = 13;
 
 /** @typedef {import('./usage-logs').Call} Call */
 /** @typedef {import('../agents/providers').LogRules} LogRules */
+/** @typedef {Pick<UsageSource, 'id' | 'label' | 'folder'> & {
+ *    snapshot: (since: number, signal: AbortSignal) => Promise<{ calls: Call[], failed: string[] }>
+ * }} HistorySource */
 /** @typedef {{ file: string, size: number, mtimeMs: number, kind: string }} LogFile `kind`: the agent's id */
 /**
  * Where logs are read: this machine, or a connected WSL distribution (usage-sources.js).
@@ -207,7 +210,7 @@ const newSince = (readAt) => (Number.isFinite(readAt) ? Number(readAt) - MARGIN 
 
 class TokenUsage {
   /**
-   * @param {{ dataDir: string, sources: () => UsageSource[], now?: () => number,
+   * @param {{ dataDir: string, sources: () => (UsageSource | HistorySource)[], now?: () => number,
    *   analyze?: import('../analysis-service').Analyze, isAnalysisRunning?: () => boolean,
    *   pause?: () => Promise<void>, worktrees?: (used: Set<string>) => Promise<Worktree[]>,
    *   log?: (line: string) => void }} options
@@ -370,7 +373,7 @@ class TokenUsage {
    * the log's folder and branch before any. When that worktree is the log's own folder, the log's
    * folder and branch stay: the branch the log gives is the one checked out then, or none on a
    * detached HEAD.
-   * @param {UsageSource} source @param {{ cwd: string, branch: string, worktree?: Worktree }} call
+   * @param {UsageSource | HistorySource} source @param {{ cwd: string, branch: string, worktree?: Worktree }} call
    * @returns {Worktree}
    */
   placeCall(source, call) {
@@ -451,7 +454,8 @@ class TokenUsage {
     for (const source of this.sources()) {
       if (this.stopped) break;
       try {
-        counted = (await this.readSource(source)) || counted;
+        const changed = 'snapshot' in source ? await this.readHistory(source) : await this.readSource(source);
+        counted ||= changed;
       } catch (error) {
         // A WSL distribution that went away is read again when it is back.
         if (!this.stopped) this.report(source, '', error);
@@ -500,13 +504,34 @@ class TokenUsage {
     return null;
   }
 
-  /** @param {UsageSource} source @param {string} file '' for the source itself @param {Error} error */
+  /** @param {UsageSource | HistorySource} source @param {string} file '' for the source itself @param {Error} error */
   report(source, file, error) {
     const reported = this.reported.get(source.id) || new Set();
     this.reported.set(source.id, reported);
     if (reported.has(file)) return;
     reported.add(file);
     this.log([source.label, file, error.message].filter(Boolean).join(': '));
+  }
+
+  // Database rows change in place. Give each reader its own last successful scan
+  // so enabling it later still imports earlier calls, even after years of JSONL scans.
+  /** @param {HistorySource} source */
+  async readHistory(source) {
+    const started = this.now();
+    const state = (this.state.sources[source.id] ||= { files: {} });
+    const since = Math.max(this.keepFrom(), newSince(state.readAt));
+    const { calls, failed } = await source.snapshot(since, this.controller.signal);
+    if (this.stopped) return false;
+    for (const file of failed) this.report(source, file, new Error('Could not read history'));
+    if (!failed.length) {
+      state.readAt = started;
+      delete state.incomplete;
+      this.reported.delete(source.id);
+    } else {
+      state.incomplete = true;
+    }
+    this.dirty = true;
+    return this.takeCalls(source, source.id, calls, since);
   }
 
   /** @param {UsageSource} source */
@@ -759,12 +784,20 @@ class TokenUsage {
       this.addRound(dayOf(prompt.time), this.placeCall(source, prompt), kind);
       counted = true;
     }
+    if (counted) this.dirty = true;
+    return this.takeCalls(source, kind, calls, Math.max(after, keepFrom), rules.splitsReplies ? known : undefined, past) || counted;
+  }
+
+  /** @param {UsageSource | HistorySource} source @param {string} kind @param {Call[]} calls
+   * @param {number} since @param {FileState} [split] @param {boolean} [past] */
+  takeCalls(source, kind, calls, since, split, past) {
+    let counted = false;
     for (const call of calls) {
-      if (call.time < after || call.time < keepFrom) continue;
+      if (call.time < since) continue;
       const place = this.placeCall(source, call);
       const hash = call.key ? crypto.createHash('sha1').update(call.key).digest('hex').slice(0, 16) : '';
       if (hash && this.seen.has(hash)) {
-        const reply = known.reply;
+        const reply = split?.reply;
         if (reply?.hash === hash && (reply.folder !== place.folder || reply.branch !== (place.branch || ''))) this.moveReply(kind, reply, place);
         continue;
       }
@@ -777,7 +810,7 @@ class TokenUsage {
       const fresh = Boolean(legacy) && (past ?? call.time >= readAt);
       const counts = [...PARTS.map((part) => call[part]), 1];
       if (fresh && legacy) addCounts(legacy.fresh, day, place.folder, place.branch || '', kind, call.model, counts);
-      if (hash && rules.splitsReplies) known.reply = { hash, day, folder: place.folder, branch: place.branch || '', model: call.model, counts, fresh };
+      if (hash && split) split.reply = { hash, day, folder: place.folder, branch: place.branch || '', model: call.model, counts, fresh };
       counted = true;
     }
     if (counted) this.dirty = true;

@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { logAgents, logHomes } = require('../agents/providers');
+const { PROVIDERS, logAgents, logHomes } = require('../agents/providers');
 const { normalizeFolder, windowsPath } = require('../wsl/wsl');
 const { viewerRuntime } = require('../harness/visualizer-tools');
 const { gitBashPath } = require('./worktree-paths');
@@ -156,9 +156,14 @@ function connectedWsl(manager) {
   return Boolean(manager && !manager.host && manager.wsl?.agent && manager.codeServerDir);
 }
 
-/** @param {{ wsl: Map<string, any> }} registry @returns {UsageSource[]} */
-function usageSources(registry) {
-  return [localSource(), ...[...registry.wsl.values()].filter(connectedWsl).map((manager) => wslSource(manager))];
+/** @param {{ wsl: Map<string, any> }} registry @returns {(UsageSource | import('./token-usage').HistorySource)[]} */
+function usageSources(registry, includeAntigravity = false, home = os.homedir()) {
+  const local = localSource({ home });
+  const sources = [local, ...[...registry.wsl.values()].filter(connectedWsl).map((manager) => wslSource(manager))];
+  const history = PROVIDERS.antigravity.history;
+  if (!includeAntigravity || !history) return sources;
+  return [...sources, { id: 'antigravity', label: 'Antigravity', folder: local.folder,
+    snapshot: (since, signal) => history(home, since, signal) }];
 }
 
 module.exports = { localSource, wslSource, usageSources, connectedWsl, logFolders, mountedPath };

@@ -747,6 +747,8 @@ While the panel is loaded, Worktabs shows running conversations, questions, appr
 
 ## Antigravity usage
 
+For token totals, open **Settings > Agents**, enable **Read agent logs for Dashboard usage**, then check **Include local Antigravity token counts from all projects, including past conversations**. The second box is off by default. Dashboard counts input, output, cache reads and cache writes for saved local conversations. It uses the workspace when Google reports one folder. Google does not report a Git branch for these records. They do not contribute to per-PR counts. Turning off the second box stops new scans and retains previous totals.
+
 When you enable [Antigravity](extensions.md#google-antigravity), Worktabs runs `agy usage --json` at startup and every five minutes. The command reads the local account's quota without sending a prompt. If you just signed in, allow up to five minutes for the first reading.
 
 The sidebar shows the percentage used and the reset time for each reported limit. For example, if Google reports 93% remaining for the week, Worktabs shows 7% used. Separate headings identify model groups when Google reports more than one. A failed read clears the values. A reading older than 15 minutes loses its percentage until the next refresh.

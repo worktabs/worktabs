@@ -643,7 +643,7 @@ const codeServers = createServerRegistry({ createWsl: createWslServers });
 const dashboardUsage = createUsageFeed({
   enabled: config.usageFromLogs,
   tokens: {
-    dataDir, analyze: analysis.analyze, isAnalysisRunning: analysis.isRunning, sources: () => usageSources(codeServers),
+    dataDir, analyze: analysis.analyze, isAnalysisRunning: analysis.isRunning, sources: () => usageSources(codeServers, config.antigravityHistory),
     log: (line) => fs.appendFile(path.join(dataDir, 'logs', 'token-usage.log'), `${new Date().toISOString()} ${line}\n`, () => {}),
     worktrees: worktreeLister({
       repos: () => (repositories.list || []).map((repo) => repo.path),
@@ -1382,6 +1382,8 @@ const { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, set
   // A new stalled period shows on the Dashboard at once.
   dashboardChanged: () => visualizer.refreshStalled(),
   usageChanged: () => {
+    // Stop a history scan even when only its Antigravity permission changed.
+    dashboardUsage.setEnabled(false);
     dashboardUsage.setEnabled(config.usageFromLogs);
     void visualizer.refreshUsage();
   },

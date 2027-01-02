@@ -7,4 +7,5 @@ module.exports = {
   chat: { ...chat, loaded: observe },
   cli: require('./cli'),
   usage: require('./usage'),
+  history: require('./history').readHistory,
 };
