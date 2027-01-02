@@ -1,8 +1,8 @@
 {
   "office": {
-    "version": "0.8.4",
-    "commit": "840a66e36fc80f179746b6351a18e86dc8e8233f",
-    "archive": "068593a664b2da619e25b6810ab0b4980882587aaa069d4ee22229910509bf89"
+    "version": "0.8.6",
+    "commit": "989a90b9dd5d285af0a5ccbf23b0db3974eaf05e",
+    "archive": "0c2d56f5ee9349d4be873e1b7fe2c1664b2cbbc57b189096480fbac13f0992b2"
   },
   "rungraph": {
     "version": "0.8.1",
