@@ -16,9 +16,13 @@ Settings and extension management follow the Worktabs UI language, including act
 ## Google Antigravity
 
 1. In **Settings > Agents**, select **Antigravity**. To open it in new local tabs, select it as the default agent.
-2. Choose **Save**. Check the **Google Antigravity** row in **Extensions and updates** to follow the Open VSX installation.
+2. Check **Antigravity global permission preset** and choose **Save**. Check the **Google Antigravity** row in **Extensions and updates** to follow the Open VSX installation.
 3. Open a local tab. If another agent opens, select **Antigravity** in the secondary side bar alongside the other agents. In a narrow side bar, open **…** to see the other tabs.
 4. Sign in through Google's panel. The extension installs and starts its own `agy` server.
+
+When you enable Antigravity in **Settings > Agents**, Worktabs selects **Auto** if Google has no saved preset. Auto can approve commands and edits without a prompt. Choose **Request Review** for manual review. If you already use Antigravity, Worktabs keeps your current choice until you change it.
+
+Saving a preset changes [Google's global default](https://antigravity.google/docs/permissions/) outside Worktabs too. Project settings, conversation choices and organization policies still apply. Use Antigravity's own **Settings > Permissions** for individual tool and network rules.
 
 With Antigravity installed, the default tab order is **Claude Code**, **Codex**, **Antigravity**. Existing local tabs adopt this order once. You can then drag the tabs into a different order.
 
@@ -30,7 +34,7 @@ If you previously added `Google.google-antigravity` as an extra extension, Workt
 
 Antigravity requires a local tab with Worktabs-managed code-server. WSL and SSH tabs use another enabled agent if one is available. If you selected only Antigravity, remote tabs open without an agent.
 
-Worktabs reads [usage limits](usage.md#antigravity-usage) and tracks conversations while the panel is loaded. Set permissions in Antigravity. The extension shares Google's local sign-in across projects. Worktabs project accounts, local MCP message delivery, and Dashboard token totals are unavailable for Antigravity. Changes to Google's panel messages or the way code-server loads webviews can interrupt tracking or leave the panel blank.
+Worktabs reads [usage limits](usage.md#antigravity-usage) and tracks conversations while the panel is loaded. The extension shares Google's local sign-in across projects. Worktabs project accounts, local MCP message delivery, and Dashboard token totals are unavailable for Antigravity. Changes to Google's panel messages or the way code-server loads webviews can interrupt tracking or leave the panel blank.
 
 ## Sources and update responsibilities
 
