@@ -80,6 +80,21 @@ test('only an explicit Antigravity choice updates Google settings, never the Wor
   assert.ok(calls.filter(([name]) => name === 'save').every(([, keys]) => !keys.includes('antigravityPermissionPreset')));
 });
 
+test('saving a preset waits for the profile selected by the login shell', async t => {
+  const home = tempDir(t);
+  const env = {};
+  const permissions = Promise.resolve().then(() => {
+    require('../src/shell-env').applyShellEnv(env, { ANTIGRAVITY_CONFIG_REL_DIR: 'alternate' });
+    return require('../src/agents/antigravity/permissions').createAntigravityPermissions(home, env);
+  });
+  const { actions } = setup({ antigravityPermissions: permissions });
+  const result = await actions.saveSettings({
+    agents: ['antigravity'], antigravityPermissionPreset: 'auto', previousAntigravityPermissionPreset: '',
+  });
+  assert.match(result.error, /Reopen Settings/);
+  assert.equal(fs.existsSync(path.join(home, '.gemini')), false);
+});
+
 test('a failed Worktabs save cannot grant permissions outside Worktabs', async t => {
   const permissions = require('../src/agents/antigravity/permissions').createAntigravityPermissions(tempDir(t));
   const { actions } = setup({ antigravityPermissions: permissions, saveConfig() { throw new Error('disk full'); } });
