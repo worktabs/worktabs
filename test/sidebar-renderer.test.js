@@ -1450,6 +1450,46 @@ test('Sessions archives only the eligible card in the filtered worktree without 
   assert.equal(document.activeElement, filter);
 });
 
+test('Sessions updates repository visibility on cards and Needs attention shortcuts', async () => {
+  const repo = path.join('Team', 'app');
+  const loose = path.join('notes', 'app');
+  const lastPromptAt = Date.now();
+  const tabs = [
+    { folder: path.join('Team', 'app-fix'), repo },
+    { folder: loose, repo: null },
+  ].map((tab, i) => ({
+    ...tab, id: String(i), branch: 'fix', server: 'running',
+    conversations: [{ id: 'thread', title: 'Review', state: 'waiting', lastPromptAt, since: 1, agent: 'codex' }],
+  }));
+  let publish;
+  const host = new Proxy({
+    getState: async () => ({ tabs, repoUsed: {}, removing: [] }),
+    getRepos: async () => ({ seq: 1, repos: [] }),
+    getWorktrees: async () => [], github: async () => null,
+    onRepos: (callback) => { publish = callback; },
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host, localStorageValues: { showSessions: true } });
+  const list = document.getElementById('session-list');
+  assert.equal(list.querySelector('.visibility'), null);
+
+  publish({ seq: 2, repos: [], visibility: { [repo.toLowerCase()]: 'private', [loose]: 'private' } });
+  for (const selector of ['.session-card', '.session-shortcut']) {
+    const [card, folder] = list.querySelectorAll(selector);
+    assert.equal(card.querySelector('.session-path').textContent, 'Team/app');
+    assert.equal(card.querySelector('.visibility')?.getAttribute('aria-label'), 'Private');
+    assert.equal(card.querySelector('.visibility path').getAttribute('d'), ICONS.lock[1][1].d);
+    assert.match(card.getAttribute('aria-label'), /GitHub: Private/);
+    assert.equal(folder.querySelector('.visibility'), null);
+  }
+
+  publish({ seq: 3, repos: [], visibility: { [repo.toLowerCase()]: 'internal' } });
+  assert.equal(list.querySelector('.session-card .visibility path').getAttribute('d'), ICONS.building[0][1].d);
+
+  publish({ seq: 4, repos: [], visibility: { [repo.toLowerCase()]: 'public' } });
+  assert.equal(list.querySelector('.visibility'), null);
+  assert.doesNotMatch(list.querySelector('.session-card').getAttribute('aria-label'), /Private/);
+});
+
 test('Sessions shows SSH aliases for duplicate and single repository names', async () => {
   // Equal prompt times keep the cards in tab order across clock ticks.
   const lastPromptAt = Date.now();
