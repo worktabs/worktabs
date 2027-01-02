@@ -22,9 +22,12 @@ const PAGE_STATE_SCRIPT = `(() => {
   const bar = part('auxiliarybar');
   if (!bar) return null;
   const box = bar.getBoundingClientRect();
+  const editor = part('editor:not([class*="modal-editor"])');
   return {
     banner: shown(part('banner')),
-    maximized: shown(bar) && !shown(part('editor:not([class*="modal-editor"])')) && !shown(part('sidebar')),
+    maximized: shown(bar) && !shown(editor) && !shown(part('sidebar')),
+    codexSettings: shown(editor) && shown(editor.querySelector(
+      '.editor-group-container.active .tab.active[data-resource-name^="webview-chatgpt.panelView-"][aria-label="Codex Settings"]')),
     insets: { left: box.left, top: box.top, right: innerWidth - box.right, bottom: innerHeight - box.bottom },
     width: innerWidth, height: innerHeight, ratio: devicePixelRatio,
   };
@@ -404,7 +407,9 @@ function createImmersiveChat({ tabs, runCheck, helpers, callHelper, tabAgent, se
           && requested === state.request && sameRun() && !tab.view.webContents.isDestroyed();
         const link = await linked;
         if (link && unchanged() && await showBeside(tab, state, link, unchanged)) return;
-        const code = link && unchanged() && chosen() === 'chat';
+        // With modal editors disabled, opening Codex Settings also restores the workbench.
+        const settings = state.aside && page.codexSettings && inView(tab);
+        const code = (link || settings) && unchanged() && chosen() === 'chat';
         if (states.get(tab) === state && requested === state.request) notAlone(tab);
         if (code) await choose('code').catch(() => {});
         return;

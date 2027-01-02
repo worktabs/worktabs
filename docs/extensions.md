@@ -13,6 +13,10 @@ The page has no **Save** button: these are saved to the [settings file](config.m
 
 Settings and extension management follow the Worktabs UI language, including action labels, source status, file-picker titles, and import validation errors. Extension and product names, version numbers, paths, and target platform identifiers keep their original text.
 
+## Codex Settings
+
+In a local tab, open **Codex Settings** from **Chat** to see the settings over your conversation. Close the settings window to return to the same chat. In **Code**, settings open in an editor tab. If you disable modal editors with `workbench.editor.useModal` set to `off`, Worktabs switches to **Code** and restores its window width when the Codex Settings tab appears.
+
 ## Google Antigravity
 
 1. In **Settings > Agents**, select **Antigravity**. To open it in new local tabs, select it as the default agent.
