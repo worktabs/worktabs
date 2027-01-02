@@ -54,9 +54,11 @@ test('a named sign-in reaches only its provider across linked worktrees and sugg
   assert.match(tab.accountLabel, /Codex.*Work/);
   assert.equal(accounts.label(repo, 'claude'), 'Claude Code · Default');
   assert.equal(accounts.label(repo, 'codex'), 'Codex · Work');
+  assert.equal(accounts.label(repo, 'antigravity'), '');
   assert.deepEqual(Object.keys(tab.accountEnv), ['CODEX_HOME']);
   assert.equal(path.basename(tab.accountEnv.CODEX_HOME), id);
   assert.equal(await accounts.suggestionEnv(repo, 'claude'), undefined);
+  assert.equal(await accounts.suggestionEnv(repo, 'antigravity'), undefined);
   assert.deepEqual(await accounts.suggestionEnv(repo, 'codex'), tab.accountEnv);
   assert.equal(checks.length, 1);
   assert.deepEqual(checks[0], [repo, 'codex', tab.accountEnv, '']);
