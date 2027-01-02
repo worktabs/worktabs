@@ -153,6 +153,15 @@
             <span data-i18n="Check the mode next to the chat input. Your organization's rules still apply."></span>
             <span data-i18n="Existing conversations keep their selected mode."></span>
           </div>
+          <label id="settings-antigravity-label" class="label" for="settings-antigravity-preset" data-i18n="Antigravity global permission preset"></label>
+          <select id="settings-antigravity-preset" class="field" aria-describedby="settings-antigravity-hint">
+            <option value="" data-i18n="Use Antigravity default"></option>
+            <option value="auto" data-i18n="Auto"></option>
+            <option value="request-review" data-i18n="Request Review"></option>
+            <option value="turbo" disabled data-i18n="Turbo"></option>
+            <option value="unavailable" disabled hidden data-i18n="Preset unavailable"></option>
+          </select>
+          <div id="settings-antigravity-hint" class="hint" data-i18n="Saving a preset also changes Antigravity outside Worktabs. Auto can approve actions without asking you. Project and organization rules still apply."></div>
           <label class="label" for="settings-stalled-days" data-i18n="Dashboard: stalled after (days)"></label>
           <input id="settings-stalled-days" class="field" type="number" min="1" max="365" step="1" required />
           <div class="hint" data-i18n="Conversations and worktrees with no prompt, commit or file change for this many days are listed on the Dashboard."></div>
