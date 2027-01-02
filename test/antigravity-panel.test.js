@@ -265,3 +265,38 @@ test('Antigravity Settings uses a modal editor only while Chat fills the workben
   chat = false;
   assert.equal(workbench.open(settings, editor), 1);
 });
+
+const panels = `
+  openWebview(e,t,i,n,r){let a=this._webviewService.createWebviewOverlay(e);return r.group}
+  revealWebview(e,t,i){let n=this.findTopLevelEditorForWebview(e);return t}
+`;
+
+test('Codex Settings opens and reopens over Chat without changing other editors', async t => {
+  let chat = true;
+  const workbench = await workbenchWith(t, panels, { document: { querySelector: () => chat } });
+  workbench._webviewService = { createWebviewOverlay() {} };
+  workbench.findTopLevelEditorForWebview = () => {};
+  const check = (expected, title = 'Codex Settings', value = 'openai.chatgpt', type = 'chatgpt.panelView') => {
+    const extension = { id: { value } };
+    assert.equal(workbench.openWebview({ extension, providedViewType: type, title }, '', title, null, { group: 1 }), expected);
+    assert.equal(workbench.revealWebview({ extension, providerId: type, getName: () => title }, 1, false), expected);
+  };
+  check(-4);
+  check(1, 'Codex Diff');
+  check(1, 'Codex Settings', 'another.extension');
+  check(1, 'Codex Settings', 'openai.chatgpt', 'chatgpt.conversationEditor');
+  chat = false;
+  check(1);
+});
+
+test('a Codex-only install gets the settings editor without enabling the Google hub', async t => {
+  const { file, index, install, script, hub } = setup(t);
+  fs.writeFileSync(file, SOURCE.replace('(class {', '(class {' + panels));
+  fs.writeFileSync(index, JSON.stringify([{ identifier: { id: 'openai.chatgpt' }, relativeLocation: 'ext' }]));
+  const { redirectURL } = await script();
+  assert.ok(redirectURL);
+  assert.deepEqual(await hub(), {});
+  install();
+  assert.notEqual((await script()).redirectURL, redirectURL);
+  assert.ok((await hub()).redirectURL);
+});
