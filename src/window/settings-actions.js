@@ -56,7 +56,7 @@ function createSettingsActions({ config, antigravityPermissions, saveConfig, app
     const preset = input?.antigravityPermissionPreset;
     const previousPreset = input?.previousAntigravityPermissionPreset;
     const presetError = () => ({ error: t('Could not save the Antigravity permission preset. Reopen Settings and check the current preset.') });
-    if (preset !== undefined && (!agents.includes('antigravity') || !antigravityPermissions.canSave(preset, previousPreset))) {
+    if (preset != null && (!agents.includes('antigravity') || !antigravityPermissions.canSave(preset, previousPreset))) {
       return presetError();
     }
     // The Locations pane's rows and lists, first: a settings file that cannot be written (or a
@@ -99,7 +99,7 @@ function createSettingsActions({ config, antigravityPermissions, saveConfig, app
     saveConfig({ ...config, ...changes }, Object.keys(changes));
     // Never grant permissions globally if the Worktabs save failed. If Google changed its
     // file in the meantime, still apply the local changes we just saved.
-    const presetSaved = preset === undefined || antigravityPermissions.save(preset, previousPreset);
+    const presetSaved = preset == null || antigravityPermissions.save(preset, previousPreset);
     Object.assign(config, changes);
     if (config.unsetApprovals) config.unsetApprovals = config.unsetApprovals.filter(key => !Object.hasOwn(changes, key));
     if ('stalledDays' in changes) dashboardChanged();
