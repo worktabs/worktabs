@@ -110,6 +110,43 @@ test('two repositories and a plain folder correlate only fresh submissions on th
   assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /Private prompt|codex:root|tokenHash|correct/);
 });
 
+test('Antigravity leaves one attributed draft without claiming a turn or asking for a report', async t => {
+  const { args, send, opened, runtime, client, save, start, file } = setup(t);
+  const request = args('notes', 'antigravity');
+  const notes = client.workspaces.find(scope => scope.alias === 'notes');
+  assert.equal(send.valid(request), true);
+  notes.providers.push('antigravity');
+  notes.actions.push('return_events');
+  client.workspaces[0].actions.push('send_message');
+  save();
+  assert.equal((await send.run(request)).status, 'unsupported_provider');
+  runtime.providers = () => ['antigravity', 'codex'];
+  assert.equal((await send.run(args('app', 'antigravity'))).status, 'unsupported_provider');
+  const result = await send.run(request);
+  assert.equal(result.status, 'draft_ready');
+  assert.equal(result.conversation, null);
+  assert.equal(result.reply, undefined);
+  assert.equal(opened[0].provider, 'antigravity');
+  assert.equal(opened[0].prompt, '[Worktabs assignment ' + result.assignment + ' from main] Private prompt');
+  assert.deepEqual(await send.run(request), result);
+  assert.deepEqual(await start().tools(client)[1].run(request), result);
+  assert.equal(opened.length, 1);
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /Private prompt/);
+});
+
+test('an unconfirmed Antigravity draft requires inspection and is never retried', async t => {
+  const { args, send, runtime, client, save } = setup(t);
+  runtime.providers = () => ['antigravity', 'codex'];
+  client.workspaces.find(scope => scope.alias === 'notes').providers.push('antigravity');
+  save();
+  const request = args('notes', 'antigravity');
+  let calls = 0;
+  runtime.first = async () => { calls++; return false; };
+  assert.equal((await send.run(request)).status, 'inspect_target');
+  assert.equal((await send.run(request)).status, 'inspect_target');
+  assert.equal(calls, 1);
+});
+
 // Both tools put the client's text where a person reads it, so they refuse the same characters.
 test('the first message refuses the control characters that send_message refuses', t => {
   const { send, args, client, discover, router } = setup(t);

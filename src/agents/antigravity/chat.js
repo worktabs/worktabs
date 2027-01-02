@@ -20,6 +20,7 @@ function hasDraft(document, prompt) {
 }
 
 const firstTask = {
+  readOnly: true,
   frame(wrapper) {
     const children = wrapper.frames.filter(isAntigravityHub);
     if (children.length === 1) return children[0];

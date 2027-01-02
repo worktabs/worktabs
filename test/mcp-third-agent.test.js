@@ -56,14 +56,31 @@ test('it cannot be granted: a file that names it is invalid, and Settings does n
   assert.equal(status(hand({ workspaces: [{ ...scope, providers: ['claude', 'sample'] }] })), 'invalid');
   assert.equal(status(hand({ workspaces: [{ ...scope, conversations: ['claude:one', 'sample:one'] }] })), 'invalid');
   const [client] = expandGrants({ port: 4000, clients: [{ id: 'c', access }] }, tabs).clients;
-  assert.deepEqual(client.workspaces[0].providers, ['claude', 'codex']);
+  assert.deepEqual(client.workspaces[0].providers, ['claude', 'codex', 'antigravity']);
 
   status({ port: 4000, clients: [] });
   const settings = new LocalMcpSettings({ file, tabs, discover: discovery(tabs, store('claude')), listener: () => null });
   const read = settings.status();
   assert.deepEqual(Object.keys(read.agents), ['claude', 'codex']);
-  assert.deepEqual(Object.keys(settings.agentWords(read)), ['claude', 'codex']);
+  assert.deepEqual(Object.keys(settings.agentWords(read)), ['claude', 'codex', 'antigravity']);
   assert.throws(() => settings.setAgent('sample', { enabled: true }), /invalid/);
+});
+
+test('Antigravity can be listed or receive a draft but cannot act as an authenticated parent', t => {
+  const file = path.join(tempDir(t), 'local-mcp.json');
+  const status = config => {
+    fs.writeFileSync(file, JSON.stringify(config));
+    return inspectGrants(file).status;
+  };
+  const scope = { folder, alias: 'app', actions: ['list_conversations'], conversations: ['antigravity:one'] };
+  const client = { id: 'c', tokenHash: 'ab'.repeat(32), workspaces: [scope] };
+  assert.equal(status({ port: 4000, clients: [client] }), 'ok');
+  const parent = { workspace: 'app', conversation: 'antigravity:one' };
+  assert.equal(status({ port: 4000, clients: [{ ...client, parent }] }), 'invalid');
+  assert.equal(status(enabled('antigravity')), 'invalid');
+  const tokens = new AgentTokens();
+  const launcher = agentLauncher({ tokens, read: () => enabled('antigravity'), listener: () => ({ port: 4000, state: 'listening' }), tabKind: () => 'local' });
+  assert.equal(launcher.issue('antigravity', 'a', '1', tokens.keys.codex), null);
 });
 
 test('it gets no key, token or client, and none of its processes is counted', () => {

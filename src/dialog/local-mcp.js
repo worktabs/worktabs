@@ -5,7 +5,7 @@
 /** @typedef {{ id: string, name: string, managed: boolean, preset: string | null, read: string, exclude: string[],
  *   visible: { repositories: number, workspaces: number, conversations: number, waiting: number, tools: number } }} McpClient */
 /** @typedef {{ enabled: boolean, preset: string, read: string, exclude: string[], connected: number, earlier: number }} McpAgent */
-/** @typedef {{ allow: string, off: string, earlier: string, none: string, where: string, setup: string }} McpAgentWords */
+/** @typedef {{ allow?: string, off?: string, earlier?: string, none?: string, where: string, setup: string }} McpAgentWords */
 /** @typedef {{ file: string, enabled: boolean, port: number, defaultPort: number, state: string, endpoint: string,
  *   clients: McpClient[], agents: Record<string, McpAgent>, agentWords: Record<string, McpAgentWords>,
  *   targets: { path: string, name: string, kind: string, open: number, paths: string[] }[] }} McpState */
@@ -16,7 +16,7 @@ function mcpPresetLabel(preset) {
 }
 
 function mcpPresetHelp(preset) {
-  if (preset === 'delegate') return t('Also creates branches with their worktrees, starts new conversations in Claude Code or Codex there or in other folders, and gets each one\'s report back in the conversation that started it, while Worktabs keeps running.');
+  if (preset === 'delegate') return t('Also creates branches and worktrees. Claude Code and Codex can start new conversations and report back while Worktabs runs. Antigravity receives drafts for you to review and submit.');
   return preset === 'send'
     ? t('Lists conversations and sends them messages, which arrive at once. If the receiving Claude Code is set to hold messages from other sessions, you review them first. Also marks new network destinations as checked.')
     : t('Lists open repositories, folders, the state of their conversations and the new network destinations.');
@@ -182,7 +182,7 @@ function renderLocalMcp() {
     renderLocalMcp();
     localMcp.adding.querySelector('input').focus();
   }));
-  root.append(section, el('div', 'hint mcp-lead', t('For other programs. Each gets a token that you add to its settings.')));
+  root.append(section, el('div', 'hint mcp-lead', t('For Antigravity and other programs, add a client here and copy its token into the program’s settings.')));
   if (localMcp.adding) root.append(localMcp.adding);
   if (!state.clients.length && !localMcp.adding) root.append(el('div', 'hint', t('None.')));
   for (const client of state.clients) root.append(localMcp.editing === client.id ? mcpEditCard(client) : mcpCard(client));

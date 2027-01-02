@@ -173,6 +173,31 @@ test("a worktree's task waits for Codex's chat to load, then is put in it, waiti
   assert.equal(contents.listenerCount('did-frame-finish-load'), 0);
 });
 
+test('an Antigravity assignment waits for the draft to appear without inserting it twice', async () => {
+  const { hubs } = require('../src/tabs/antigravity-hub');
+  const base = 'http://127.0.0.1:5001/stable' + WEBVIEW_FRAME;
+  const host = { url: base + 'index.html?extensionId=google.google-antigravity&purpose=webviewView' };
+  const wrapper = { url: base + 'fake.html', parent: host, frames: [] };
+  const prompt = 'Review the changes';
+  const editor = { innerText: '', checkVisibility: () => true };
+  const document = { querySelectorAll: () => [editor] };
+  const window = { document, setTimeout, clearTimeout, setInterval, clearInterval, MutationObserver: class {
+    constructor(changed) { this.changed = changed; }
+    observe() { setTimeout(() => { editor.innerText = prompt; this.changed(); }, 10); }
+    disconnect() {}
+  } };
+  wrapper.frames.push({ parent: wrapper, url: 'http://localhost:5000/',
+    executeJavaScript: async script => require('node:vm').runInNewContext(script, { document, window }) });
+  hubs.set(wrapper, 'http://localhost:5000');
+  const tab = tabOf('w', repo);
+  tab.view.webContents.mainFrame = { framesInSubtree: [host, wrapper] };
+  tab.view.webContents.executeJavaScript = async () => [host.url];
+  const { panel, calls } = setup([tab], { chatWidth: 420 });
+  const opened = await panel.startFirstConversation(tab, prompt, { provider: 'antigravity', current: () => true });
+  assert.equal(opened, true);
+  assert.deepEqual(calls.map(call => call[3]), [{ agent: 'antigravity', prompt }]);
+});
+
 test('a new conversation is sized as soon as it shows, before its task is in', async () => {
   const tab = tabOf('w', path.resolve('repo-fix'), { width: { chat: 300, shared: 1200 }, resized: { chat: 400, shared: 1200 } });
   const { panel } = setup([tab], { agent: 'claude' });

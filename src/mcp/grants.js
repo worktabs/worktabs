@@ -2,13 +2,13 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { withParent } = require('./agent-tokens');
-const { mcpAgents, mcpOf } = require('../agents/providers');
+const { mcpAgents, mcpOf, providerOf } = require('../agents/providers');
 
 const actions = new Set(['list_workspaces', 'list_conversations', 'send_message', 'start_conversation', 'create_worktree', 'return_events']);
 const name = /^[a-zA-Z0-9_-]{1,64}$/;
-// "<agent>:<conversation ID>", of an agent that takes part in local MCP (isSelector).
+// "<agent>:<conversation ID>", of an agent that takes part in local MCP.
 const selector = /^([^:]*):[a-zA-Z0-9_-]{1,200}$/;
-const isSelector = value => !!mcpOf(selector.exec(value)?.[1]);
+const selectorAgent = value => selector.exec(value)?.[1];
 const presets = ['view', 'send'];
 // Git checks a branch name as well. This keeps options and odd characters out first.
 const branchName = /^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,120}$/;
@@ -24,7 +24,7 @@ function assignmentScope(scope) {
   if (scope.actions.includes('return_events') && !scope.actions.includes('start_conversation')) return false;
   if (scope.actions.includes('start_conversation')) {
     if (scope.conversations !== '*' || !Array.isArray(scope.providers) || !scope.providers.length ||
-        !scope.providers.every(agent => mcpOf(agent))) return false;
+        !scope.providers.every(agent => providerOf(agent)?.mcp)) return false;
   } else if (scope.providers !== undefined) return false;
   const checkout = scope.checkout;
   if (!scope.actions.includes('create_worktree')) return checkout === undefined;
@@ -37,7 +37,7 @@ function validParent(client) {
   if (!parent) return parent === undefined && !client.workspaces.some(s =>
     s.actions.includes('start_conversation') || s.actions.includes('create_worktree'));
   return onlyKeys(parent, ['workspace', 'conversation']) &&
-    typeof parent.conversation === 'string' && isSelector(parent.conversation) &&
+    typeof parent.conversation === 'string' && mcpOf(selectorAgent(parent.conversation)) &&
     client.workspaces.some(s => s.alias === parent.workspace && s.actions.includes('list_conversations') &&
       (s.conversations === '*' || s.conversations.includes(parent.conversation)));
 }
@@ -51,7 +51,7 @@ function validScope(scope) {
     Array.isArray(scope.actions) && scope.actions.length > 0 && scope.actions.every(action => actions.has(action)) &&
     assignmentScope(scope) && (!scope.actions.includes('send_message') || scope.actions.includes('list_conversations')) &&
     (scope.conversations === '*' || (Array.isArray(scope.conversations) &&
-      scope.conversations.every(item => typeof item === 'string' && isSelector(item))));
+      scope.conversations.every(item => typeof item === 'string' && providerOf(selectorAgent(item))?.mcp)));
 }
 
 const unique = (rows, key) => new Set(rows.map(row => key ? row[key] : row)).size === rows.length;

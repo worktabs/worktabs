@@ -10,7 +10,7 @@ const { inspectGrants, validGrants, presets, agentPresets } = require('./grants'
 const { expandGrants } = require('./access');
 const { destinationTools } = require('./destinations');
 const { replaceFileSync } = require('../replace-file');
-const { mcpAgents, mcpOf } = require('../agents/providers');
+const { mcpAgents, mcpOf, mcpTargets, providerOf } = require('../agents/providers');
 
 const defaultPort = 48741;
 
@@ -168,10 +168,13 @@ class LocalMcpSettings {
    * @param {{ endpoint: string, agents: Record<string, { earlier: number }> }} status
    */
   agentWords({ endpoint, agents }) {
-    return Object.fromEntries(Object.entries(agents).map(([agent, { earlier }]) => {
-      const { settings, setup } = mcpOf(agent);
-      return [agent, { allow: settings.allow(), off: settings.off(), earlier: settings.earlier(earlier), none: settings.none(),
-        where: setup.where(), setup: setup.text(endpoint, '{token}') }];
+    return Object.fromEntries(mcpTargets().map(agent => {
+      const { setup } = providerOf(agent).mcp;
+      const help = { where: setup.where(), setup: setup.text(endpoint, '{token}') };
+      const settings = mcpOf(agent)?.settings;
+      if (!settings) return [agent, help];
+      return [agent, { allow: settings.allow(), off: settings.off(), earlier: settings.earlier(agents[agent].earlier),
+        none: settings.none(), ...help }];
     }));
   }
 

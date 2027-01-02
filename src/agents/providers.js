@@ -61,7 +61,7 @@
  *   is the answer.
  * - `firstTask`: `script` inserts or verifies a new worktree's task in the chat or its nested `frame`. It resolves
  *   { filled, reason }, and tries no more after a reason in `rejected`. Without it, the helper
- *   puts the task in as it opens the chat.
+ *   puts the task in as it opens the chat. A `readOnly` script only checks the helper's work.
  * - `confirm`: the helper's answer to /reveal does not mean that the conversation is in view:
  *   `script` waits for it in the chat's page, and `wait` until a chat shows it. Without it,
  *   SeenConversations clears the unread mark once the conversation is in view.
@@ -82,7 +82,7 @@
  *   openOptions?: { timeout: number },
  *   loaded?: (frame: any, app: { current: () => boolean, folder: string, report: (input: any) => void, guidance: any, approvalMode: () => string }) => void,
  *   opened?: (answer: any) => boolean,
- *   firstTask?: { frame?: (wrapper: any) => any, script: (prompt: string, wait?: number) => string, rejected: string[] },
+ *   firstTask?: { readOnly?: boolean, frame?: (wrapper: any) => any, script: (prompt: string, wait?: number) => string, rejected: string[] },
  *   confirm?: {
  *     script: (threadId: string) => string,
  *     wait: (options: { threadId: string, current: () => boolean, read: () => Promise<any[]>, pause: () => Promise<any> }) => Promise<boolean>,
@@ -163,10 +163,9 @@
  */
 
 /**
- * The agent's part in local MCP. Without it, the agent gets no key and no token, has no card in
- * Settings, takes no message and is not started by another conversation, and a grant that names it
- * is invalid. Whether a call, a message or a start is allowed is decided by the shared modules
- * (src/mcp/), never here.
+ * The local MCP rules for agents with a wrapper. A draft-only agent has just setup help for a
+ * manual client and can receive a first message for review. Whether a call, a message or a start
+ * is allowed is decided by the shared modules (src/mcp/).
  *
  * - `keyEnv`: the variable of the key its wrapper proves itself with. `client`: what its processes'
  *   client is called, before '@worktabs'. `launchArgs`: what the wrapper puts before the agent's
@@ -210,6 +209,7 @@
  *   settings: { allow: () => string, off: () => string, earlier: (count: number) => string, none: () => string },
  *   setup: { where: () => string, text: (endpoint: string, token: string) => string },
  * }} McpRules
+ * @typedef {{ draftOnly: true, setup: McpRules['setup'] }} DraftMcpRules
  */
 
 /**
@@ -246,7 +246,7 @@
 /** @typedef {(home: string, since: number, signal: AbortSignal) =>
  *   Promise<{ calls: import('../usage/usage-logs').Call[], failed: string[] }>} HistoryReader */
 
-/** @type {Record<string, { conversations: ConversationRules, chat: ChatRules, cli?: CliRules, accounts?: AccountRules, usage?: UsageRules, mcp?: McpRules, logs?: LogRules, history?: HistoryReader }>} */
+/** @type {Record<string, { conversations: ConversationRules, chat: ChatRules, cli?: CliRules, accounts?: AccountRules, usage?: UsageRules, mcp?: McpRules | DraftMcpRules, logs?: LogRules, history?: HistoryReader }>} */
 const PROVIDERS = { claude: require('./claude'), codex: require('./codex'), antigravity: require('./antigravity') };
 
 /** The module of the agent `id` names, or null for one Worktabs does not know. @param {unknown} id */
@@ -255,13 +255,16 @@ function providerOf(id) {
 }
 
 /**
- * The local MCP rules of the agent `id` names, or null for one without them. Every grant, token
- * and delivery asks this, so that no name reaches them that no module stands for.
+ * The rules for a Worktabs-launched MCP client. Draft-only agents never receive a key or token.
  * @param {unknown} id
  */
-const mcpOf = (id) => providerOf(id)?.mcp || null;
+function mcpOf(id) {
+  const mcp = providerOf(id)?.mcp;
+  return mcp && !('draftOnly' in mcp) ? mcp : null;
+}
 
-/** The agents that take part in local MCP, as PROVIDERS lists them. */
+/** Agents that can receive assignments, including drafts for review. */
+const mcpTargets = () => Object.keys(PROVIDERS).filter(id => PROVIDERS[id].mcp);
 const mcpAgents = () => Object.keys(PROVIDERS).filter((id) => mcpOf(id));
 
 /** The agents with sign-ins of their own, which project accounts choose between. */
@@ -310,4 +313,4 @@ function conversationIdOf(row) {
   return own ? own(row) : row.id;
 }
 
-module.exports = { PROVIDERS, providerOf, conversationIdOf, mcpOf, mcpAgents, accountAgents, standardAccounts, suggestsBranches, logAgents, logHomes, harnessAgents };
+module.exports = { PROVIDERS, providerOf, conversationIdOf, mcpOf, mcpAgents, mcpTargets, accountAgents, standardAccounts, suggestsBranches, logAgents, logHomes, harnessAgents };
