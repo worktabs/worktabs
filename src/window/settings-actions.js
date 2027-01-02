@@ -55,8 +55,9 @@ function createSettingsActions({ config, antigravityPermissions, saveConfig, app
     }
     const preset = input?.antigravityPermissionPreset;
     const previousPreset = input?.previousAntigravityPermissionPreset;
+    const permissions = preset == null ? null : await antigravityPermissions;
     const presetError = () => ({ error: t('Could not save the Antigravity permission preset. Reopen Settings and check the current preset.') });
-    if (preset != null && (!agents.includes('antigravity') || !antigravityPermissions.canSave(preset, previousPreset))) {
+    if (preset != null && (!agents.includes('antigravity') || !permissions?.canSave(preset, previousPreset))) {
       return presetError();
     }
     // The Locations pane's rows and lists, first: a settings file that cannot be written (or a
@@ -97,7 +98,7 @@ function createSettingsActions({ config, antigravityPermissions, saveConfig, app
       changes.editorSettings = editorOverrides({ [LOCATION]: previous[LOCATION], ...input.editorSettings });
     }
     saveConfig({ ...config, ...changes }, Object.keys(changes));
-    const presetSaved = preset == null || antigravityPermissions.save(preset, previousPreset);
+    const presetSaved = !permissions || permissions.save(preset, previousPreset);
     Object.assign(config, changes);
     if (config.unsetApprovals) config.unsetApprovals = config.unsetApprovals.filter(key => !Object.hasOwn(changes, key));
     if ('stalledDays' in changes) dashboardChanged();

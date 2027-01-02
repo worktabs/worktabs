@@ -1365,7 +1365,7 @@ const sourcesPane = createSourcesPane({
 });
 
 // Settings, the repositories added by hand, and extensions picked by hand.
-const antigravityPermissions = createAntigravityPermissions(os.homedir(), process.env);
+const antigravityPermissions = shellEnvReady.then(() => createAntigravityPermissions(os.homedir(), process.env));
 const { saveSettings, setupAgents, addRepository, addRepositoryFromSettings, setUpdateCheck, addExtension, removeExtension, openConfigFile, browseExtensionSource, openDesktopCode } = createSettingsActions({
   config, antigravityPermissions, saveConfig, applySettings, applyButtons: applyLaunchButtons, tabs, servers: codeServers.local, wslServers: codeServers.wsl, managedSettings,
   extensionSpecs, refreshResolvedExtensions, ensureAgent, log: logUpdate,
@@ -1439,7 +1439,9 @@ function restartApp() {
 
 // One Settings dialog at a time. Resolves once it shows, not when it closes.
 // `focus`: the field to put the focus on, for a link that opens Settings at one option.
-function openSettingsDialog(section = 'general', focus = '') {
+async function openSettingsDialog(section = 'general', focus = '') {
+  const permissions = await antigravityPermissions;
+  if (!win) return;
   let profiles;
   try {
     profiles = accounts ? accountProfiles.list() : undefined;
@@ -1447,7 +1449,7 @@ function openSettingsDialog(section = 'general', focus = '') {
     return messageBox({ type: 'error', message: error.message });
   }
   return appDialogs.openOnce(settingsDialog(config, {
-    antigravityPermissionPreset: antigravityPermissions.read(),
+    antigravityPermissionPreset: permissions.read(),
     accountProfiles: profiles, section, focus, appVersion: app.getVersion(), canCheckApp: selfTarget.checkable,
     // Only the extensions the user added: Worktabs adds the agents' and the language pack itself.
     extensions: extraExtensions(config.extensions),
@@ -2099,7 +2101,9 @@ app.whenReady().then(async () => {
   // Ask before loading the sidebar or restoring tabs so neither can save or
   // start a tab with the compatibility default while the user is deciding.
   if (primaryInstance && config.needsAgentChoice) {
-    const chosen = await chooseFirstAgent(config, messageBox, saveConfig, antigravityPermissions);
+    const permissions = await antigravityPermissions;
+    if (!win) return;
+    const chosen = await chooseFirstAgent(config, messageBox, saveConfig, permissions);
     if (!win) return;
     if (!chosen) return win.close();
     refreshResolvedExtensions();
