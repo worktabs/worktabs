@@ -345,3 +345,22 @@ test('a child cannot join a different agent with the same thread ID', () => {
   ];
   assert.deepEqual(model.nestConversations(rows).map(row => row.depth), [0, 0]);
 });
+
+test('only listed worktrees can host chats from main, even while their tabs are open', () => {
+  const root = '/src/repo';
+  const gone = '/src/repo-one';
+  const chat = row('chat', 'working', [gone]);
+  const { view, main } = placing([chat]);
+  const tab = { id: 'old', folder: gone, repo: root, branch: 'old', server: 'sleeping' };
+  Object.assign(view, model.tabSnapshot([main, tab]));
+  const items = view.worktrees.get(root).items;
+  const branch = () => model.sessionCards(view.tabs, undefined, model.placement(view))[0].branch;
+  assert.equal(branch(), 'old');
+  items[1].missing = true;
+  assert.equal(branch(), 'main');
+  Object.assign(view, model.tabSnapshot([main]));
+  assert(!model.foldersOf(view, model.groups(view)[0]).some((folder) => folder.path === gone));
+  items.splice(1, 1);
+  Object.assign(view, model.tabSnapshot([main, tab]));
+  assert.equal(branch(), 'main');
+});
