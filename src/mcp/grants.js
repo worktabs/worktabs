@@ -6,7 +6,6 @@ const { mcpAgents, mcpOf, providerOf } = require('../agents/providers');
 
 const actions = new Set(['list_workspaces', 'list_conversations', 'send_message', 'start_conversation', 'create_worktree', 'return_events']);
 const name = /^[a-zA-Z0-9_-]{1,64}$/;
-// "<agent>:<conversation ID>", of an agent that takes part in local MCP.
 const selector = /^([^:]*):[a-zA-Z0-9_-]{1,200}$/;
 const selectorAgent = value => selector.exec(value)?.[1];
 const presets = ['view', 'send'];

@@ -54,6 +54,12 @@ Under **Other MCP clients**, choose **+ Add client** and name the program. Each 
 
 Use the client's secret store where available. Keep the token out of shared settings, shell profiles, project files and command lines. Use a separate client, with its own token, for each program. A shared client configuration gives **every** user of that configuration the same access. Only use this feature with trusted local programs. Anyone who can edit your profile can change the grants. Do not forward the port. If you lose a token, issue a new one.
 
+### Connect Antigravity
+
+Under **Other MCP clients**, add a client and choose **Setup > Antigravity**. Copy the entry into `mcpServers` in `~/.gemini/config/mcp_config.json` on this computer. Keep any other entries. Start with **View only** and limit access to the folders you need. Every Antigravity project that uses this configuration shares the grant. Worktabs cannot identify a parent conversation from a shared client. Do not assign it a parent.
+
+A Claude Code or Codex conversation with delegation access can also request a new draft in an enabled Antigravity panel. This does not require adding a client for Antigravity. In `start_conversation`, set `provider` to `antigravity`. When the result is `draft_ready`, review the text in the new chat and send it yourself. Worktabs cannot confirm submission, send messages to existing Antigravity conversations or return a report from the draft.
+
 ## What a client can do
 
 Choose one of these for each client:

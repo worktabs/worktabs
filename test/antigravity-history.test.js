@@ -60,6 +60,9 @@ test('Dashboard counts local Antigravity steps once, with separate consent and n
   db.prepare('INSERT INTO steps VALUES (1,?)').run(Buffer.from([10, 255]));
   db.close();
 
+  // The CLI and the extension may hold the same reply.
+  const cli = path.join(home, '.gemini', 'antigravity-cli');
+  fs.cpSync(root, cli, { recursive: true });
   const usage = new TokenUsage(options);
   await usage.scan();
   const view = usageRows(usage.days(), new Map(), null, now);
@@ -69,7 +72,7 @@ test('Dashboard counts local Antigravity steps once, with separate consent and n
   assert.deepEqual(view.rows[0].slice(5), [10, 5, 20, 1]);
   assert.equal(Object.keys(Object.values(usage.days())[0])[0], cwd);
   usage.stop();
-  database(file, '', 2, step('second'));
+  database(path.join(cli, 'conversations', id + '.db'), '', 2, step('second'));
   const next = new TokenUsage(options);
   await next.scan();
   await next.scan();

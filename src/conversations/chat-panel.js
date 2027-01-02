@@ -78,7 +78,6 @@ function createChatPanel({ tabs, runCheck, tabAgent, panelWidths, callHelper,
         const frame = chat.firstTask.frame ? chat.firstTask.frame(frames[0]) : frames[0];
         if (!frame) return null;
         // A delayed page must not insert text after a grant is revoked.
-        // A read-only probe can wait for the text the helper has already inserted.
         const timeout = assignment && !chat.firstTask.readOnly ? 0 : wait;
         const result = await Promise.race([frame.executeJavaScript(chat.firstTask.script(prompt, timeout), true)
           .catch(() => null), late(wait + 5000)]);

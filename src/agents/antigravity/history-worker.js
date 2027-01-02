@@ -51,13 +51,14 @@ function workspace(uris) {
 function generation(bytes) {
   if (!bytes) return '';
   const request = fields(bytes, [1])[1];
+  if (!(request instanceof Uint8Array)) return '';
   const name = fields(request, [19])[19];
   return name instanceof Uint8Array && name.length <= 128 ? Buffer.from(name).toString() : '';
 }
 
 function step(metadata, since) {
   const data = fields(metadata, [1, 9, 20]);
-  if (!data[9]) return null;
+  if (!(data[9] instanceof Uint8Array) || !(data[1] instanceof Uint8Array)) return null;
   const seconds = fields(data[1], [1])[1];
   if (!Number.isSafeInteger(seconds)) return null;
   const time = seconds * 1000;
@@ -82,7 +83,6 @@ function readConversation(file, id, cwd, since, calls) {
       try {
         parsed = step(metadata, since);
       } catch {
-        // A partial step must not discard the rest of the conversation.
         continue;
       }
       if (!parsed) continue;
@@ -99,7 +99,7 @@ function readConversation(file, id, cwd, since, calls) {
 
 function readHome(root, since, calls, failed) {
   const summary = path.join(root, 'conversation_summaries.db');
-  if (!fs.existsSync(summary)) return;
+  if (!fs.lstatSync(summary, { throwIfNoEntry: false })?.isFile()) return;
   const db = new DatabaseSync(summary, { readOnly: true });
   try {
     const rows = db.prepare('SELECT conversation_id, workspace_uris FROM conversation_summaries').all();

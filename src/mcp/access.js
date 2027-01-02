@@ -11,7 +11,6 @@ const { mapLimit, within } = require('../util');
 const presetActions = {
   view: ['list_workspaces', 'list_conversations'],
   send: ['list_workspaces', 'list_conversations', 'send_message'],
-  // Starts a conversation in any granted folder, with a report when supported.
   // Creates a branch and worktree, named by the agent, from a granted repository. Only for the
   // agents Worktabs launched, whose parent conversation it knows (grants.js).
   delegate: ['list_workspaces', 'list_conversations', 'send_message', 'start_conversation', 'return_events', 'create_worktree'],
