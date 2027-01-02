@@ -143,6 +143,11 @@ test('a worktree whose folder is gone and an SSH tab never pair', () => {
   const missing = setup({ gone: [ONE] });
   missing.reveal('one');
   assert.equal(missing.shown(), null);
+  const removed = setup();
+  removed.conversations[0].workFolders = [ONE, TWO];
+  removed.worktrees.get(REPO.toLowerCase()).splice(1, 1);
+  removed.reveal('one');
+  assert.equal(removed.pair.code().folder, REPO);
   const ssh = setup({ repo: 'ssh://box/src/repo', folders: ['ssh://box/src/repo-one', 'ssh://box/src/repo-two'] });
   ssh.reveal('one');
   assert.equal(ssh.shown(), null);
@@ -154,4 +159,33 @@ test('the changes of a conversation are those of its worktree while that is open
   reveal('one');
   assert.equal(pair.worksIn(tab(REPO), 'one').folder, ONE);
   assert.equal(pair.worksIn(tab(REPO), 'main').folder, REPO);
+});
+
+test('refresh releases deleted code without closing its tab or pairing it again', () => {
+  for (const removed of [true, false]) {
+    const { reveal, pair, worktrees, tab, shown } = setup();
+    reveal('one');
+    const list = worktrees.get(REPO.toLowerCase());
+    pair.refreshed('/other', []);
+    assert.deepEqual(shown(), [REPO, ONE]);
+    if (removed) list.splice(1, 1);
+    else list[1].missing = true;
+    pair.refreshed(REPO, list);
+    assert.equal(pair.folder(), null);
+    assert.equal(pair.code(), tab(REPO));
+    assert.ok(tab(ONE));
+    reveal('one');
+    assert.equal(shown(), null);
+  }
+});
+
+test('refresh in Chat releases a removed worktree even before its editor is opened', () => {
+  const { reveal, pair, worktrees, tab, tabs } = setup({ view: 'chat' });
+  reveal('one');
+  const list = worktrees.get(REPO.toLowerCase());
+  list.splice(1, 1);
+  pair.refreshed(REPO, list);
+  assert.equal(pair.folder(), null);
+  assert.equal(pair.code(), tab(REPO));
+  assert.equal(tabs.size, 1);
 });

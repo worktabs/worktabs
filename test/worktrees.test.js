@@ -308,7 +308,9 @@ test('a worktree whose folder was deleted by hand can still be removed, with its
   const head = git(folder, 'rev-parse', 'HEAD');
   fs.rmSync(folder, { recursive: true, force: true });
 
-  // git still lists it; without its folder, only the row's repository can tell whose it is.
+  const listed = await worktrees.listWorktrees(repo);
+  assert.deepEqual(listed.filter((tree) => tree.missing).map((tree) => tree.path), [folder]);
+  // Without the folder, the repository is needed to find the record Git still holds.
   assert.equal(await worktrees.removableWorktree(folder), null);
   const target = await worktrees.removableWorktree(folder, repo);
   assert.deepEqual(target, { repo, branch: 'feat', head, locked: false, missing: true });
@@ -325,6 +327,7 @@ test('removableWorktree does not take the row\'s word for a folder that is there
   // Its .git file gone, git cannot tell the folder is a worktree: what it holds is not deleted.
   fs.rmSync(path.join(folder, '.git'));
   fs.writeFileSync(path.join(folder, 'keep.txt'), 'keep\n');
+  assert.equal((await worktrees.listWorktrees(repo)).some((tree) => tree.missing), false);
   assert.equal(await worktrees.removableWorktree(folder, repo), null);
 });
 
@@ -338,8 +341,10 @@ test('removableWorktree calls a folder gone only when nothing is there, not when
     const mocks = ['lstatSync', 'statSync', 'accessSync'].map((name) => t.mock.method(fs, name, failWith(code)));
     mocks.push(t.mock.method(fs, 'existsSync', () => false));
     const target = await worktrees.removableWorktree(folder, repo);
+    const listed = await worktrees.listWorktrees(repo);
     for (const mock of mocks) mock.mock.restore();
     assert.equal(target, null, code);
+    assert.equal(listed.some((tree) => tree.missing), false, code);
   }
 });
 

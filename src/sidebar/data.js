@@ -107,6 +107,7 @@ const SidebarData = (() => {
     loadCounts(key, items) {
       const current = () => !this.disposed && this.state.expanded.has(key) && this.state.worktrees.get(key)?.items === items;
       for (const item of items) {
+        if (item.missing) continue;
         this.countQueue.push(async () => {
           if (!current()) return;
           const counts = await this.host.worktreeCounts(item.path).catch(() => null);

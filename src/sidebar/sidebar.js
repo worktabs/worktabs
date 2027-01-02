@@ -208,10 +208,12 @@ function sections() {
   return sidebarModel.sections(state, t('Other folders'), remote ? t('No owner') : t('Local'));
 }
 
-// Reads the worktrees of the expanded repositories again, or of those among `paths`. Resolves
-// once they are read.
-function loadExpandedWorktrees(paths = null) {
-  return Promise.all(sidebarModel.expandedRepos(state, paths).map((group) => data.worktrees(group, Boolean(paths))));
+// Projects needs expanded repositories. Sessions also needs folded ones with open tabs.
+// A manual refresh or a known change needs a new read even if one is already in flight.
+function loadWorktrees(paths, changed) {
+  const targets = groups().filter((group) => group.git && (state.expanded.has(group.key) || group.tabs.length)
+    && (!paths || paths.some((p) => keyOf(p) === group.key)));
+  return Promise.all(targets.map((group) => data.worktrees(group, changed)));
 }
 
 function toggle(group) {
@@ -282,9 +284,14 @@ function pausedAfterClose() {
 // another one (its panel stays in the tab's VS Code): that worktree's row name, else null.
 function movedTo(tab, conversation, listedUnder = null) {
   if (!conversation.cwd) return null;
-  const listed = (tab.repo && state.worktrees.get(keyOf(tab.repo))?.items) || [];
+  const listed = tab.repo && state.worktrees.get(keyOf(tab.repo))?.items;
+  // A restored cwd can still name a retired root even after its row has returned to main.
+  if (listed && conversation.workFolders) {
+    const root = conversation.workFolders.find((path) => isInside(conversation.cwd, path) && !isInside(tab.folder, path));
+    if (root && !sidebarModel.linkedFolder(listed, root) && !state.tabs.some((other) => other.repo && isInside(root, other.folder))) return null;
+  }
   const open = state.tabs.map((t) => ({ path: t.folder, main: Boolean(t.repo) && keyOf(t.folder) === keyOf(t.repo) }));
-  const here = [...listed, ...open]
+  const here = [...(listed || []).filter((folder) => !folder.missing), ...open]
     .filter((folder) => isInside(conversation.cwd, folder.path))
     .sort((a, b) => b.path.length - a.path.length)[0];
   if (!here) return isInside(conversation.cwd, tab.folder) ? null : basename(conversation.cwd);
@@ -518,8 +525,8 @@ if (typeof ResizeObserver === 'function') {
 const refreshEl = document.getElementById('refresh');
 
 // Reads the repositories again (ghq, ghq in WSL and the configured ones), and with them the
-// worktrees, GitHub remotes and pull requests of the expanded ones. The button turns until they are read, for a
-// moment at least, so a quick read still shows.
+// worktrees shown in Projects and Sessions. The button turns for a moment at least,
+// so a quick read still shows.
 async function refresh() {
   if (state.refreshing) return;
   state.refreshing = true;
@@ -532,7 +539,7 @@ async function refresh() {
     data.forgetGithub();
     data.forgetPulls();
     render();
-    await loadExpandedWorktrees();
+    await loadWorktrees(null, true);
   } catch {
     // The list stays as it was.
   }
@@ -740,9 +747,7 @@ setInterval(tickElapsed, 10 * 1000);
 // was added or removed), so their pull requests are read at once too; one for all of them follows
 // the window coming to the front (see SidebarData.pulls).
 window.host.onReloadWorktrees(async (paths) => {
-  // Sessions also names the worktrees of folded repositories with open tabs.
-  const folded = groups().filter((g) => g.git && g.tabs.length && !state.expanded.has(g.key) && (!paths || paths.some((p) => keyOf(p) === g.key)));
-  await Promise.all([loadExpandedWorktrees(paths), ...folded.map((group) => data.worktrees(group, Boolean(paths)))]);
+  await loadWorktrees(paths, Boolean(paths));
   for (const group of sidebarModel.expandedRepos(state, paths)) data.pulls(group, paths ? 'now' : 'stale');
 });
 // The event may arrive before the catalog. Remember the key even in that case.

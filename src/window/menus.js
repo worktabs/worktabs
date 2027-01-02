@@ -26,7 +26,7 @@ function githubPages() {
 }
 
 function createMenus({ popup, platform = process.platform, tabs, order, remotes, owned,
-  chooseFolder, addRepository, openTab, accountMenu = (_repo) => [],
+  chooseFolder, addRepository, openTab, accountMenu = (_repo) => [], worktrees = (_repo) => [],
   persistent = (_tab) => false, restartServer, suspendTab, reloadTab, closeTab, closeTabsTogether, addWorktreeDialog,
   removableWorktree, confirmRemoveWorktree, isGitFolder, openInExplorer, copy, openExternal,
   openGithub, branchPage, ownedRepo, isCloning, clonePlaces, startClone, hideOwner, cloneByUrl = () => {}, pullsOf = (_tabId, _sessionId) => [] }) {
@@ -110,7 +110,17 @@ function createMenus({ popup, platform = process.platform, tabs, order, remotes,
     }
     const git = isGitFolder(repo);
     const projectItems = [...accountMenu(repo)];
-    if (git) projectItems.unshift({ label: t('Add worktree…'), click: () => addWorktreeDialog(repo) });
+    if (git) {
+      projectItems.unshift({ label: t('Add worktree…'), click: () => addWorktreeDialog(repo) });
+      // A missing worktree has no row of its own. Removal still rechecks Git and asks first.
+      const missing = worktrees(repo).filter((tree) => tree.missing);
+      if (missing.length) projectItems.push({
+        label: t('Remove worktree…'),
+        submenu: missing.map(({ path: folder }) => ({
+          label: folder.replaceAll('&', '&&'), click: () => confirmRemoveWorktree(folder, repo),
+        })),
+      });
+    }
     const known = remotes().get(repo.toLowerCase());
     const githubItems =
       git && (known ? known.url : true)

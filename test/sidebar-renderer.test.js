@@ -1652,6 +1652,38 @@ test('the tab state shows the card of failed extension installs, and × goes to 
   assert.equal(card.hidden, true);
 });
 
+test('a manual refresh replaces a worktree list read before the worktree was removed', async () => {
+  const repo = '/src/demo';
+  const task = repo + '-task';
+  const tab = { id: 'main', folder: repo, repo, branch: 'main', server: 'running', active: true,
+    conversations: [{ id: 'chat', agent: 'codex', title: 'Fix it', state: 'idle', cwd: task, workFolders: [task] }] };
+  const repos = [{ name: 'demo', path: repo, git: true, sources: ['ghq'] }];
+  const main = { path: repo, branch: 'main', main: true };
+  const stale = [main, { path: task, branch: 'fix/task', main: false }];
+  let finish;
+  const first = new Promise((resolve) => { finish = () => resolve(stale); });
+  let removed = false;
+  const host = new Proxy({
+    getState: async () => ({ tabs: [tab], repoUsed: {}, removing: [] }),
+    getRepos: async () => ({ seq: 1, repos, worktrees: { [repo]: stale } }),
+    refreshRepos: async () => ({ seq: 2, repos }),
+    getWorktrees: async () => removed ? [main] : first,
+    worktreeCounts: async () => null, github: async () => null,
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const { document } = await loadSidebar({ host });
+  const names = () => document.querySelectorAll('#open-tree .row.worktree').map((row) => row.querySelector('.name').textContent);
+  assert.deepEqual(names(), ['main', 'task']);
+  removed = true;
+  document.getElementById('refresh').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  finish();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(names(), ['main']);
+  const chat = document.querySelector('#open-tree .row.conversation');
+  assert.equal(chat.querySelector('.visiting-home'), null);
+  assert.equal(chat.querySelector('.moved')?.textContent, undefined);
+});
+
 test('a conversation on main is listed, and named in Sessions, under the worktree it works in once that is read', async () => {
   const repo = path.win32.join('C:\\', 'src', 'demo');
   const task = `${repo}-task`;
@@ -1666,6 +1698,7 @@ test('a conversation on main is listed, and named in Sessions, under the worktre
   const host = new Proxy({
     getState: async () => ({ tabs: [tab], repoUsed: {}, removing: [] }),
     getRepos: async () => ({ seq: 1, repos: [{ name: 'demo', path: repo, git: true, sources: ['ghq'] }], reading: false }),
+    refreshRepos: async () => ({ seq: 2, repos: [{ name: 'demo', path: repo, git: true, sources: ['ghq'] }], reading: false }),
     getWorktrees: async () => structuredClone(worktrees), github: async () => null,
     onUpdate: (callback) => { update = callback; }, onReloadWorktrees: (callback) => { reload = callback; },
     revealSession: (...ids) => revealed.push(ids),
@@ -1696,12 +1729,14 @@ test('a conversation on main is listed, and named in Sessions, under the worktre
   conversation().click();
   assert.deepEqual(revealed, [['main', 'chat']]);
 
-  // The worktree is removed: the row goes back under its tab.
+  // Removing the current worktree must not move the chat to an older one.
   worktrees.pop();
+  worktrees.push({ path: `${repo}-older`, branch: 'older', main: false });
+  tab.conversations[0].workFolders.push(`${repo}-older`);
   await reload([repo]);
   await new Promise((resolve) => setImmediate(resolve));
   update({ tabs: [structuredClone(tab)], repoUsed: {}, removing: [] });
-  assert.deepEqual(names(), ['main', 'Fix it']);
+  assert.deepEqual(names(), ['main', 'Fix it', 'older']);
   assert.equal(conversation().querySelector('.visiting-home'), null);
 
   // Sessions follows a folded repository too, also when the window comes back to the front.
@@ -1719,5 +1754,16 @@ test('a conversation on main is listed, and named in Sessions, under the worktre
   assert.match(branch(), /fix\/task/);
   worktrees.pop();
   await reloaded(null);
+  assert.match(branch(), /main/);
+
+  // Manual refresh also updates the branch when the project is folded.
+  worktrees.push({ path: task, branch: 'fix/task', main: false });
+  await reloaded([repo]);
+  assert.match(branch(), /fix\/task/);
+  worktrees.pop();
+  document.getElementById('explorer-view').click();
+  document.getElementById('refresh').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  document.getElementById('sessions-view').click();
   assert.match(branch(), /main/);
 });

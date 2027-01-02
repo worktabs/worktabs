@@ -1,21 +1,21 @@
 // The two tabs that share the window (#780): the chat of a conversation, in its own tab, beside the
 // code of the worktree it works in, in that worktree's tab. The conversation's tab stays the active
 // one. The tabs, the header's choice and what the side bar knows are injected.
-const { nestConversations, placement, tabSnapshot } = require('../sidebar/model');
+const { nestConversations, placedIn, linkedFolder, pathKey } = require('../sidebar/model');
 const { parseSshPath } = require('../wsl/ssh');
 
 // The folder of the worktree the side bar lists the conversation `id` of `tab` under, or null for
 // the tab's own. `rows`: the tab's conversations (ConversationStore.displayRows). `worktrees`: those
 // known of each repository, by its lowercase path.
-function placeOf({ tabs, worktrees }, tab, rows, id) {
-  // The side bar's repository and tab, as view-state.js gives them.
-  const seen = ({ id: tabId, folder, branch, sidebarRepo, repo }) => ({ id: tabId, folder, branch, repo: sidebarRepo ?? repo });
-  const placedIn = placement({ ...tabSnapshot([...tabs.values()].map(seen)), repos: [], worktrees: new Map(), savedWorktrees: worktrees });
+function placeOf(worktrees, tab, rows, id) {
+  const repo = tab.sidebarRepo ?? tab.repo;
+  if (!repo) return null;
+  const folders = worktrees.get(repo.toLowerCase()) || [];
   let parent;
   for (const { conversation, depth } of nestConversations(rows)) {
     // A subagent is where its parent is.
     if (!depth) parent = conversation;
-    if (conversation.id === id) return placedIn(seen(tab), parent)?.path ?? null;
+    if (conversation.id === id) return placedIn(folders, { repo, folder: tab.folder }, parent)?.path ?? null;
   }
   return null;
 }
@@ -59,7 +59,7 @@ function createTabPair({ tabs, activeId, view, idOf, worktrees, present, rows, s
   function pairOf(tab, id) {
     // SSH tabs show their own code.
     if (!tab || parseSshPath(tab.folder)) return null;
-    const folder = placeOf({ tabs, worktrees: worktrees() }, tab, rows(tab), id);
+    const folder = placeOf(worktrees(), tab, rows(tab), id);
     return folder && present(folder) ? { chatId: tab.id, codeId: idOf(folder), folder } : null;
   }
 
@@ -111,6 +111,16 @@ function createTabPair({ tabs, activeId, view, idOf, worktrees, present, rows, s
       const ids = tab ? shownIds(tab) : [];
       if (ids.length === 1) pair = pairOf(tab, ids[0]);
     },
+    // A worktree can disappear outside Worktabs while its editor or a pending reveal is still open.
+    refreshed(repo, items) {
+      const gone = (target) => {
+        const chat = target && tabs.get(target.chatId);
+        const home = chat?.sidebarRepo ?? chat?.repo;
+        return home && pathKey(home) === pathKey(repo) && !linkedFolder(items, target.folder);
+      };
+      if (gone(coming)) coming = null;
+      if (gone(pair)) end();
+    },
     // The tab has closed.
     closed(tab) {
       if (pair && (tab.id === pair.chatId || tab.id === pair.codeId)) end();
@@ -125,4 +135,4 @@ function createTabPair({ tabs, activeId, view, idOf, worktrees, present, rows, s
   };
 }
 
-module.exports = { createTabPair, placeOf };
+module.exports = { createTabPair };

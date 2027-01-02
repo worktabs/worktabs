@@ -71,6 +71,20 @@ test("a repository's menu closes only its tabs that are open", () => {
   assert.equal(shown.length, 2);
 });
 
+test('the repository menu confirms only the missing worktree the user picks', () => {
+  const repo = path.resolve('repo');
+  const folder = path.resolve('one&two');
+  const { menus, shown, calls } = setup({ worktrees: (root) => root === repo ? [
+    { path: repo, main: true }, { path: path.resolve('live') }, { path: folder, missing: true },
+  ] : [] });
+  menus.showRepoMenu(repo, []);
+  const remove = shown[0].find((item) => item.label === 'Remove worktree…');
+  assert.deepEqual(labels(remove?.submenu || []), [folder.replaceAll('&', '&&')]);
+  assert.deepEqual(calls, []);
+  remove.submenu[0].click();
+  assert.deepEqual(calls, [['remove', folder, repo]]);
+});
+
 test('the repository menu leaves Harness to the title bar', () => {
   const { menus, shown } = setup();
   menus.showRepoMenu(path.resolve('repo'), []);

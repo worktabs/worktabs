@@ -135,3 +135,26 @@ test('only a conversation with pull requests carries them, as they are known', (
   assert.deepEqual([first.pulls, first.pullUrls, 'pulls' in second], [[{ number: 1 }], undefined, false]);
   assert.deepEqual(asked, [[tab, ['https://github.com/octo/app/pull/1']]]);
 });
+
+test('an orphaned linked tab stays reachable outside its project after a successful Git read', () => {
+  const { state, tab } = setup();
+  const repo = '/src/app';
+  Object.assign(tab, { folder: '/src/work/sub', repo, root: '/src/work', linkedWorktree: true });
+  const group = () => state.viewState().tabs[0].repo;
+  assert.equal(group(), repo);
+  const listed = [{ path: repo, main: true }, { path: tab.root }];
+  state.refreshed(repo, listed);
+  assert.equal(group(), repo);
+  listed[1].missing = true;
+  state.refreshed(repo, listed);
+  assert.equal(group(), null);
+  listed.pop();
+  state.refreshed(repo, listed);
+  assert.equal(group(), null);
+  state.refreshed(repo, [...listed, { path: tab.root }]);
+  assert.equal(group(), repo);
+  assert.equal(tab.repo, repo);
+  Object.assign(tab, { folder: '/src/app/sub', root: repo, linkedWorktree: false });
+  state.refreshed(repo, listed);
+  assert.equal(group(), repo);
+});
