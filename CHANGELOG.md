@@ -2,6 +2,11 @@
 
 Built with [git-cliff](https://git-cliff.org) from the prefixes of the commits ([Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)), not written by hand. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.45.2] - 2027-01-02
+
+### Bug fixes
+- keep Antigravity settings in Chat and order the agent tabs ([#865](https://github.com/worktabs/worktabs/pull/865))
+
 ## [0.45.1] - 2027-01-01
 
 ### Bug fixes
