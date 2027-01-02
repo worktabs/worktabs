@@ -3,7 +3,7 @@
 // with the workbench and serve the chat itself from localhost, in a separate renderer.
 const crypto = require('node:crypto');
 const path = require('node:path');
-const fs = require('node:fs');
+const { connectHub } = require('./antigravity-remote');
 const { PROVIDERS } = require('../agents/providers');
 const { readExtensionIndex } = require('../code-server/extension-index');
 const { localFiles, unproxiedUrl } = require('../code-server/code-server-launch');
@@ -102,91 +102,105 @@ function codexSettings(source) {
   `);
 }
 
-async function companion(dir, google) {
-  const file = path.join(dir, 'lib/vscode', SCRIPT);
-  const source = await fs.promises.readFile(file, 'utf8');
+async function companion(dir, google, files = localFiles) {
+  const root = files.join(dir, 'lib/vscode', path.posix.dirname(SCRIPT));
+  const source = await files.read(files.join(root, path.posix.basename(SCRIPT)));
+  if (!source) return null;
   const workbench = google ? antigravityWorkbench(source) : source;
   if (!workbench) return null;
   const moduleText = codexSettings(workbench);
   if (moduleText === source) return null;
   const hash = crypto.createHash('sha256').update(moduleText).digest('hex');
   const name = `workbench.worktabs-${hash}.js`;
-  const target = path.join(path.dirname(file), name);
-  if (await localFiles.read(target) !== moduleText) await replaceFile(target, moduleText);
+  const target = files.join(root, name);
+  if (await files.read(target) !== moduleText) {
+    if (files === localFiles) await replaceFile(target, moduleText);
+    else await files.write(target, moduleText);
+  }
   return target;
 }
 
 // Only the first navigation of the nested iframe under this extension's webview may
 // go directly to the hub. Other links and other extensions keep code-server's proxy.
-function redirectHub(url, frame, main, base) {
+async function redirectHub(url, frame, main, page) {
   const content = frame?.parent;
   const host = content?.parent;
-  if (!base || host?.parent !== main || (frame.url && frame.url !== 'about:blank')) return null;
-  const pre = base + WEBVIEW_PATH;
+  if (!page || host?.parent !== main || (frame.url && frame.url !== 'about:blank')) return;
+  const pre = page.base + WEBVIEW_PATH;
   const outer = new URL(host.url);
   if (host.url.split('?')[0] !== pre + '/index.html' || content.url.split('?')[0] !== pre + '/fake.html' ||
-      outer.searchParams.get('extensionId')?.toLowerCase() !== GOOGLE) return null;
+      outer.searchParams.get('extensionId')?.toLowerCase() !== GOOGLE) return;
   const [, port, settings] = /^\/proxy\/([1-9]\d{0,4})\/(?:(settings-standalone)|c\/[\w-]{1,200})?$/.exec(url.pathname) || [];
   if (!port || Number(port) > 65535 || port === url.port ||
-      !url.searchParams.has('extensionView') || !url.searchParams.has('extensionVariant') || !url.searchParams.has('hostVersion')) return null;
-  const redirectURL = unproxiedUrl(url.href, main.url);
-  if (redirectURL && !settings) hubs.set(content, new URL(redirectURL).origin);
-  return redirectURL;
+      !url.searchParams.has('extensionView') || !url.searchParams.has('extensionVariant') || !url.searchParams.has('hostVersion')) return;
+  const target = new URL(unproxiedUrl(url.href, main.url));
+  if (page.remote) {
+    const origin = await page.remote(content, port);
+    if (!origin) return { cancel: true };
+    target.port = new URL(origin).port;
+  }
+  if (!settings) hubs.set(content, target.origin);
+  return { redirectURL: target.href };
 }
 
-/** @typedef {{ codeServerDir: string, extensionsDir: string, ports: () => number[] }} LocalServer */
+/** @typedef {{ codeServerDir: string, extensionsDir: string, ports: () => number[],
+ *   signal?: AbortSignal, files?: Pick<typeof localFiles, 'join' | 'read' | 'mtime' | 'write'> }} PanelServer */
 /**
  * @param {ReturnType<typeof import('../network/request-hooks').requestHooks>} hooks
- * @param {() => LocalServer | null} local
- * @param {(port: string) => boolean} connected
+ * @param {(contents: Electron.WebContents, port: number) => PanelServer | null} serverFor
+ * @param {(port: string) => string | undefined} cookieFor
  */
-function attachAntigravity(hooks, local, connected) {
-  // A code-server update switches directories. Tabs on the same release share the
-  // preparation, including concurrent starts, but each checks the current extension list.
-  /** @type {{ dir: string, google: boolean, file: Promise<string | null> } | undefined} */
-  let prepared;
-  async function moduleName(dir, google) {
-    if (prepared?.dir !== dir || prepared.google !== google) prepared = { dir, google, file: companion(dir, google) };
-    const current = prepared;
+function attachAntigravity(hooks, serverFor, cookieFor) {
+  // Remote installations can have identical paths on different hosts.
+  const prepared = new WeakMap();
+  async function moduleName(server, dir, google) {
+    const owner = server.files || server;
+    let current = prepared.get(owner);
+    if (current?.dir !== dir || current.google !== google) {
+      current = { dir, google, file: companion(dir, google, server.files) };
+      prepared.set(owner, current);
+    }
     try {
       const file = await current.file;
-      if (!file) return null;
-      await fs.promises.access(file, fs.constants.R_OK);
-      return path.basename(file);
+      if (file && await (server.files || localFiles).mtime(file) != null) return path.basename(file);
     } catch {
-      if (current === prepared) prepared = undefined;
-      return null;
+      // A failed read may succeed on the next start.
     }
+    if (current === prepared.get(owner)) prepared.delete(owner);
+    return null;
   }
 
   const pages = new WeakMap();
   hooks.add('beforeRequest', { urls: [`http://127.0.0.1/*/static${SCRIPT}`, 'http://127.0.0.1/proxy/*'] }, async details => {
     try {
       const { frame, webContents, resourceType } = details;
-      const server = local();
       const url = new URL(details.url);
-      if (!server || !webContents || url.username || url.password || !connected(url.port) || !server.ports().includes(Number(url.port))) return;
+      const cookie = cookieFor(url.port);
+      if (!cookie || !webContents || url.username || url.password) return;
+      const port = Number(url.port);
+      const server = serverFor(webContents, port);
+      if (!server?.ports().includes(port)) return;
       const main = webContents.mainFrame;
       const page = new URL(main.url);
       if (page.origin !== url.origin || page.username || page.password || page.pathname !== '/') return;
-      if (resourceType === 'subFrame') {
-        const redirectURL = redirectHub(url, frame, main, pages.get(main));
-        if (redirectURL) {
-          return { redirectURL };
-        }
-        return;
-      }
+      if (resourceType === 'subFrame') return await redirectHub(url, frame, main, pages.get(main));
       if (resourceType !== 'script' || main !== frame || !url.pathname.endsWith(SCRIPT)) return;
       const prefix = url.pathname.slice(0, -SCRIPT.length);
       if (!/^\/stable-[\da-f]+\/static$/.test(prefix)) return;
       pages.delete(main);
-      const { byId } = await readExtensionIndex(localFiles, server.extensionsDir);
+      const { byId } = await readExtensionIndex(server.files || localFiles, server.extensionsDir);
       const google = Boolean(byId.get(GOOGLE)?.validLocation);
-      if (!google && !byId.get(PROVIDERS.codex.chat.extensionId)?.validLocation) return;
+      if (!google && (server.files || !byId.get(PROVIDERS.codex.chat.extensionId)?.validLocation)) return;
       const dir = server.codeServerDir;
-      const name = await moduleName(dir, google);
-      if (!name || main !== webContents.mainFrame || server.codeServerDir !== dir || !server.ports().includes(Number(url.port))) return;
-      if (google) pages.set(main, url.origin + prefix);
+      const name = await moduleName(server, dir, google);
+      const current = () => !webContents.isDestroyed?.() && main === webContents.mainFrame &&
+        cookieFor(url.port) === cookie && !server.signal?.aborted && server.ports().includes(port);
+      if (!name || !current() || server.codeServerDir !== dir) return;
+      if (google) {
+        const base = url.origin + prefix;
+        const remote = server.files && connectHub({ hooks, contents: webContents, editorPort: port, cookie, current, signal: server.signal });
+        pages.set(main, { base, remote });
+      }
       return { redirectURL: new URL(name, url).href };
     } catch {
       // A partial extension index or a disappearing frame must let the regular workbench start.

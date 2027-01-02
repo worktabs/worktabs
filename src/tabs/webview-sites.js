@@ -61,10 +61,10 @@ function createWebviewSites() {
   // Electron takes one listener of each per session, which the outbound check shares
   // (request-hooks.js). The outbound check runs first: a denied request gets no cookie.
   /** @param {import('electron').Session} session
-   * @param {() => import('./antigravity-panel').LocalServer | null} [local] */
-  function attach(session, local) {
+   * @param {(contents: Electron.WebContents, port: number) => import('./antigravity-panel').PanelServer | null} [serverFor] */
+  function attach(session, serverFor) {
     const hooks = requestHooks(session);
-    if (local) attachAntigravity(hooks, local, port => cookies.has(port));
+    if (serverFor) attachAntigravity(hooks, serverFor, port => cookies.get(port));
     hooks.add('beforeSendHeaders', { urls: [`http://*${WEBVIEW_HOST}/*`] }, (details) => {
       const headers = requestHeaders(details.url, details.requestHeaders || {});
       return headers ? { requestHeaders: headers } : undefined;

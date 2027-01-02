@@ -238,3 +238,19 @@ test('Google child conversations follow their own parent across reloads and arch
   assert.equal(restored.archive('one', root.id), true);
   assert.deepEqual(restored.displayRows('one').map(row => row.threadId), ['fork', 'elsewhere']);
 });
+
+test('Linux Activity compares the case-sensitive remote workspace and retains the tab folder', async () => {
+  for (const folder of ['//wsl.localhost/Ubuntu/home/User/Project #1', 'ssh://build/home/User/Project #1']) {
+    const { connect } = fixture();
+    const { update, reports } = connect('one', ORIGIN, folder);
+    const conversation = entry('remote', 3);
+    conversation.summary.workspaces = [{ workspaceFolderAbsoluteUri: 'file:///home/user/Project%20%231' }];
+    update(conversation);
+    await setImmediate();
+    assert.deepEqual(reports, []);
+    conversation.summary.workspaces[0].workspaceFolderAbsoluteUri = 'file:///home/User/Project%20%231';
+    update(conversation);
+    await setImmediate();
+    assert.deepEqual(reports.map(item => item.cwd), [folder]);
+  }
+});

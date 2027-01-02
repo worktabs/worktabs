@@ -59,17 +59,35 @@ test('missing, invalid and failed quota reads do not report zero usage', async (
   await assert.rejects(read([{ name: 'Model', buckets: [weekly] }], 'ERROR'), { category: 'quota-read' });
 });
 
-test('the Google extension installs agy in the user home, and never looks for it on PATH or in WSL', async () => {
+test('the Google extension installs agy in the user home, and never looks for it on PATH', async () => {
   const files = { executable: async () => true, join: path.join, read: () => assert.fail('No bundled CLI') };
   for (const platform of ['win32', 'darwin']) {
     const binary = await resolveAgentCli('', 'antigravity', { files, platform });
     assert.equal(binary, path.join(os.homedir(), '.gemini', 'bin', platform === 'win32' ? 'agy.exe' : 'agy'));
   }
   await assert.rejects(resolveAgentCli('', 'antigravity', { files: { ...files, executable: async () => false } }), { code: 'AGENT_CLI_SETUP' });
-  await assert.rejects(resolveAgentCli('\\\\wsl.localhost\\Ubuntu\\tmp', 'antigravity', { files, distro: () => assert.fail() }), { code: 'AGENT_CLI_SETUP' });
+
   const { args, cwd } = providerOf('antigravity').cli.naming({ instruction: 'Name', prompt: 'Task' });
   assert.equal(cwd, os.tmpdir());
   assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), { toolPermission: 'strict' });
   assert.ok(args.includes('--sandbox') && args.includes('--disable-slash-commands') && args.includes('--print'));
   assert.ok(args.includes('Name\n\nTask'));
+});
+
+test('branch suggestions use the remote agy installation and Linux temp directory', async () => {
+  for (const folder of ['//wsl.localhost/Ubuntu/work', 'ssh://build/work']) {
+    let executable = true;
+    const distro = () => ({
+      async exec(command, args) {
+        if (command === 'sh') return '/home/Dev User\nx86_64\n';
+        assert.equal(command, 'test');
+        assert.equal(args[1], '/home/Dev User/.gemini/bin/agy');
+        if (!executable && args[0] === '-x') throw Object.assign(new Error('missing'), { code: 1 });
+      },
+    });
+    assert.equal(await resolveAgentCli(folder, 'antigravity', { distro }), '/home/Dev User/.gemini/bin/agy');
+    assert.equal(providerOf('antigravity').cli.naming({ folder }).cwd, '/tmp');
+    executable = false;
+    await assert.rejects(resolveAgentCli(folder, 'antigravity', { distro }), { code: 'AGENT_CLI_SETUP' });
+  }
 });

@@ -1,6 +1,7 @@
 // Read the active extension index for each launch. Old version folders can remain after an
 // update or restore, so directory names and previously resolved paths are not authoritative.
 const fs = require('fs');
+const os = require('node:os');
 const path = require('path');
 const { AGENTS, requireAgent } = require('./agents');
 const { providerOf } = require('./providers');
@@ -91,16 +92,12 @@ async function resolveAgentCli(folder, agent, { extensionsDir, files = localFile
   // Before anything runs in a distribution, for an agent without a command line.
   const cli = cliOf(agent);
   const wsl = parseLinuxPath(folder);
-  if (cli.localBinary) {
-    if (wsl) throw setupError(agent, folder);
-    const file = cli.localBinary(name => executable(name, platform));
-    if (!await files.executable(file)) throw setupError(agent, folder);
-    return file;
-  }
+  let home = os.homedir();
   if (wsl) {
     const linux = distro(wsl.distro);
     // This works before a code-server tab (and its WSL agent) has been started too.
-    const [home, machine] = (await linux.exec('sh', ['-c', 'printf "%s\\n%s\\n" "$HOME" "$(uname -m)"'])).trimEnd().split('\n');
+    const [linuxHome, machine] = (await linux.exec('sh', ['-c', 'printf "%s\\n%s\\n" "$HOME" "$(uname -m)"'])).trimEnd().split('\n');
+    home = linuxHome;
     platform = 'linux';
     arch = { x86_64: 'x64', aarch64: 'arm64' }[machine];
     if (!home?.startsWith('/') || !arch) throw setupError(agent, folder);
@@ -125,8 +122,9 @@ async function resolveAgentCli(folder, agent, { extensionsDir, files = localFile
       },
     };
   }
-  if (!extensionsDir) throw setupError(agent, folder);
-  const binary = await extensionBinary({ files, extensionsDir, agent, platform, arch });
+  if (!cli.homeBinary && !extensionsDir) throw setupError(agent, folder);
+  const binary = cli.homeBinary ? files.join(home, ...cli.homeBinary(name => executable(name, platform)))
+    : await extensionBinary({ files, extensionsDir, agent, platform, arch });
   if (!binary || !(await files.executable(binary))) throw setupError(agent, folder);
   return binary;
 }

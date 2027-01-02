@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { agentsForLocation, codexSetupWarnings, managedAgentSettings } = require('../src/agents/agents');
 
-test('remote tabs can only use enabled agents supported there', () => {
+test('only hosted SSH browsers omit Antigravity from the enabled agents', () => {
   const choices = ['antigravity', 'codex', 'claude'];
   assert.deepEqual(agentsForLocation(choices, false), choices);
   assert.deepEqual(agentsForLocation(choices, true), ['codex', 'claude']);

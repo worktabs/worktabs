@@ -95,7 +95,7 @@
  * The agent's command line, which its extension bundles. Without it, nothing is run for the agent.
  *
  * - `missing`, `missingInWsl`: what to say when it cannot be run.
- * - `localBinary`: a separate installation in the local user's home, resolved without the extension index.
+ * - `homeBinary`: a separate installation in the user's home, resolved without the extension index.
  * - `binary`: its path inside the extension, from the platform's names; `executable` adds .exe on
  *   Windows.
  * - `naming`: the arguments and working folder that ask it for a branch name. Without it, no name
@@ -104,7 +104,7 @@
  * @typedef {{
  *   missing: () => string,
  *   missingInWsl: (distro: string) => string,
- *   localBinary?: (executable: (name: string) => string) => string,
+ *   homeBinary?: (executable: (name: string) => string) => string[],
  *   binary?: (names: { system: string, machine: string, executable: (name: string) => string }) => string[],
  *   naming?: (question: { folder: string, instruction: string, prompt: string }) => { args: string[], cwd: string },
  * }} CliRules

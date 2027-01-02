@@ -21,7 +21,7 @@ const AGENTS = {
     ...AGENT_NAMES.antigravity,
     extension: 'Google.google-antigravity',
     pack: [],
-    localOnly: true,
+    desktopOnly: true,
   },
 };
 
@@ -50,10 +50,10 @@ function normalizeAgents(value) {
   return agents.length ? agents : [DEFAULT_AGENT];
 }
 
-// Keep an empty remote selection empty. Falling back to Claude could enable it without consent.
-/** @param {string[]} agents @param {boolean} remote */
-function agentsForLocation(agents, remote) {
-  return remote ? agents.filter(id => !AGENTS[id].localOnly) : agents;
+// Keep an empty hosted selection empty. Falling back to Claude could enable it without consent.
+/** @param {string[]} agents @param {boolean} hosted */
+function agentsForLocation(agents, hosted) {
+  return hosted ? agents.filter(id => !AGENTS[id].desktopOnly) : agents;
 }
 
 function normalizeAgent(value, agents, fallback = DEFAULT_AGENT) {
@@ -81,8 +81,8 @@ function isAgentExtension(id) {
 
 // The extensions (lowercase IDs) of the agents that `agents` leaves out, with the rest of their
 // extension packs, and extensions unsupported by code-server.
-function leftOutExtensions(agents, remote = false) {
-  const enabled = agentsForLocation(normalizeAgents(agents), remote);
+function leftOutExtensions(agents) {
+  const enabled = normalizeAgents(agents);
   return unique([...UNSUPPORTED_EXTENSIONS, ...Object.values(AGENTS).filter((agent) => !enabled.includes(agent.id))
     .flatMap((agent) => [agent.extension, ...agent.pack].map((id) => id.toLowerCase()))]);
 }
