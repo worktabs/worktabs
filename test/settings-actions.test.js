@@ -64,6 +64,22 @@ test('selecting Antigravity installs it and refreshes usage without asking about
   assert.deepEqual(config.unsetApprovals, ['permissionMode', 'codexApprovalMode']);
 });
 
+test('only an explicit Antigravity choice updates Google settings, never the Worktabs profile', async t => {
+  const permissions = require('../src/agents/antigravity/permissions').antigravityPermissions(tempDir(t));
+  const { actions, calls } = setup({ permissions });
+  const agents = ['antigravity'];
+  const input = { agents, antigravityPermissionPreset: 'auto', previousAntigravityPermissionPreset: '' };
+  assert.ok((await actions.saveSettings({ ...input, agents: ['claude'] })).error);
+  assert.equal(permissions.read(), '');
+  assert.deepEqual(await actions.saveSettings({ agents }), { ok: true });
+  assert.equal(permissions.read(), '');
+  assert.deepEqual(await actions.saveSettings(input), { ok: true });
+  assert.equal(permissions.read(), 'auto');
+  assert.ok((await actions.saveSettings({ ...input, antigravityPermissionPreset: 'request-review' })).error);
+  assert.equal(permissions.read(), 'auto');
+  assert.ok(calls.filter(([name]) => name === 'save').every(([, keys]) => !keys.includes('antigravityPermissionPreset')));
+});
+
 test('enabling a second agent requires its own choice and preserves it through restart', async (t) => {
   const previous = process.env.WORKTABS_CONFIG;
   delete process.env.WORKTABS_CONFIG;

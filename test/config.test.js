@@ -80,6 +80,25 @@ test('first choice applies before installation and persists without changing unr
   }
 });
 
+test('first launch asks before setting Auto globally and respects an existing Antigravity preset', async t => {
+  const { chooseFirstAgent } = require('../src/agents/first-agent');
+  const permissions = require('../src/agents/antigravity/permissions').antigravityPermissions(tempDir(t));
+  for (const answer of [2, 1, 0, null]) {
+    const config = configFrom(t);
+    let prompted = false;
+    const chosen = await chooseFirstAgent(config, async options => {
+      if (options.checkboxLabel) return { response: 2, checkboxChecked: false };
+      prompted = true;
+      assert.match(options.detail, /outside Worktabs/);
+      assert.deepEqual(options.buttons, ['Use Auto', 'Keep current settings', 'Quit']);
+      return { response: answer, checkboxChecked: false };
+    }, saveConfig, permissions);
+    assert.equal(prompted, answer !== null);
+    assert.equal(chosen, answer !== 2);
+    assert.equal(permissions.read(), answer === 0 || answer === null ? 'auto' : '');
+  }
+});
+
 test('first launch preserves saved permissions and only asks for missing choices', async (t) => {
   const { chooseFirstAgent } = require('../src/agents/first-agent');
   for (const permissionMode of ['plan', 'acceptEdits', '']) {
