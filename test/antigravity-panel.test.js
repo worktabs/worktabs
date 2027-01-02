@@ -71,14 +71,18 @@ test('only the Google panel uses the workbench for its URL and ready origin', as
   assert.deepEqual(await script(redirectURL), {});
 });
 
-test('only Google’s own activity bar container starts beside the other agents', async t => {
+async function workbenchWith(t, methods, globals = {}) {
   const { file, script } = setup(t);
-  const register = 'registerCustomViewContainer(a,b,c,d,e,f){let g=this.viewContainersRegistry.get(a);return g||this.viewContainersRegistry.registerViewContainer({id:a,extensionId:e},f)}';
-  fs.writeFileSync(file, SOURCE.replace('(class {', '(class {' + register));
+  fs.writeFileSync(file, SOURCE.replace('(class {', '(class {' + methods));
   const { redirectURL } = await script();
   const text = fs.readFileSync(path.join(path.dirname(file), path.basename(new URL(redirectURL).pathname)), 'utf8');
-  const Workbench = vm.runInNewContext(text);
-  const workbench = new Workbench();
+  const Workbench = vm.runInNewContext(text, globals);
+  return new Workbench();
+}
+
+test('only Google’s own activity bar container starts beside the other agents', async t => {
+  const register = 'registerCustomViewContainer(a,b,c,d,e,f){let g=this.viewContainersRegistry.get(a);return g||this.viewContainersRegistry.registerViewContainer({id:a,extensionId:e},f)}';
+  const workbench = await workbenchWith(t, register);
   workbench.viewContainersRegistry = { get() {}, registerViewContainer: (_container, location) => location };
   const sidebar = 'workbench.view.extension.antigravity-sidebar';
   const place = (id, extension, location) => workbench.registerCustomViewContainer(id, '', null, 1, { value: extension }, location);
@@ -87,6 +91,36 @@ test('only Google’s own activity bar container starts beside the other agents'
   assert.equal(place(sidebar, ID, 1), 1);
   assert.equal(place(sidebar, ID + '-other', 0), 0);
   assert.equal(place(sidebar + '-other', ID, 0), 0);
+});
+
+test('the secondary bar orders new and previously saved agent tabs, then remembers a drag', async t => {
+  const methods = `
+    registerCustomViewContainer(a,b,c,d,e,f){let g=this.viewContainersRegistry.get(a);return g||{id:a,order:d}}
+    getPinnedViewContainers(){return JSON.parse(this.pinnedViewContainersValue)}
+  `;
+  const bar = await workbenchWith(t, methods);
+  bar.viewContainersRegistry = { get() {} };
+  const register = (name, value, order, location = 2) =>
+    structuredClone(bar.registerCustomViewContainer('workbench.view.extension.' + name, '', null, order, { value }, location));
+  const google = register('antigravity-sidebar', ID, 7, 0);
+  const codex = register('codexSecondaryViewContainer', 'openai.chatgpt', 101);
+  const claude = register('claude-sidebar-secondary', 'anthropic.claude-code', 102);
+  assert.ok(claude.order < codex.order && codex.order < google.order);
+  assert.equal(register('antigravity-sidebar', 'another.extension', 7).order, 7);
+  assert.equal(register('claude-sidebar-secondary', 'anthropic.claude-code', 7, 0).order, 7);
+  assert.equal(register('other', 'openai.chatgpt', 101).order, 101);
+
+  const other = { id: 'other', order: 5, pinned: true };
+  const saved = [{ ...google, order: 7, pinned: false }, other, { ...claude, order: 101, visible: false }];
+  const read = (items, location = 2) => {
+    bar.location = location;
+    bar.pinnedViewContainersValue = JSON.stringify(items);
+    return structuredClone(bar.getPinnedViewContainers());
+  };
+  assert.deepEqual(read(saved, 0), saved);
+  assert.deepEqual(read(saved), [{ ...claude, visible: false }, other, { ...google, pinned: false }]);
+  const dragged = [google, other, codex, claude];
+  assert.deepEqual(read(dragged), dragged);
 });
 
 test('the normal workbench survives missing, unrecognized and ambiguous builds', async t => {
@@ -163,6 +197,22 @@ test('a restored conversation keeps its route and query when the Google panel re
   }
 });
 
+test('Google Settings connects to the local hub without becoming a chat', async t => {
+  const { hubOrigin } = require('../src/tabs/antigravity-hub');
+  const { request, script, hub, mainFrame } = setup(t);
+  const url = ORIGIN + '/proxy/5200/settings-standalone?extensionView=true&extensionVariant=vs-code&hostVersion=1&targetScreen=Account';
+  const wrapper = { url: PRE + '/fake.html', parent: { url: PRE + '/index.html?extensionId=' + ID, parent: mainFrame } };
+  await script();
+  assert.deepEqual(await request('subFrame', url, { url: '', parent: wrapper }), {
+    redirectURL: url.replace('127.0.0.1:5100/proxy/', 'localhost:'),
+  });
+  assert.equal(hubOrigin(wrapper), undefined);
+  assert.deepEqual(await hub({ url, host: PRE + '/index.html?extensionId=openai.chatgpt' }), {});
+  for (const route of ['settings', 'settings-standalone/', 'settings-standalone/more']) {
+    assert.deepEqual(await hub({ url: url.replace('settings-standalone', route) }), {});
+  }
+});
+
 test('a replacement page cannot reuse the previous page’s Google redirect', async t => {
   const { mainFrame, webContents, script, hub } = setup(t);
   await script();
@@ -178,6 +228,7 @@ test('an outbound denial always wins over a local redirect', async t => {
     const remove = hooks.add('beforeRequest', { urls: ['http://*/*'] }, async () => ({ cancel: true }), { order });
     assert.deepEqual(await hub(), { cancel: true });
     assert.deepEqual(await hub({ url: PROXY.replace('/?', '/c/abc-123_4?') }), { cancel: true });
+    assert.deepEqual(await hub({ url: PROXY.replace('/?', '/settings-standalone?') }), { cancel: true });
     remove();
   }
 });
@@ -195,4 +246,22 @@ test('only the redirected Google child matches its wrapper and hub origin', asyn
   assert.equal(isAntigravityHub({ ...frame, parent: { ...wrapper } }), false);
   assert.equal(isAntigravityHub({ ...frame, url: 'http://localhost:5201/' }), false);
   assert.equal(isAntigravityHub({ get url() { throw Error('gone'); } }), false);
+});
+
+test('Antigravity Settings uses a modal editor only while Chat fills the workbench', async t => {
+  const open = 'open(e,t){return n.openEditor({resource:L.from(e,!0),options:{pinned:!0,...l,override:t}},hO(r,a,c))}';
+  let chat = true;
+  const workbench = await workbenchWith(t, open, {
+    document: { querySelector: () => chat },
+    n: { openEditor: (_input, group) => group },
+    L: { from: uri => uri }, l: {}, hO: (_groups, _config, column) => column, r: {}, a: {}, c: 1,
+  });
+  const settings = { scheme: 'jetski-settings', authority: 'global' };
+  const editor = 'jetski.settingsEditor';
+  assert.equal(workbench.open(settings, editor), -4);
+  assert.equal(workbench.open(settings, 'other.editor'), 1);
+  assert.equal(workbench.open({ ...settings, scheme: 'file' }, editor), 1);
+  assert.equal(workbench.open({ ...settings, authority: 'other' }, editor), 1);
+  chat = false;
+  assert.equal(workbench.open(settings, editor), 1);
 });

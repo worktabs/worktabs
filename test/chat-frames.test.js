@@ -76,6 +76,17 @@ test('a chat frame is known by the extension its host frame names', () => {
   assert.equal(chatAgent(chat({ url: 'not a url /contrib/webview/browser/pre/' })), null);
 });
 
+test('Antigravity Settings and the chat share an extension, but only the side bar is a chat', async () => {
+  const panel = chat(host('Google.google-antigravity&purpose=webviewView'));
+  const settings = chat(host('Google.google-antigravity'));
+  const editor = chat(host('openai.chatgpt&purpose=customEditor'));
+  const frames = [panel, settings, editor];
+  const contents = page(frames, frames.map(frame => frame.parent.url));
+  assert.deepEqual(agentChatFrames(contents, 'antigravity'), [panel]);
+  assert.deepEqual(await visibleAgentFrames(contents, 'antigravity'), [panel]);
+  assert.equal(chatAgent(editor), 'codex');
+});
+
 test('only the Codex chats in view are found', async () => {
   const shownHost = host('openai.chatgpt', 1);
   const hiddenHost = host('openai.chatgpt', 2);

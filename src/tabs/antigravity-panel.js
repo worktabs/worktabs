@@ -4,7 +4,7 @@
 const crypto = require('node:crypto');
 const path = require('node:path');
 const fs = require('node:fs');
-const { chat } = require('../agents/antigravity/chat');
+const { PROVIDERS } = require('../agents/providers');
 const { readExtensionIndex } = require('../code-server/extension-index');
 const { localFiles, unproxiedUrl } = require('../code-server/code-server-launch');
 const { replaceFile } = require('../replace-file');
@@ -12,8 +12,18 @@ const { WEBVIEW_PATH } = require('./tab-preload');
 
 const { hubs } = require('./antigravity-hub');
 
+const { chat } = PROVIDERS.antigravity;
 const GOOGLE = chat.extensionId;
 const SCRIPT = '/out/vs/code/browser/workbench/workbench.js';
+
+// VS Code inserts new tabs by order, but reads existing tabs in their saved sequence.
+function orderPinned(items, ranks) {
+  const agents = items.filter(item => ranks.has(item.id));
+  if (agents.every(item => item.order === ranks.get(item.id))) return items;
+  for (const item of agents) item.order = ranks.get(item.id);
+  agents.sort((a, b) => a.order - b.order);
+  return items.map(item => ranks.has(item.id) ? agents.shift() : item);
+}
 
 // VS Code builds the URL and checks the ready message against the same endpoint.
 // Redirecting the webview itself would fail that check. Recognize both uses before
@@ -35,14 +45,38 @@ async function companion(dir) {
     }
   `);
   // vscode.moveViews also opens and focuses the destination. Set the native container's
-  // default at registration instead, leaving the selected agent and saved layout alone.
-  const register = /registerCustomViewContainer\(([\w$]+),[\w$]+,[\w$]+,[\w$]+,([\w$]+),([\w$]+)\)\{(?=let [\w$]+=this\.viewContainersRegistry\.get\(\1\);)/g;
+  // default at registration instead, leaving the selected agent alone.
+  const register = /registerCustomViewContainer\(([\w$]+),[\w$]+,[\w$]+,([\w$]+),([\w$]+),([\w$]+)\)\{(?=let [\w$]+=this\.viewContainersRegistry\.get\(\1\);)/g;
   const containers = [...source.matchAll(register)];
   if (containers.length === 1) {
-    const [method, id, extension, location] = containers[0];
+    const [method, id, order, extension, location] = containers[0];
+    // Contributed secondary tabs start at 101. Fractions distinguish these defaults
+    // from VS Code's integer orders on the first visit to an existing repository.
+    const agents = Object.values(PROVIDERS).filter(agent => agent.chat.view);
+    const ranks = agents.map(({ chat }, i) => [chat.view, 100 + (i + 1) / 10]);
+    const defaults = agents.map(({ chat }, i) =>
+      `if (${id} === "${chat.view}" && ${extension}?.value?.toLowerCase() === "${chat.extensionId}") ${order} = ${ranks[i][1]};`);
     moduleText = moduleText.replace(method, () => method + `
       if (${id} === "${chat.view}" && ${extension}?.value?.toLowerCase() === "${GOOGLE}" && ${location} === 0) ${location} = 2;
+      if (${location} === 2) { ${defaults.join('\n')} }
     `);
+    const pinned = 'getPinnedViewContainers(){return JSON.parse(this.pinnedViewContainersValue)}';
+    if (source.indexOf(pinned) === source.lastIndexOf(pinned)) {
+      moduleText = moduleText.replace(pinned, () => `getPinnedViewContainers(){
+        const items = JSON.parse(this.pinnedViewContainersValue);
+        return this.location === 2 ? (${orderPinned})(items, new Map(${JSON.stringify(ranks)})) : items;
+      }`);
+    }
+  }
+  // Google's vscode.openWith restores the whole workbench if it targets the main editor.
+  // While Chat fills the window, ask VS Code for its modal editor group (-4) instead.
+  const openWith = /(\.openEditor\(\{resource:[\w$]+\.from\(([\w$]+),!0\),options:\{pinned:!0,\.\.\.[\w$]+,override:([\w$]+)\}\},)([\w$]+\([\w$]+,[\w$]+,[\w$]+\))\)/g;
+  const handlers = [...source.matchAll(openWith)];
+  if (handlers.length === 1) {
+    const [call, open, uri, editor, group] = handlers[0];
+    moduleText = moduleText.replace(call, () => `${open}
+      ${editor} === "jetski.settingsEditor" && ${uri}?.scheme === "jetski-settings" && ${uri}.authority === "global" &&
+      document.querySelector(".monaco-workbench.nomaineditorarea.nosidebar:not(.noauxiliarybar)") ? -4 : ${group})`);
   }
   const hash = crypto.createHash('sha256').update(moduleText).digest('hex');
   const name = `workbench.worktabs-${hash}.js`;
@@ -53,7 +87,7 @@ async function companion(dir) {
 
 // Only the first navigation of the nested iframe under this extension's webview may
 // go directly to the hub. Other links and other extensions keep code-server's proxy.
-function hubUrl(url, frame, main, base) {
+function redirectHub(url, frame, main, base) {
   const content = frame?.parent;
   const host = content?.parent;
   if (!base || host?.parent !== main || (frame.url && frame.url !== 'about:blank')) return null;
@@ -61,11 +95,12 @@ function hubUrl(url, frame, main, base) {
   const outer = new URL(host.url);
   if (host.url.split('?')[0] !== pre + '/index.html' || content.url.split('?')[0] !== pre + '/fake.html' ||
       outer.searchParams.get('extensionId')?.toLowerCase() !== GOOGLE) return null;
-  // Google opens the last conversation directly on startup, before the hub can send messages.
-  const port = /^\/proxy\/([1-9]\d{0,4})\/(?:c\/[\w-]{1,200})?$/.exec(url.pathname)?.[1];
+  const [, port, settings] = /^\/proxy\/([1-9]\d{0,4})\/(?:(settings-standalone)|c\/[\w-]{1,200})?$/.exec(url.pathname) || [];
   if (!port || Number(port) > 65535 || port === url.port ||
       !url.searchParams.has('extensionView') || !url.searchParams.has('extensionVariant') || !url.searchParams.has('hostVersion')) return null;
-  return unproxiedUrl(url.href, main.url);
+  const redirectURL = unproxiedUrl(url.href, main.url);
+  if (redirectURL && !settings) hubs.set(content, new URL(redirectURL).origin);
+  return redirectURL;
 }
 
 /** @typedef {{ codeServerDir: string, extensionsDir: string, ports: () => number[] }} LocalServer */
@@ -104,9 +139,8 @@ function attachAntigravity(hooks, local, connected) {
       const page = new URL(main.url);
       if (page.origin !== url.origin || page.username || page.password || page.pathname !== '/') return;
       if (resourceType === 'subFrame') {
-        const redirectURL = hubUrl(url, frame, main, pages.get(main));
+        const redirectURL = redirectHub(url, frame, main, pages.get(main));
         if (redirectURL) {
-          hubs.set(frame.parent, new URL(redirectURL).origin);
           return { redirectURL };
         }
         return;

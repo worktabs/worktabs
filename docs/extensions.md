@@ -20,6 +20,10 @@ Settings and extension management follow the Worktabs UI language, including act
 3. Open a local tab. If another agent opens, select **Antigravity** in the secondary side bar alongside the other agents. In a narrow side bar, open **…** to see the other tabs.
 4. Sign in through Google's panel. The extension installs and starts its own `agy` server.
 
+With Antigravity installed, the default tab order is **Claude Code**, **Codex**, **Antigravity**. Existing local tabs adopt this order once. You can then drag the tabs into a different order.
+
+In **Chat**, open the sidebar inside Antigravity and select **Settings**. By default, settings open over the chat. Close the window to return to the same conversation. In **Code**, or if you set `workbench.editor.useModal` to `off`, settings open in an editor tab.
+
 Finish setup before you add a worktree with a task. If Worktabs cannot confirm the draft, choose **Copy task** and paste it into a new chat.
 
 If you previously added `Google.google-antigravity` as an extra extension, Worktabs keeps it enabled and preserves your default agent.

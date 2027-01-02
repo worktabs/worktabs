@@ -44,7 +44,10 @@ function isAgentChatFrame(frame, extensionId) {
   const host = frame.parent;
   if (!frame.url.includes(WEBVIEW_FRAME) || !host?.url.includes(WEBVIEW_FRAME)) return false;
   try {
-    return new URL(host.url).searchParams.get('extensionId')?.toLowerCase() === extensionId;
+    const params = new URL(host.url).searchParams;
+    // Google also opens Settings in an editor. Codex can host a chat in an editor.
+    return params.get('extensionId')?.toLowerCase() === extensionId
+      && (extensionId !== PROVIDERS.antigravity.chat.extensionId || params.get('purpose') === 'webviewView');
   } catch {
     return false;
   }
